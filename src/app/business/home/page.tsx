@@ -96,7 +96,7 @@ export default async function BusinessHomePage() {
     prisma.businessProfile
       .findUnique({
         where: { userId: account.id },
-        select: { contactName: true, contactEmail: true, contactPhone: true, geography: true },
+        select: { contactName: true, contactEmail: true, contactPhone: true, geography: true, addressLine1: true },
       })
       .then((row) => ({ row, incident: "" }))
       .catch((error) => {
@@ -149,6 +149,7 @@ export default async function BusinessHomePage() {
     { label: "Company name", done: Boolean(workspace.name.trim()) },
     { label: "Industry", done: Boolean(workspace.industry.trim()) },
     { label: "Location", done: Boolean(profile?.geography?.trim()) },
+    { label: "Business address", done: Boolean(profile?.addressLine1?.trim()) },
     { label: "Contact person", done: Boolean(contactName) },
     { label: "A brief / request", done: workspace.briefs.length > 0 },
     { label: "A saved influencer", done: workspace.shortlist.length > 0 },

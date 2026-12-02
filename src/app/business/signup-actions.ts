@@ -44,9 +44,6 @@ export async function actionRegisterBusiness(formData: FormData) {
   const knownCountry = resolveCountry(country);
   if (!knownCountry) back("Choose the country from the list.");
   if (password !== confirmPassword) back("Passwords do not match.");
-  if (!contactName) back("Contact person's full name is required.");
-  if (!contactPhone) back("Contact person's mobile is required.");
-  if (!contactEmail) back("Contact person's email is required.");
 
   const headerStore = await headers();
   const ip = clientIp(headerStore);
@@ -77,9 +74,9 @@ export async function actionRegisterBusiness(formData: FormData) {
       where: { userId },
       data: {
         ...(geography ? { geography } : {}),
-        contactName,
-        contactEmail,
-        contactPhone,
+        ...(contactName ? { contactName } : {}),
+        ...(contactEmail ? { contactEmail } : {}),
+        ...(contactPhone ? { contactPhone } : {}),
         addressLine1: String(formData.get("addressLine1") ?? "").trim() || null,
         addressLine2: String(formData.get("addressLine2") ?? "").trim() || null,
         postalCode: String(formData.get("postalCode") ?? "").trim() || null,

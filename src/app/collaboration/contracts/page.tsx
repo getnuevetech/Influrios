@@ -13,6 +13,7 @@ import {
   fundingStatusLabel,
   signatureStatusBucket,
   signatureStatusLabel,
+  agreementNextStep,
 } from "@/lib/contract-catalog";
 import { listContractsForUser } from "@/lib/contract-document";
 import { buildMilestoneSchedule } from "@/lib/contract-milestone-schedule";
@@ -452,6 +453,20 @@ export default async function ContractsIndexPage({
                             <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${PILL[kind]}`}>
                               {signatureStatusLabel(kind)}
                             </span>
+                            {(() => {
+                              // Who acts next (master-spec §2.2c): own sign task, named waits, then the next step after signing.
+                              const fundState = contract.fundingId ? fundingStatus.get(contract.fundingId) : undefined;
+                              const next = agreementNextStep({
+                                bucket: kind,
+                                parties: contract.parties,
+                                accountId: account.id,
+                                email: account.email,
+                                viewerIsBusiness,
+                                funded: fundState === "held" || fundState === "completed",
+                                fundingAvailable: fundState !== "cancelled" && fundState !== "refunded",
+                              });
+                              return next ? <span className="mt-1 block max-w-[220px] text-[11px] text-[#667085]">{next}</span> : null;
+                            })()}
                           </td>
                           <td>
                             <Link

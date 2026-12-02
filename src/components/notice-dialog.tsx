@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { AccountDialog } from "@/components/account-dialog";
 
 /** Opening this notice marks it read. The underlying task stays open. */
@@ -17,6 +19,15 @@ export function NoticeDialog({
   closeHref: string;
   destination: string;
 }) {
+  // The notice was marked read while this page rendered; the bell lives in the page frame, which client
+  // navigation keeps. Refresh it once so the bell count drops now, not on the next full load (P1-AUD-12).
+  const router = useRouter();
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (refreshed.current) return;
+    refreshed.current = true;
+    router.refresh();
+  }, [router]);
   return (
     <AccountDialog title={title} closeHref={closeHref}>
       <p className="text-sm text-[#344054]">{detail}</p>
