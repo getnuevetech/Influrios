@@ -164,7 +164,9 @@ export default async function AdminMailPage({ searchParams }: Props) {
             <p className="text-xs text-muted">
               {settings.envConfigured
                 ? `Environment SMTP is also set (${settings.envHost}). That path sends when this row is off or incomplete.`
-                : "No SMTP host is set in the environment. Turn on Enabled with host, from address, and password (when a username is set), then save."}
+                : settings.enabled
+                  ? "Mail is sent with the settings above."
+                  : "Turn on Enabled with host, from address, and password (when a username is set), then save."}
             </p>
             {canEdit ? <AdminSubmitButton label="Save SMTP" pendingLabel="Saving…" /> : null}
           </form>

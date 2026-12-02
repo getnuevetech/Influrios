@@ -49,6 +49,8 @@ export default async function AdminSocialPage({ searchParams }: Props) {
         separately after a successful login. A creator must accept the current terms before Influrios starts that
         network&apos;s login.
       </p>
+      <details className="mt-3 rounded-2xl border border-[#E4EBFF] bg-white p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-indigo">Setup help: redirect and webhook addresses</summary>
       <p className="mt-2 text-sm text-muted">
         OAuth redirect path: <span className="font-semibold text-indigo">{callbackPath()}</span>
       </p>
@@ -69,6 +71,7 @@ export default async function AdminSocialPage({ searchParams }: Props) {
           {metaWebhook?.webhookUrl ?? "https://influrios.com/api/social/meta/webhook"}
         </code>
       </p>
+      </details>
       {params.saved ? <p className="mt-4 text-sm font-semibold text-emerald-700">Saved.</p> : null}
       {params.error ? <p className="mt-4 text-sm font-semibold text-amber-800">{params.error}</p> : null}
       {dbError ? <p className="mt-4 text-sm text-amber-800">The database is unavailable.</p> : null}
@@ -164,8 +167,8 @@ export default async function AdminSocialPage({ searchParams }: Props) {
         </form>
       ) : null}
 
-      <section className="mt-6 grid gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4">
-        <h2 className="font-display text-lg font-bold text-indigo">Meta Live · normal creator testing</h2>
+      <details className="mt-6 grid gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4">
+        <summary className="cursor-pointer font-display text-lg font-bold text-indigo">Setup help: taking Meta live for every influencer</summary>
         <p className="text-sm text-muted">
           While the Meta app is in <span className="font-semibold">Development</span>, only Facebook users with an{" "}
           <span className="font-semibold">App Role</span> (Admin / Developer / Tester) can complete Instagram or
@@ -202,7 +205,7 @@ export default async function AdminSocialPage({ searchParams }: Props) {
           YouTube is separate (Google Cloud OAuth). Put the OAuth client in Production and add the test Google account
           as a test user while the consent screen is in Testing, or publish the consent screen for any Google account.
         </p>
-      </section>
+      </details>
 
       {policy ? (
         <form action={actionSaveSocialPolicy} className="mt-6 grid gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4">

@@ -56,6 +56,7 @@ export default async function AdminFinancePage({
       </section>
       <section className="space-y-2">
         <h2 className="font-display text-xl font-bold">Accepted refunds</h2>
+        {accepted.length === 0 ? <p className="text-sm text-muted">No accepted refunds.</p> : null}
         {accepted.map((row) => {
           const proposal = row.proposalJson as { businessRefundCents?: number };
           return (
@@ -66,6 +67,25 @@ export default async function AdminFinancePage({
             </article>
           );
         })}
+      </section>
+      <section className="space-y-2">
+        <h2 className="font-display text-xl font-bold">Restricted cases</h2>
+        <p className="text-xs text-muted">Money held back for review, such as a fee that can&apos;t be kept until a case is settled.</p>
+        {cases.length === 0 ? <p className="text-sm text-muted">No restricted cases.</p> : cases.map((row) => (
+          <article key={row.id} className="rounded-2xl border border-border bg-white p-4 text-sm">
+            <p className="font-semibold">
+              {row.kind.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())} · {row.status}
+            </p>
+            <p>{row.reason || "No reason recorded."}</p>
+            {row.restrictedFeeCents > 0 ? (
+              <p>Restricted fee <MoneyAmount cents={row.restrictedFeeCents} currency="USD" /></p>
+            ) : null}
+            <p className="text-xs text-muted">
+              Opened {row.createdAt.toLocaleDateString()} ·{" "}
+              <Link href={`/admin/marketplace/${row.fundingId}`} className="font-semibold text-violet">Open funding</Link>
+            </p>
+          </article>
+        ))}
       </section>
       {open && canExecute ? (
         <form action={actionExecuteApprovedRefund} className="rounded-2xl border border-border bg-white p-4">

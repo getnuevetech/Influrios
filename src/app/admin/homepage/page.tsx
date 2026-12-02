@@ -171,7 +171,6 @@ export default async function AdminHomepagePage({ searchParams }: Props) {
               <input type="hidden" name="key" value={section.key} />
               <div className="min-w-40">
                 <div className="font-semibold text-indigo">{section.title}</div>
-                <div className="text-[11px] text-muted">{section.key}</div>
               </div>
               <label className="text-xs font-semibold text-muted">
                 Order

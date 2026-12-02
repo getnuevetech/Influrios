@@ -143,10 +143,10 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
           <form action={actionSetManagedPromotion} className="mt-4 flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm font-semibold text-indigo">
               <input type="checkbox" name="enabled" defaultChecked={promotionOn} className="accent-violet" />
-              managed_promotion
+              Businesses can request managed matching
             </label>
             <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Save flag
+              Save
             </button>
             <span className="text-xs text-muted">{promotionOn ? "On" : "Off"}</span>
           </form>
@@ -155,7 +155,7 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
         <section className="card-surface p-6">
           <h2 className="font-display text-xl font-bold text-indigo">Managed promotion</h2>
           <p className="mt-1 text-sm text-muted">
-            managed_promotion is {promotionOn ? "on" : "off"}. Your role cannot change it.
+            Managed matching requests are {promotionOn ? "on" : "off"}. Your role cannot change this.
           </p>
         </section>
       )}

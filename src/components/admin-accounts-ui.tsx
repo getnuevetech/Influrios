@@ -14,6 +14,7 @@ import {
 import { AccountPolicyForm } from "@/app/admin/accounts/account-section";
 import { ContactAddressFields } from "@/components/contact-address-fields";
 import { PlaceFields } from "@/components/place-fields";
+import { planLabel } from "@/lib/entitlements";
 import type {
   AccountDetailExtras,
   AccountKpis,
@@ -411,7 +412,7 @@ export function AdminUserAccountsView({
                 <option value="">Plan</option>
                 {planOptions.map((p) => (
                   <option key={p} value={p}>
-                    {p}
+                    {planLabel(p) || p}
                   </option>
                 ))}
               </select>
@@ -532,12 +533,12 @@ export function AdminUserAccountsView({
                                 </span>
                                 <div className="min-w-0">
                                   <p className="truncate font-semibold text-indigo">{row.displayName}</p>
-                                  <p className="truncate text-[11px] text-muted">{row.handle || "Handle on the account record"}</p>
+                                  <p className="truncate text-[11px] text-muted">{row.handle || "No handle"}</p>
                                 </div>
                               </div>
                             </td>
                             <td className="px-3 py-3 text-[#344054]">{typeLabel}</td>
-                            <td className="px-3 py-3 text-[#344054]">{row.planTier || "—"}</td>
+                            <td className="px-3 py-3 text-[#344054]">{planLabel(row.planTier) || "—"}</td>
                             <td className="px-3 py-3">
                               <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.className}`}>
                                 {status.text}
@@ -783,7 +784,7 @@ function AccountDetailPanel({
                   </div>
                   <div className="flex justify-between gap-3">
                     <dt className="text-muted">Plan</dt>
-                    <dd className="text-indigo">{row.planTier}</dd>
+                    <dd className="text-indigo">{planLabel(row.planTier) || row.planTier}</dd>
                   </div>
                   <div className="flex justify-between gap-3">
                     <dt className="text-muted">Email verification</dt>
@@ -883,7 +884,7 @@ function AccountDetailPanel({
                 >
                   {[...new Set([row.planTier, ...planOptions])].map((plan) => (
                     <option key={plan} value={plan}>
-                      {plan}
+                      {planLabel(plan) || plan}
                     </option>
                   ))}
                 </select>
@@ -1078,7 +1079,7 @@ function AccountDetailPanel({
           <div className="mt-4 space-y-3 text-[12px]">
             <div className="rounded-xl bg-[#F7F9FF] p-3">
               <p className="font-semibold text-indigo">Plan</p>
-              <p className="mt-1 text-muted">{row.planTier}</p>
+              <p className="mt-1 text-muted">{planLabel(row.planTier) || row.planTier}</p>
               <Link href="/admin/billing" className="mt-2 inline-flex font-semibold text-violet">
                 Open billing console
               </Link>
@@ -1160,7 +1161,7 @@ function AccountFacts({ row, publicId }: { row: AccountTableRow; publicId: strin
     ["Display name", row.displayName],
     ["Handle", row.handle || "Not set"],
     ["Role", row.role],
-    ["Plan", row.planTier],
+    ["Plan", planLabel(row.planTier) || row.planTier],
     ["Street", row.addressLine1 || "Not set"],
     ["Address line 2", row.addressLine2 || "Not set"],
     ["City", row.city || "Not set"],
