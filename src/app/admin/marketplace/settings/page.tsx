@@ -264,7 +264,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
               return here to save its marketplace webhook.
             </p>
           ) : null}
-          {demoProvider ? (
+          {demoProvider && process.env.NODE_ENV !== "production" ? (
             <p className="mt-3 text-xs text-muted">
               Demo is retained for local testing only and cannot confirm a real prefund
               ({demoProvider.enabled ? "enabled" : "disabled"} · webhook {demoProvider.webhook}).
@@ -282,9 +282,12 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
           </Link>
           . A country can override it under Jurisdictions below.
         </p>
-        <p className="mt-1 text-xs text-muted">
+        <details className="mt-1 text-xs text-muted">
+          <summary className="cursor-pointer font-semibold text-indigo">How these limits work</summary>
+          <p className="mt-1">
           A submitted milestone auto-approves after the review window. The window, the revision limit, and the evidence cap are copied onto each new prefund or dispute. A gross cap of 0 means no cap. It is checked on the USD amount when a prefund is created. Lowering it does not cancel a prefund already requested. Turning partial refunds off blocks a new request. A request already recorded still waits for the provider, and the rest of that milestone can be released. A change order amends the gross while the prefund is still waiting for the provider. The limit is copied onto that prefund. Zero means none. Turning change orders off blocks a new amendment and leaves one already recorded in place. The earlier fee snapshot stays on the change order. An open-dispute limit of 0 means no extra limit. Turning risk controls off skips that check and leaves the gross cap in place. The monthly report lists amounts recorded that month. Turning it off hides the report and does not delete ledger rows.
-        </p>
+          </p>
+        </details>
         {canManage ? (
           <form action={actionSaveMarketplaceSettings} className="mt-4 flex flex-wrap items-end gap-3">
             <label className="text-xs font-semibold text-muted">
@@ -415,7 +418,11 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
           </p>
         )}
         {canManage ? (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <details className="mt-3">
+          <summary className="cursor-pointer text-xs font-semibold text-indigo">
+            Run a scheduled check now (each one also runs every few minutes; results are on Jobs)
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-2">
             <form action={actionEnqueueAutoApproval}>
               <button type="submit" className="btn-secondary !py-1.5 text-xs">
                 Queue auto-approval sweep now
@@ -452,6 +459,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
               </button>
             </form>
           </div>
+          </details>
         ) : null}
       </section>
 

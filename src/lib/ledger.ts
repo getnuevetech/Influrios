@@ -58,7 +58,15 @@ export function summarizeLedgerReport(
 ): LedgerMonthTotal[] {
   const map = new Map<string, LedgerMonthTotal & { _fees: Map<string, number> }>();
   for (const row of rows) {
-    if (row.kind !== "hold" && row.kind !== "release" && row.kind !== "refund" && row.kind !== "fee") continue;
+    if (
+      row.kind !== "hold" &&
+      row.kind !== "release" &&
+      row.kind !== "refund" &&
+      row.kind !== "fee" &&
+      row.kind !== "fee_settled"
+    ) {
+      continue;
+    }
     const month = row.createdAt.toISOString().slice(0, 7);
     const currency = storedCurrencyCode(row.currency) ?? "";
     const key = `${currency}|${month}`;
@@ -77,7 +85,8 @@ export function summarizeLedgerReport(
     if (row.kind === "hold") current.heldCents += row.amountCents;
     if (row.kind === "release") current.releasedCents += row.amountCents;
     if (row.kind === "refund") current.refundedCents += row.amountCents;
-    if (row.kind === "fee") {
+    // Stripe settles fees to Operations as fee_settled; both are platform fees.
+    if (row.kind === "fee" || row.kind === "fee_settled") {
       current.feeCents += row.amountCents;
       bumpFeeType(current._fees, row.feeType ?? undefined, row.amountCents);
     }
@@ -284,7 +293,7 @@ export function summarizeLedger(
     row.releasedCents += reconciled.releasedCents;
     row.refundedCents += reconciled.refundedCents;
     const feeSum = funding.entries
-      .filter((entry) => entry.kind === "fee")
+      .filter((entry) => entry.kind === "fee" || entry.kind === "fee_settled")
       .reduce((sum, entry) => sum + entry.amountCents, 0);
     row.feeCents += feeSum;
     if (feeSum > 0) bumpFeeType(row._fees, funding.feeType ?? undefined, feeSum);

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
+import { prisma } from "@/lib/db";
 import { saveCanonicalCountryRoute } from "@/lib/canonical-country-route";
 import { getLaunchGate, recordProviderStagingTraces, saveDeferredFundingSwitches, saveLaunchApprovals } from "@/lib/launch-gate";
 import { parseBackoffHours, saveProcessTimings } from "@/lib/process-timing";
@@ -238,4 +239,28 @@ async function saveSubAccount(formData: FormData, role: "operations" | "collecti
   }
   revalidatePath("/admin/payment-settings");
   redirect(`/admin/payment-settings?section=roles&saved=${role}-account`);
+}
+
+/** Suspend every enabled country route that cannot complete a deal (Admin review PS1). */
+export async function actionSuspendUnreadyRoutes() {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { unreadyRoutes } = await import("@/lib/route-readiness");
+  const unready = await unreadyRoutes();
+  const codes = unready.map((row) => row.countryCode);
+  if (codes.length) {
+    await prisma.countryActivationCorridor.updateMany({ where: { countryCode: { in: codes }, active: true }, data: { active: false } });
+    await prisma.auditLog
+      .create({
+        data: {
+          actor: session.email,
+          action: "corridor.suspend_unready",
+          objectType: "CountryActivationCorridor",
+          objectId: codes.join(","),
+          after: { suspended: unready },
+        },
+      })
+      .catch(() => undefined);
+  }
+  revalidatePath("/admin/payment-settings");
+  redirect(`/admin/payment-settings?section=routes&saved=${encodeURIComponent(`Suspended ${codes.length} countr${codes.length === 1 ? "y" : "ies"}`)}`);
 }

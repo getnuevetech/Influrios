@@ -156,6 +156,20 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
   const fundingRows = fundings.rows;
   const actionable = [...heldFundings.rows, ...riskFundings.rows];
   const cancellable = actionable.filter((f) => f.status === "held" || f.status === "payment_risk");
+  // Show influencer names, not profile slugs.
+  const slugs = [
+    ...new Set([
+      ...payoutQueue.map((row) => row.funding.creatorSlug),
+      ...fundingRows.map((row) => row.creatorSlug),
+      ...actionable.map((row) => row.creatorSlug),
+    ]),
+  ];
+  const creatorNames = new Map(
+    (await prisma.creator.findMany({ where: { slug: { in: slugs } }, select: { slug: true, displayName: true } }).catch(() => []))
+      .map((row) => [row.slug, row.displayName]),
+  );
+  const creatorName = (slug: string) => creatorNames.get(slug) ?? slug;
+  const STUCK_MS = 48 * 60 * 60 * 1000;
   return (
     <div className="space-y-6">
       <div>
@@ -171,10 +185,10 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
         <div className="mt-4 rounded-2xl border border-[#E4EBFF] bg-white p-4">
           <h2 className="font-display text-lg font-bold text-indigo">Sweep results</h2>
           <p className="mt-1 text-xs text-muted">
-            Opening this page does not approve milestones. Auto-approval runs from the queued jobs below.
+            Latest run of each check. Opening this page does not approve milestones.
           </p>
           <ul className="mt-2 space-y-1 text-xs text-muted">
-            {sweeps.map((job) => (
+            {sweeps.filter((job, i, all) => all.findIndex((other) => other.kind === job.kind) === i).map((job) => (
               <li key={job.id}>
                 {jobWhen(job.updatedAt)} · {jobLabel(job.kind)} · {JOB_STATUS_LABEL[job.status] ?? job.status}
                 {job.lastError ? ` · ${job.lastError}` : ""}
@@ -183,14 +197,17 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
             {sweeps.length === 0 ? <li>No auto-approval sweep has been queued yet.</li> : null}
           </ul>
         </div>
-        <p className="mt-1 max-w-2xl text-sm text-muted">
+        <details className="mt-2 max-w-2xl text-sm text-muted">
+          <summary className="cursor-pointer font-semibold text-indigo">How funding and the ledger work</summary>
+          <p className="mt-1">
           A prefund stays unfunded until a signed provider webhook confirms it. Cancelling before confirmation posts no ledger entry. Dispute decisions do not
           move the money the provider is holding.
           Attribution is copied onto the prefund and is not rewritten when the source list changes. Gross is entered in USD. A new prefund
           uses the currency saved on that country corridor when one is saved, and otherwise the jurisdiction currency.
           A blank currency is not saved as USD. Revenue-share lines are written when the provider releases a
           milestone. They are not cash.
-        </p>
+          </p>
+        </details>
       </div>
 
       {params.saved ? (
@@ -253,10 +270,17 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
                       {milestone.funding.title} · {milestone.title}
                     </p>
                     <p className="text-xs text-muted">
-                      {milestone.funding.businessName} → {milestone.funding.creatorSlug} · {formatMoney(milestone.amountCents, milestone.funding.currency)} · {milestone.funding.providerCode || "provider unset"} · {milestone.status.replaceAll("_", " ")}
+                      {milestone.funding.businessName} → {creatorName(milestone.funding.creatorSlug)} · {formatMoney(milestone.amountCents, milestone.funding.currency)} · {milestone.funding.providerCode || "provider unset"} · {milestone.status.replaceAll("_", " ")}
                     </p>
                     {step.action === "wait_provider" || step.action === "wait_sweep" ? (
                       <p className="mt-1 text-xs text-muted">{step.label}</p>
+                    ) : null}
+                    {(milestone.status === "release_scheduled" || milestone.status === "release_requested") &&
+                    Date.now() - milestone.updatedAt.getTime() > STUCK_MS ? (
+                      <p className="mt-1 text-xs font-semibold text-amber-800">
+                        Waiting {Math.floor((Date.now() - milestone.updatedAt.getTime()) / 86_400_000)} days. Check the reason
+                        below and the payout in the provider dashboard.
+                      </p>
                     ) : null}
                     {lastFailure.get(milestone.id) && milestone.status === "release_scheduled" ? (
                       <p className="mt-1 text-xs font-semibold text-rose-700">Not sent: {lastFailure.get(milestone.id)}</p>
@@ -323,7 +347,7 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
           <ul className="mt-3 space-y-2 text-sm text-indigo">
             {paymentRisk.map((funding) => (
               <li key={funding.id} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
-                <span className="font-semibold">Payment risk</span> · {funding.businessName} → {funding.creatorSlug} ·{" "}
+                <span className="font-semibold">Payment risk</span> · {funding.businessName} → {creatorName(funding.creatorSlug)} ·{" "}
                 {funding.title} · held {formatMoney(funding.ledger.heldCents, funding.currency)}
                 {funding.evidence ? (
                   <p className="mt-1 text-xs text-rose-900">
@@ -360,7 +384,7 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
                   const proposal = readSettlementProposal(row.proposalJson);
                   return (
                     <option key={row.id} value={row.fundingId}>
-                      v{row.versionNumber} · {row.funding.businessName} → {row.funding.creatorSlug} · {row.funding.title}
+                      v{row.versionNumber} · {row.funding.businessName} → {creatorName(row.funding.creatorSlug)} · {row.funding.title}
                       {proposal ? ` · refund ${formatMoney(proposal.businessRefundCents, row.funding.currency)}` : ""}
                     </option>
                   );
@@ -382,7 +406,7 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
                 <option value="">Select held or payment-risk prefund</option>
                 {cancellable.map((funding) => (
                   <option key={funding.id} value={funding.id}>
-                    {funding.status} · {funding.businessName} → {funding.creatorSlug} · {funding.title} ·{" "}
+                    {funding.status} · {funding.businessName} → {creatorName(funding.creatorSlug)} · {funding.title} ·{" "}
                     {formatMoney(funding.grossCents, funding.currency)}
                   </option>
                 ))}
@@ -565,7 +589,7 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
           return (
           <AdminCollapse
             key={funding.id}
-            title={`${funding.businessName} → ${funding.creatorSlug}`}
+            title={`${funding.businessName} → ${creatorName(funding.creatorSlug)}`}
             subtitle={`${funding.status.replaceAll("_", " ")} · ${funding.title}`}
           >
           <article className="text-sm">
@@ -587,7 +611,7 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
             </div>
             <p className="mt-2 text-muted">
               Gross {formatMoney(funding.grossCents, funding.currency)} · {funding.currency} · provider {funding.providerCode} · fee snapshot{" "}
-              {formatMoney(funding.feeCents, funding.currency)} ({feeTypeLabel}) · held by provider{" "}
+              {formatMoney(funding.feeCents, funding.currency)}{feeTypeLabel ? ` (${feeTypeLabel})` : ""} · held by provider{" "}
               {formatMoney(funding.ledger.heldCents, funding.currency)} · released{" "}
               {formatMoney(funding.ledger.releasedCents, funding.currency)}
               {funding.attributionLabel ? ` · ${funding.attributionLabel}` : ""}
@@ -595,6 +619,12 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
               {funding.changeOrderCount > 0 ? ` · change orders ${funding.changeOrderCount} of ${funding.changeOrderLimit}` : ""}
               {shares ? ` · share ${shares.map((party) => `${party.label} ${party.shareBps / 100}%`).join(", ")}` : ""}
             </p>
+            {funding.status === "completed" && funding.ledger.heldCents > 0 ? (
+              <p className="mt-1 text-xs font-semibold text-amber-800">
+                Completed, but {formatMoney(funding.ledger.heldCents, funding.currency)} is still recorded as held. Check the
+                last release and fee entries against the provider.
+              </p>
+            ) : null}
             {funding.changeOrders.map((order) => (
               <p key={order.id} className="mt-1 text-xs text-indigo">
                 Change order {formatMoney(order.previousUsdCents)} → {formatMoney(order.nextUsdCents)}. {order.note}

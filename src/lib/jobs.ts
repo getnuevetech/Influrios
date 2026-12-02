@@ -1386,6 +1386,18 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
         const milestoneId = row.milestones[0]?.id;
         if (milestoneId) await settleFeesToOperations({ fundingId: row.id, milestoneId, config }).catch(() => undefined);
       }
+      // Backfill Stripe processing fees for funded deals that don't have one recorded yet (hourly).
+      const { recordStripeProcessingFee } = await import("@/lib/stripe-release");
+      const missingFee = now.getUTCMinutes() >= 5 ? [] : await prisma.collaborationFunding.findMany({
+        where: {
+          providerCode: { startsWith: "stripe" },
+          status: { in: ["held", "completed"] },
+          entries: { none: { kind: "provider_fee" } },
+        },
+        select: { id: true },
+        take: 10,
+      });
+      for (const row of missingFee) await recordStripeProcessingFee(row.id).catch(() => undefined);
     }
   }
   const due = await prisma.fundingMilestone.findMany({
@@ -1429,17 +1441,25 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
       await logReleaseFailure(milestone.id, milestone.fundingId, `Waiting for ${payee.name} to finish payout setup. The payout is sent once it is ready.`);
       continue;
     }
-    if (!onlyMilestoneId && !providerOn) continue;
+    // Every skip records why, so the ledger row can say what the payout is waiting for.
+    if (!onlyMilestoneId && !providerOn) {
+      await logReleaseFailure(milestone.id, milestone.fundingId, "Automatic provider send is off. Use Send on this row.");
+      continue;
+    }
     if (
       !releasePushAuthorized({
         automaticReleaseApproval: approvalOn,
         releaseApprovedAt: milestone.releaseApprovedAt,
       })
     ) {
+      await logReleaseFailure(milestone.id, milestone.fundingId, "Waiting for release approval.");
       continue;
     }
     const amount = releasableCents(milestone.amountCents, milestone.refundedCents);
-    if (amount <= 0) continue;
+    if (amount <= 0) {
+      await logReleaseFailure(milestone.id, milestone.fundingId, "Nothing is left to release on this milestone.");
+      continue;
+    }
     const plan = (milestone.funding.feeSnapshotJson as { financialPlan?: unknown } | null)?.financialPlan;
     const { readSignedDealMoney } = await import("@/lib/payment-engine");
     const { claimProviderCommand, recordProviderCommandResult, releaseInstructionAmount } = await import(
@@ -1464,17 +1484,7 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
       alreadyReleasedCents,
     });
     if (!planned.ok) {
-      await prisma.auditLog
-        .create({
-          data: {
-            actor: "system",
-            action: "milestone_release_skipped",
-            objectType: "FundingMilestone",
-            objectId: milestone.id,
-            after: { fundingId: milestone.fundingId, error: planned.error, at: now.toISOString() },
-          },
-        })
-        .catch(() => undefined);
+      await logReleaseFailure(milestone.id, milestone.fundingId, planned.error);
       continue;
     }
     const agreementVersion =
@@ -1490,9 +1500,13 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
       currency: milestone.funding.currency,
     });
     if (!claim.dispatch) {
-      if (claim.reason !== "This provider command was already sent.") {
-        await logReleaseFailure(milestone.id, milestone.fundingId, claim.reason);
-      }
+      await logReleaseFailure(
+        milestone.id,
+        milestone.fundingId,
+        claim.reason === "This provider command was already sent."
+          ? "A send for this payout is already recorded and waiting for the provider. If nothing arrives within a day, use Send again."
+          : claim.reason,
+      );
       continue;
     }
     const parties = readShareSnapshot(milestone.funding.shareSnapshotJson);

@@ -29,9 +29,9 @@ export function AnnualPlanPrices({
               plans.map((plan) => (
                 <tr key={plan.code} className="border-t border-[#F0F3FA]">
                   <td className="px-4 py-3 font-semibold text-indigo">{plan.name}</td>
-                  <td className="px-4 py-3 tabular-nums text-indigo">{plan.annualBase}</td>
-                  <td className="px-4 py-3 tabular-nums text-indigo">{plan.annualTax}</td>
-                  <td className="px-4 py-3 tabular-nums text-indigo">{plan.annualTotal}</td>
+                  <td className="px-4 py-3 tabular-nums text-indigo">{plan.annualBase || "Free"}</td>
+                  <td className="px-4 py-3 tabular-nums text-indigo">{plan.annualTax || "Free"}</td>
+                  <td className="px-4 py-3 tabular-nums text-indigo">{plan.annualTotal || "Free"}</td>
                 </tr>
               ))
             )}

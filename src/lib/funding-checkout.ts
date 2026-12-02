@@ -767,6 +767,10 @@ export async function confirmGatewayDeposit(input: {
     return { ok: false as const, error: "The deposit is still unconfirmed. Nothing was changed." };
   }
   await markDepositConfirmed(deposit.id, "stripe", input.checkoutSessionId.trim());
+  // Stripe's processing fee for the contract ledger; a failure here never blocks the deposit.
+  void import("@/lib/stripe-release")
+    .then((mod) => mod.recordStripeProcessingFee(deposit.fundingId))
+    .catch(() => undefined);
   if (funding?.contractDocumentId) {
     const { consumeAgreementDiscountReservations } = await import("@/lib/discount-store");
     await consumeAgreementDiscountReservations(funding.contractDocumentId, input.checkoutSessionId.trim()).catch(() => null);

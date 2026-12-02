@@ -85,6 +85,49 @@ async function chargeForFunding(fundingId: string, secret: string) {
   return { ok: true as const, chargeId: charge };
 }
 
+/**
+ * Record Stripe's own processing fee for a funded collaboration, read from the charge's balance
+ * transaction. It is a cost, not platform revenue. Safe to call repeatedly: one entry per charge.
+ */
+export async function recordStripeProcessingFee(fundingId: string): Promise<{ ok: boolean; reason?: string }> {
+  const { stripeCredentials, stripeGet } = await import("@/lib/stripe-admin");
+  const creds = await stripeCredentials().catch(() => null);
+  if (!creds?.ok) return { ok: false, reason: "Stripe is not connected." };
+  const funding = await prisma.collaborationFunding.findUnique({
+    where: { id: fundingId },
+    select: { currency: true, entries: { where: { kind: "provider_fee" }, select: { id: true }, take: 1 } },
+  });
+  if (!funding) return { ok: false, reason: "Funding not found." };
+  if (funding.entries.length) return { ok: true };
+  const charge = await chargeForFunding(fundingId, creds.secret);
+  if (!charge.ok) return { ok: false, reason: charge.error };
+  const read = await stripeGet(`/v1/charges/${charge.chargeId}?expand[]=balance_transaction`, creds.secret);
+  if (!read.ok) return { ok: false, reason: read.error };
+  const bt = read.payload.balance_transaction as { fee?: unknown; currency?: unknown } | string | null;
+  if (!bt || typeof bt !== "object") return { ok: false, reason: "Stripe has not settled this charge yet." };
+  const fee = Number(bt.fee);
+  // Only record it when Stripe settled in the deal's currency; a converted fee would mix currencies.
+  if (String(bt.currency ?? "").toUpperCase() !== funding.currency.toUpperCase()) {
+    return { ok: false, reason: "Stripe settled this charge in another currency." };
+  }
+  const { providerFeePosting } = await import("@/lib/payment-engine");
+  const posting = providerFeePosting({ amountCents: fee, providerReference: charge.chargeId });
+  if (!posting.ok) return { ok: false, reason: posting.error };
+  await prisma.ledgerEntry
+    .create({
+      data: {
+        fundingId,
+        kind: "provider_fee",
+        party: "provider",
+        amountCents: fee,
+        provider: "stripe",
+        eventId: `processing_fee:${charge.chargeId}`,
+      },
+    })
+    .catch(() => undefined);
+  return { ok: true };
+}
+
 async function transfer(secret: string, body: URLSearchParams, idempotencyKey: string) {
   const { stripeApiRequest } = await import("@/lib/stripe-admin");
   return stripeApiRequest({ method: "POST", path: "/v1/transfers", secret, body, idempotencyKey });
