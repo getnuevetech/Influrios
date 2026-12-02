@@ -120,6 +120,17 @@ export async function loadActionInbox(account: AccountSession): Promise<InboxLoa
           counterparty: row.toSlug || "Influencer",
           href: `/collaboration/applications/${row.id}`,
         }));
+      // After Accept the business owes the agreement (master-spec §2.2c): "Prepare agreement" replaces the
+      // response task until an agreement with that influencer exists.
+      const { acceptedWorkNeedsContract } = await import("@/lib/marketplace-listings");
+      const prepareTasks = ownApplications
+        .filter((row) => row.status === "ACCEPTED" && acceptedWorkNeedsContract(row, contracts))
+        .map((row) => ({
+          id: `prepare:${row.id}`,
+          title: `Prepare agreement · ${row.note || row.requestBrand || "Accepted collaboration"}`,
+          counterparty: row.fromSlug || row.toSlug || "Influencer",
+          href: `/collaboration/applications/${row.id}`,
+        }));
       const tasks = projectInboxTasks(
         inboxSourcesFromRecords({
           workspaceId: workspace.businessId || account.id,
@@ -127,6 +138,7 @@ export async function loadActionInbox(account: AccountSession): Promise<InboxLoa
           contracts: signatureTasks,
           invitations: [
             ...invitationTasks,
+            ...prepareTasks,
             ...(pendingResponses > 0
               ? [
                   {

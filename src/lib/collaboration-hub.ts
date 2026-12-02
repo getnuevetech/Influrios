@@ -125,6 +125,22 @@ export type BusinessHubStatus = {
  * What the member sees. The word “Contract” is used only when a contract document exists.
  * An accepted invitation or collaboration before that document is not a contract.
  */
+const CLOSED_APPLICATION = new Set(["ACCEPTED", "COLLABORATION_DRAFTED", "DECLINED", "WITHDRAWN", "EXPIRED"]);
+
+/** Applications (not invitations) awaiting the business's decision, plus accepted ones with no agreement yet. */
+export function businessDecisionCount(
+  applications: { id: string; status: string; fromSlug?: string | null; toSlug?: string | null }[],
+  contractedApplicationIds: Set<string>,
+) {
+  let count = 0;
+  for (const row of applications) {
+    const isInvitation = !row.fromSlug && Boolean(row.toSlug);
+    if (!isInvitation && !CLOSED_APPLICATION.has(row.status)) count += 1;
+    if (row.status === "ACCEPTED" && !contractedApplicationIds.has(row.id)) count += 1;
+  }
+  return count;
+}
+
 export function agreementPresentation(row: {
   stage: string;
   href: string;
@@ -1015,6 +1031,9 @@ export async function loadBusinessHub(input?: { intentBriefId?: string; userId?:
   const listedApplications = applications.filter((row) =>
     invitationStillListed(row, contractedApplicationIds, contractedCollaborationIds),
   );
+  // The Collaborations badge counts only what waits on the business (P1-AUD-09): applications to its requests
+  // awaiting a decision, and accepted influencers who still need an agreement ("Prepare agreement").
+  status.pendingReview += businessDecisionCount(applications, contractedApplicationIds);
 
   const pipeline: HubPipelineItem[] = fundings.map((row) => {
     const stage = derivePipelineStage({

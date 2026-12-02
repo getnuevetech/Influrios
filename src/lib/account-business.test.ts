@@ -114,12 +114,12 @@ describe("business signup surfaces", () => {
     assert.equal(/name:\s*contactName/.test(signupActions), false);
 
     assert.match(form, /actionRegisterBusiness/);
-    assert.match(form, /PlaceFields/);
     assert.match(form, /type="submit"/);
     assert.match(form, /Business Email/);
-    assert.match(form, /Contact person/);
-    assert.match(form, /name="contactPhone"/);
-    assert.match(form, /name="contactEmail"/);
+    // Short first step: name, email, password and country. Address and contact person are added in setup.
+    assert.match(form, /CountrySelect name="country" required/);
+    assert.equal(/name="contactPhone"|name="contactName"|name="addressLine1"/.test(form), false);
+    assert.equal(/if \(!contactName\) back/.test(signupActions), false);
     // Required account-creation consent with legal document links.
     assert.match(form, /name="consent"/);
     assert.match(form, /\/legal\/terms-of-service/);
@@ -129,10 +129,8 @@ describe("business signup surfaces", () => {
     assert.match(form, /By creating a business account/);
     // Marketing preference is optional and must not replace legal consent.
     assert.match(form, /name="marketingOptIn"/);
-    // Contact block must come after business type / website fields.
-    const contactIdx = form.indexOf("Contact person");
-    const businessTypeIdx = form.indexOf('name="businessType"');
-    assert.ok(businessTypeIdx > 0 && contactIdx > businessTypeIdx);
+    // Business type, website and contact person are set on the business profile after sign-up.
+    assert.equal(form.includes('name="businessType"'), false);
     assert.match(signupActions, /business_registration/);
 
     assert.match(marketing, /BusinessSignupForm/);

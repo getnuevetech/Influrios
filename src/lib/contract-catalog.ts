@@ -130,6 +130,38 @@ export function signatureStatusLabel(bucket: ReturnType<typeof signatureStatusBu
   return "Expired";
 }
 
+/**
+ * Who acts next on an agreement, from the viewer's side (master-spec §2.2c, P1-AUD-11).
+ * A pending signer always has their own task; a signed party waits for the named others; once fully signed the
+ * influencer is told the business handles the next step and the business sees funding only when it is available.
+ * Never promises a payment, a date or a notification.
+ */
+export function agreementNextStep(input: {
+  bucket: ReturnType<typeof signatureStatusBucket>;
+  parties: { name: string; role: string; status: string; userId?: string | null; email?: string }[];
+  accountId: string;
+  email: string;
+  viewerIsBusiness: boolean;
+  fundingAvailable?: boolean;
+  funded?: boolean;
+}): string | null {
+  const email = input.email.trim().toLowerCase();
+  const isMe = (party: { userId?: string | null; email?: string }) =>
+    (party.userId && party.userId === input.accountId) || (!!email && (party.email ?? "").trim().toLowerCase() === email);
+  const business = input.parties.find((party) => party.role === "business")?.name?.trim() || "The business";
+  if (input.bucket === "yours") return input.viewerIsBusiness ? "Sign agreement" : "Review and sign agreement";
+  if (input.bucket === "others") {
+    const waiting = input.parties.filter((party) => party.status !== "signed" && !isMe(party)).map((party) => party.name.trim() || "the other party");
+    return waiting.length ? `Waiting for ${waiting.join(", ")} to sign` : "Waiting for the other party to sign";
+  }
+  if (input.bucket === "signed") {
+    if (input.funded) return null;
+    if (!input.viewerIsBusiness) return `Agreement signed. ${business} handles the next step.`;
+    return input.fundingAvailable ? "Agreement signed · fund the collaboration" : "Agreement signed · funding isn't available for this collaboration yet";
+  }
+  return null;
+}
+
 export function fundingStatusLabel(status: string | null | undefined): string | null {
   if (!status) return null;
   if (status === "held" || status === "completed") return "Confirmed";

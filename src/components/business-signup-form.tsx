@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { CountrySelect } from "@/components/country-select";
 import { useState } from "react";
 import { actionRegisterBusiness } from "@/app/business/signup-actions";
 import { IconArrowRight } from "@/components/icons";
-import { ContactAddressFields } from "@/components/contact-address-fields";
-import { PlaceFields } from "@/components/place-fields";
 
 export function BusinessSignupForm({
   title,
@@ -91,80 +90,11 @@ export function BusinessSignupForm({
           />
           {mismatch ? <span className="mt-1 block text-[11px] font-semibold text-rose-600">Passwords do not match.</span> : null}
         </label>
-        <div className="sm:col-span-2">
-          <p className="text-xs font-bold text-indigo">Contact address</p>
-          <div className="mt-2">
-            <ContactAddressFields />
-          </div>
-        </div>
-        <PlaceFields
-          className="sm:col-span-2 grid gap-3 sm:grid-cols-3"
-          countryName="country"
-          stateName="state"
-          cityName="city"
-          countryLabel="Country"
-          stateLabel="State / region"
-          cityLabel="City"
-        />
-        <label className="block text-xs font-bold text-indigo">
-          Business Type
-          <select
-            name="businessType"
-            defaultValue="Brand"
-            className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal"
-          >
-            <option>Brand</option>
-            <option>Agency</option>
-            <option>Marketplace</option>
-            <option>Other</option>
-          </select>
+        <label className="block text-xs font-bold text-indigo sm:col-span-2">
+          Country
+          <CountrySelect name="country" required placeholder="Choose your country" className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal" />
+          <span className="mt-1 block text-[11px] font-normal text-muted">Used for tax and payments. You add your address and contact person after signing up.</span>
         </label>
-        <label className="block text-xs font-bold text-indigo">
-          Website (optional)
-          <input
-            name="website"
-            placeholder="https://"
-            className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal"
-          />
-        </label>
-      </div>
-
-      <div className="mt-6 border-t border-[#E4E9F5] pt-5">
-        <p className="text-sm font-bold text-indigo">Contact person</p>
-        <p className="mt-1 text-xs text-muted">
-          Saved on the company profile for reference only. Not used to sign in to this business account.
-        </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="block text-xs font-bold text-indigo sm:col-span-2">
-            Full name
-            <input
-              name="contactName"
-              required
-              placeholder="Who should we talk to?"
-              className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal"
-            />
-          </label>
-          <label className="block text-xs font-bold text-indigo">
-            Mobile
-            <input
-              name="contactPhone"
-              type="tel"
-              required
-              placeholder="+1 555 000 0000"
-              className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal"
-            />
-          </label>
-          <label className="block text-xs font-bold text-indigo">
-            Email address
-            <input
-              name="contactEmail"
-              type="email"
-              required
-              placeholder="contact@example.com"
-              className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal"
-            />
-          </label>
-        </div>
       </div>
 
       {checkboxLabel.trim() ? (

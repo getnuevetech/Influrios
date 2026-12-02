@@ -8,6 +8,7 @@ import { annualCodesMissingPrice, annualOfferViews, dollarInputFromCents } from 
 import { prisma } from "@/lib/db";
 import { listDiscountOffers } from "@/lib/discount-store";
 import { listPlanCatalog } from "@/lib/entitlements-db";
+import { AGENCY_DEFERRED } from "@/lib/plan-matrix";
 import { productSwitch } from "@/lib/product-switches";
 import { stripeBillingMode } from "@/lib/stripe-admin";
 
@@ -90,13 +91,18 @@ export default async function AdminBillingPage({ searchParams }: Props) {
         prices={prices}
         annual={Object.fromEntries(Object.entries(annual).flatMap(([sku, offer]) => offer ? [[sku, { amount: dollarInputFromCents(offer.amountCents), priceId: offer.priceId }]] : []))}
         unpricedAnnualCodes={unpricedAnnualCodes}
-        catalog={BILLING_CATALOG.map((product) => ({
-          sku: product.sku,
-          name: product.name,
-          audience: product.audience,
-          priceLabel: product.priceLabel,
-          mapsTo: product.creatorPlan ?? product.businessPlan ?? "",
-        }))}
+        catalog={BILLING_CATALOG.filter((product) => !(AGENCY_DEFERRED && product.businessPlan === "AGENCY")).map((product) => {
+          // Show the saved Influrios price (Admin → Plans & features), which is what checkout charges.
+          const code = product.creatorPlan ?? product.businessPlan ?? "";
+          const saved = plans.find((plan) => plan.code === code);
+          return {
+            sku: product.sku,
+            name: saved?.name || product.name,
+            audience: product.audience,
+            priceLabel: saved && saved.amountCents > 0 ? `$${(saved.amountCents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}/mo` : product.priceLabel,
+            mapsTo: code,
+          };
+        })}
         sessions={sessions}
         overrides={store.creatorOverrides}
         webhookSecretSet={Boolean(process.env.STRIPE_WEBHOOK_SECRET)}
