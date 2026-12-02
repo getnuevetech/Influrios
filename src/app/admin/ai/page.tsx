@@ -1,16 +1,17 @@
 import Link from "next/link";
-import { actionSaveAiProvider } from "@/app/admin/ai/actions";
+import { actionSaveAiProvider, actionTestAiProvider } from "@/app/admin/ai/actions";
 import { AiFeatureTable } from "@/components/admin/ai-feature-table";
 import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
-import { aiFunctionRoutes, listProviders } from "@/lib/providers";
+import { recentAiFailures } from "@/lib/ai-runtime";
+import { AI_FUNCTIONS, aiFunctionRoutes, listProviders } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "AI pipelines · Admin" };
 
 const inputClass = "mt-1 w-full rounded-xl border border-border px-3 py-2 font-normal";
 
-type Props = { searchParams: Promise<{ saved?: string; error?: string }> };
+type Props = { searchParams: Promise<{ saved?: string; error?: string; tested?: string }> };
 
 export default async function AdminAiPage({ searchParams }: Props) {
   const session = await requireAdminPage("ai");
@@ -18,9 +19,10 @@ export default async function AdminAiPage({ searchParams }: Props) {
   const params = await searchParams;
   let providers: Awaited<ReturnType<typeof listProviders>> = [];
   let functions: Awaited<ReturnType<typeof aiFunctionRoutes>> = [];
+  let failures: Awaited<ReturnType<typeof recentAiFailures>> = [];
   let dbError = false;
   try {
-    [providers, functions] = await Promise.all([listProviders("ai"), aiFunctionRoutes()]);
+    [providers, functions, failures] = await Promise.all([listProviders("ai"), aiFunctionRoutes(), recentAiFailures()]);
   } catch (error) {
     console.error("admin ai", error);
     dbError = true;
@@ -38,6 +40,9 @@ export default async function AdminAiPage({ searchParams }: Props) {
         Live calls are limited to OpenAI and Anthropic hosts.
       </p>
       {params.saved ? <p className="mt-4 text-sm font-semibold text-emerald-700">Saved.</p> : null}
+      {params.tested ? (
+        <p className="mt-4 text-sm font-semibold text-emerald-700">Connection works. The provider answered with model {params.tested}.</p>
+      ) : null}
       {params.error ? <p className="mt-4 text-sm font-semibold text-amber-800">{params.error}</p> : null}
       {dbError ? <p className="mt-4 text-sm text-amber-800">The database is unavailable.</p> : null}
 
@@ -49,11 +54,32 @@ export default async function AdminAiPage({ searchParams }: Props) {
           label: fn.label,
           description: fn.description,
           fallback: fn.fallback,
+          usedBy: fn.usedBy,
           providerId: fn.providerId,
           enabled: fn.enabled,
           mode: fn.decision.mode,
         }))}
       />
+
+      <section className="mt-8">
+        <h2 className="font-display text-lg font-bold text-indigo">Recent AI errors</h2>
+        {failures.length === 0 ? (
+          <p className="mt-1 text-sm text-muted">No provider errors recorded.</p>
+        ) : (
+          <ul className="mt-2 space-y-1 text-sm">
+            {failures.map((row) => (
+              <li key={row.id} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+                <span className="font-semibold">
+                  {AI_FUNCTIONS.find((fn) => fn.key === row.functionKey)?.label ??
+                    (row.functionKey.startsWith("test:") ? "Connection test" : row.functionKey || "AI call")}
+                </span>{" "}
+                · {row.at.toLocaleString()} · {row.error}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-1 text-xs text-muted">When a call fails, the feature uses its fallback, so members are not blocked.</p>
+      </section>
 
       <section className="mt-8 space-y-4">
         <h2 className="font-display text-lg font-bold text-indigo">Providers</h2>
@@ -71,7 +97,7 @@ export default async function AdminAiPage({ searchParams }: Props) {
             </label>
             <label className="block text-sm font-semibold text-indigo sm:col-span-2">
               Base URL
-              <input name="baseUrl" defaultValue={provider.baseUrl} placeholder="https://api.openai.com/v1" disabled={!canEdit} className={inputClass} />
+              <input name="baseUrl" defaultValue={provider.baseUrl} placeholder="https://api.openai.com/v1 or https://api.anthropic.com" disabled={!canEdit} className={inputClass} />
             </label>
             <label className="block text-sm font-semibold text-indigo sm:col-span-2">
               API secret ({provider.secret})
@@ -81,7 +107,14 @@ export default async function AdminAiPage({ searchParams }: Props) {
               <input type="checkbox" name="enabled" value="1" defaultChecked={provider.enabled} disabled={!canEdit} />
               Enabled
             </label>
-            {canEdit ? <button type="submit" className="btn-primary w-fit">Save provider</button> : null}
+            {canEdit ? (
+              <div className="flex flex-wrap gap-2 sm:col-span-2">
+                <button type="submit" className="btn-primary w-fit">Save provider</button>
+                <button type="submit" formAction={actionTestAiProvider} className="btn-secondary w-fit">
+                  Test saved connection
+                </button>
+              </div>
+            ) : null}
           </form>
         ))}
         {canEdit ? (

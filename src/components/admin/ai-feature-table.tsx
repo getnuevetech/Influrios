@@ -8,6 +8,7 @@ type Feature = {
   label: string;
   description: string;
   fallback: string;
+  usedBy: string;
   providerId: string;
   enabled: boolean;
   mode: string;
@@ -47,7 +48,14 @@ export function AiFeatureTable({
           <tbody>
             {features.map((row) => (
               <tr key={row.key} className="border-t border-[#EEF2FF]">
-                <td className="px-4 py-3 font-semibold text-indigo">{row.label}</td>
+                <td className="px-4 py-3">
+                  <p className="font-semibold text-indigo">{row.label}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {row.usedBy ? `Used in: ${row.usedBy}` : (
+                      <span className="rounded-full bg-[#F4F6FB] px-2 py-0.5 font-semibold text-[#667085]">Not used yet</span>
+                    )}
+                  </p>
+                </td>
                 <td className="px-4 py-3">
                   <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.enabled ? "bg-emerald-50 text-emerald-700" : "bg-[#F4F6FB] text-[#667085]"}`}>
                     {row.enabled ? "On" : "Off"}

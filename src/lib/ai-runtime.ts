@@ -7,13 +7,24 @@ import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 function chatUrl(baseUrl: string): string | null {
   if (!aiEndpointAllowed(baseUrl)) return null;
   const url = new URL(baseUrl);
-  if (url.hostname === "api.openai.com" && (url.pathname === "/" || url.pathname === "")) {
+  // Accept the host alone, ".../v1" (the admin form's example) or the full endpoint.
+  const path = url.pathname.replace(/\/+$/, "");
+  if (url.hostname === "api.openai.com" && (path === "" || path === "/v1")) {
     url.pathname = "/v1/chat/completions";
   }
-  if (url.hostname === "api.anthropic.com" && (url.pathname === "/" || url.pathname === "")) {
+  if (url.hostname === "api.anthropic.com" && (path === "" || path === "/v1")) {
     url.pathname = "/v1/messages";
   }
   return url.toString();
+}
+
+/** Exposed for tests and the admin connection check. */
+export function chatEndpointFor(baseUrl: string): string | null {
+  try {
+    return chatUrl(baseUrl);
+  } catch {
+    return null;
+  }
 }
 
 function slugsFromBody(body: string, allowed: Set<string>): string[] {
@@ -146,80 +157,32 @@ async function resolveAiRoute(functionKey: string, override?: AiRouteOverride | 
  * Suggest specialties. A disabled, missing, or failing provider leaves the keyword list.
  * This does not write the profile.
  */
-export async function classifyProfileTopics(text: string): Promise<{
+export async function classifyProfileTopics(
+  text: string,
+  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+): Promise<{
   suggestions: SpecialtySuggestion[];
   source: "fallback" | "provider";
   providerError?: string;
 }> {
   const catalog = flattenSpecialtyCatalog(SPECIALTY_TAXONOMY);
   const fallback = suggestSpecialties(text, catalog, 3);
-  const route = await prisma.aiFunctionRoute
-    .findUnique({
-      where: { functionKey: "profile_topic_classification" },
-      include: { provider: true },
-    })
-    .catch(() => null);
-  const decision = routeAiFunction({
-    functionKey: "profile_topic_classification",
-    providerCode: route?.provider?.code,
-    providerEnabled: route?.provider?.enabled,
-    hasSecret: Boolean(route?.provider?.secretCipher),
-    routeEnabled: route?.enabled,
-  });
-  if (decision.mode === "fallback" || !route?.provider) return { suggestions: fallback, source: "fallback" };
-  const endpoint = chatUrl(route.provider.baseUrl ?? "");
-  const secret = route.provider.secretCipher ? decryptSecret(route.provider.secretCipher) : null;
-  if (!endpoint || !secret) return { suggestions: fallback, source: "fallback" };
   const allowed = new Set(catalog.map((item) => item.slug));
-  const model =
-    typeof route.provider.extraJson === "object" &&
-    route.provider.extraJson &&
-    "model" in route.provider.extraJson &&
-    typeof (route.provider.extraJson as { model?: string }).model === "string"
-      ? (route.provider.extraJson as { model: string }).model.trim()
-      : "";
-  if (!model) return { suggestions: fallback, source: "fallback" };
-  const prompt = `Suggest up to 3 specialty slugs from this list only: ${[...allowed].join(", ")}. Profile:\n${text.slice(0, 1200)}\nReply with JSON {"slugs":[]} only.`;
-  const host = new URL(endpoint).hostname;
-  const init: RequestInit =
-    host === "api.anthropic.com"
-      ? {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-api-key": secret,
-            "anthropic-version": "2023-06-01",
-          },
-          body: JSON.stringify({
-            model,
-            max_tokens: 200,
-            messages: [{ role: "user", content: prompt }],
-          }),
-        }
-      : {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
-          body: JSON.stringify({
-            model,
-            messages: [{ role: "user", content: prompt }],
-          }),
-        };
-  try {
-    const response = await fetch(endpoint, { ...init, signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(`Provider returned ${response.status}`);
-    const raw = await response.text();
-    const slugs = slugsFromBody(raw, allowed);
-    if (!slugs.length) return { suggestions: fallback, source: "fallback" };
-    const suggestions = slugs.slice(0, 3).map((slug) => {
-      const item = catalog.find((row) => row.slug === slug);
-      return { slug, name: item?.name ?? slug, reason: "The assigned provider suggested this specialty. Confirm it before it is saved." };
-    });
-    return { suggestions, source: "provider" };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "AI provider call failed";
-    await recordProviderFailure("profile_topic_classification", message);
-    return { suggestions: fallback, source: "fallback", providerError: message };
+  const called = await providerJson(
+    "profile_topic_classification",
+    `Suggest up to 3 specialty slugs from this list only: ${[...allowed].join(", ")}. Profile:\n${text.slice(0, 1200)}\nReply with JSON {"slugs":[]} only.`,
+    options,
+  );
+  if (!called.ok) {
+    return { suggestions: fallback, source: "fallback", ...(called.message ? { providerError: called.message } : {}) };
   }
+  const slugs = slugsFromBody(JSON.stringify(called.json), allowed);
+  if (!slugs.length) return { suggestions: fallback, source: "fallback" };
+  const suggestions = slugs.slice(0, 3).map((slug) => {
+    const item = catalog.find((row) => row.slug === slug);
+    return { slug, name: item?.name ?? slug, reason: "The assigned provider suggested this specialty. Confirm it before it is saved." };
+  });
+  return { suggestions, source: "provider" };
 }
 
 /** Deterministic explanation. The collaboration page keeps its stored factor list. */
@@ -326,4 +289,45 @@ export async function extractProfileDraft(
   }
   const specialties = record.specialties.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
   return { title: record.title.trim(), bio: record.bio.trim(), specialties, source: "provider" };
+}
+
+/** Admin "Test connection": one tiny request to a saved provider. Nothing is stored except a failure job. */
+export async function testAiProvider(
+  providerId: string,
+  options?: { fetchImpl?: typeof fetch },
+): Promise<{ ok: true; model: string } | { ok: false; error: string }> {
+  const provider = await prisma.integrationProvider.findFirst({ where: { id: providerId, kind: "ai" } });
+  if (!provider) return { ok: false, error: "That provider no longer exists." };
+  const endpoint = chatEndpointFor(provider.baseUrl ?? "");
+  if (!endpoint) return { ok: false, error: "Set the base URL to https://api.openai.com/v1 or https://api.anthropic.com." };
+  const secret = provider.secretCipher ? decryptSecret(provider.secretCipher) : null;
+  if (!secret) return { ok: false, error: "Save an API secret first." };
+  const extra = provider.extraJson && typeof provider.extraJson === "object" ? (provider.extraJson as { model?: unknown }) : {};
+  const model = typeof extra.model === "string" ? extra.model.trim() : "";
+  if (!model) return { ok: false, error: "Enter a model id first." };
+  try {
+    const raw = await postChat({ endpoint, secret, model, prompt: 'Reply with JSON {"ok":true} only.', fetchImpl: options?.fetchImpl });
+    if (!jsonFromAssistant(raw)) throw new Error("The provider answered, but not with the expected JSON.");
+    return { ok: true, model };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "AI provider call failed";
+    await failureRecorder(`test:${provider.code}`, message);
+    return { ok: false, error: message };
+  }
+}
+
+/** Latest provider failures for the admin AI page. */
+export async function recentAiFailures(limit = 5) {
+  const rows = await prisma.job
+    .findMany({ where: { kind: "ai_provider" }, orderBy: { createdAt: "desc" }, take: limit })
+    .catch(() => []);
+  return rows.map((row) => {
+    const payload = row.payload && typeof row.payload === "object" ? (row.payload as { functionKey?: unknown }) : {};
+    return {
+      id: row.id,
+      at: row.createdAt,
+      functionKey: typeof payload.functionKey === "string" ? payload.functionKey : "",
+      error: row.lastError ?? "",
+    };
+  });
 }

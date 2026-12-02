@@ -85,11 +85,16 @@ function platformOverlap(a: SeedCreator, b: SeedCreator): number {
   return a.socials.filter((s) => setB.has(s.platform)).length;
 }
 
+function sharedPlace(a: SeedCreator, b: SeedCreator): string {
+  const same = (x?: string, y?: string) => Boolean(x?.trim()) && x!.trim().toLowerCase() === (y ?? "").trim().toLowerCase();
+  if (same(a.locationCity, b.locationCity)) return a.locationCity.trim();
+  if (same(a.locationCountry, b.locationCountry)) return a.locationCountry.trim();
+  return "";
+}
+
+/** Same city or country. Blank locations never count as a match. */
 function sameMetro(a: SeedCreator, b: SeedCreator): boolean {
-  return (
-    a.locationCity.toLowerCase() === b.locationCity.toLowerCase() ||
-    a.locationCountry.toLowerCase() === b.locationCountry.toLowerCase()
-  );
+  return Boolean(sharedPlace(a, b));
 }
 
 function offerNeedFit(a: SeedCreator, b: SeedCreator): number {
@@ -163,8 +168,7 @@ export function scoreCreatorPair(a: SeedCreator, b: SeedCreator): CreatorMatch |
 
   const reasons: string[] = [];
   if (comps.length) reasons.push(`Complementary specialties: ${comps.slice(0, 2).join("; ")}`);
-  if (sameMetro(a, b))
-    reasons.push(` overlapping geography (${a.locationCity} / ${b.locationCountry})`);
+  if (sameMetro(a, b)) reasons.push(`Same area: ${sharedPlace(a, b)}`);
   if (platformOverlap(a, b) >= 1) reasons.push("Shared platform presence for joint distribution");
   if (a.offer) reasons.push(`${a.displayName.split(" ")[0]} offers: ${a.offer}`);
   if (b.offer) reasons.push(`${b.displayName.split(" ")[0]} offers: ${b.offer}`);

@@ -40,6 +40,7 @@ const CREATOR_NAV: NavItem[] = [
   { href: "/collaboration/inbox", label: "Action inbox", icon: <IconBell size={18} /> },
   { href: "/dashboard", label: "My Profile", icon: <IconUser size={18} /> },
   { href: "/collaboration/hub?view=collaborations", label: "Collaborations", icon: <IconHandshake size={18} /> },
+  { href: "/collaboration/pairings", label: "Suggested collabs", icon: <IconUsers size={18} /> },
   { href: "/collaboration/contracts", label: "Contracts", icon: <IconFileText size={18} /> },
   { href: "/creator/earnings", label: "Earnings & Payouts", icon: <IconWallet size={18} /> },
   { href: "/creator/messages", label: "Messages", icon: <IconMail size={18} /> },

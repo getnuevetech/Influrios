@@ -227,6 +227,12 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await runSubscriptionRenewalSweep();
     return;
   }
+  if (kind === "influencer_pairing_sweep") {
+    // Runs at most once a day; the handler checks the last run itself.
+    const { runPairingSweep } = await import("@/lib/influencer-pairing");
+    await runPairingSweep();
+    return;
+  }
   if (kind === "collab_notification") {
     if (!data.to || !data.subject || !data.text) {
       throw new Error("Collaboration notification job is missing a recipient or copy.");
