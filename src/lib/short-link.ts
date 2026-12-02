@@ -92,11 +92,24 @@ export function safeRedirectTarget(
   }
 }
 
+/** A raw IP address is never a redirect target: links must name a real hostname. */
+export function isIpHost(host: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+}
+
+export function cleanAllowedHosts(raw: string): string[] {
+  return [
+    ...new Set(
+      raw
+        .split(/[\s,]+/)
+        .map((item) => item.trim().toLowerCase())
+        .filter((item) => item && !isIpHost(item)),
+    ),
+  ];
+}
+
 function hostsFrom(settings: { allowedHosts: string; canonicalOrigin: string }) {
-  const hosts = settings.allowedHosts
-    .split(/[\s,]+/)
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
+  const hosts = cleanAllowedHosts(settings.allowedHosts);
   try {
     hosts.push(new URL(settings.canonicalOrigin).hostname.toLowerCase());
   } catch {

@@ -12,7 +12,7 @@ export const DEFAULT_GUEST_POLICY = {
   profileViewHard: 5,
   searchSoft: 10,
   searchHard: 20,
-  softCopy: "You are browsing as a guest. Create a free account to keep viewing creators.",
+  softCopy: "You are browsing as a guest. Create a free account to keep viewing influencers.",
   hardCopy: "Create a free account to continue. We will bring you back to this page.",
 };
 

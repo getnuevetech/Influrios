@@ -5,6 +5,20 @@ import { mailReady } from "@/lib/mail";
 
 export type HealthLine = { key: string; title: string; label: string; detail?: string };
 
+/** "3 days ago" style time for status lines. */
+export function timeAgo(at: string | Date, now = new Date()): string {
+  const then = typeof at === "string" ? new Date(at) : at;
+  const ms = now.getTime() - then.getTime();
+  if (!Number.isFinite(ms)) return "";
+  const min = Math.round(ms / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const hours = Math.round(min / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
 /** Admin-only status. A disabled AI provider does not take profiles down. */
 export async function providerHealth(): Promise<HealthLine[]> {
   const [
@@ -39,10 +53,13 @@ export async function providerHealth(): Promise<HealthLine[]> {
       .catch(() => null),
     prisma.collaborationFunding.count({ where: { status: "payment_risk" } }).catch(() => 0),
   ]);
+  const aiAssigned = await prisma.aiFunctionRoute
+    .count({ where: { enabled: true, provider: { enabled: true, secretCipher: { not: null } } } })
+    .catch(() => 0);
   const paymentDetail = lastWebhook?.lastError
     ? lastWebhook.lastError
     : billing?.lastWebhookAt
-      ? `Last webhook ${billing.lastWebhookAt}`
+      ? `Last webhook ${timeAgo(billing.lastWebhookAt)}`
       : undefined;
   // Stripe collects into the Collaborations balance and pays out to influencers and Operations.
   const collabPaymentsReady = releaseConfig.ok === true;
@@ -57,7 +74,7 @@ export async function providerHealth(): Promise<HealthLine[]> {
       title: "Payments",
       label:
         stripeMode === "sandbox"
-          ? "Stripe sandbox is ready. A plan stays unpaid until Stripe confirms it."
+          ? "Stripe is in test mode: no real money is taken. Save live keys on Payment settings to go live."
           : stripeMode === "live"
             ? "Stripe live secret is set."
             : stripeMode === "rejected"
@@ -91,7 +108,10 @@ export async function providerHealth(): Promise<HealthLine[]> {
     {
       key: "ai",
       title: "AI",
-      label: "Profiles and published match explanations stay up on the keyword fallback.",
+      label:
+        aiAssigned > 0
+          ? `${aiAssigned} AI feature${aiAssigned === 1 ? "" : "s"} use an assigned provider. A failed call falls back to built-in rules.`
+          : "No AI provider is assigned. Features use built-in rules.",
       detail: lastAi?.lastError ? `Last provider error: ${lastAi.lastError}` : undefined,
     },
   ];

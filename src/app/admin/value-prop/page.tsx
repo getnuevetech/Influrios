@@ -83,7 +83,7 @@ export default async function AdminValuePropPage({ searchParams }: Props) {
             <div key={item.key} className="rounded-xl border border-[#E6ECFF] bg-[#F8FAFF] p-4">
               <input type="hidden" name="itemKey" value={item.key} />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold text-indigo">{item.key}</p>
+                <p className="text-sm font-bold text-indigo">{item.title || "Pillar"}</p>
                 <label className="flex items-center gap-2 text-xs font-semibold">
                   <input
                     type="checkbox"

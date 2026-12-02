@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireAdminSession } from "@/lib/admin-auth";
 import { assignablePlanCodes } from "@/lib/entitlements-db";
+import { isBusinessPlanCode } from "@/lib/admin-accounts";
 import { clampPasswordMin, DEFAULT_SITE_CONFIG, invalidateSiteConfigCache } from "@/lib/site-config";
 
 const ROLES = ["CREATOR", "BUSINESS", "AGENCY", "ADMIN"] as const;
@@ -90,6 +91,13 @@ export async function actionSaveMember(formData: FormData) {
   const current = await prisma.user.findUnique({ where: { id } });
   if (!current) redirect(withQuery(base, { error: "member" }));
   if (current.planTier) allowed.add(current.planTier);
+  const workspace =
+    role !== "CREATOR"
+      ? await prisma.businessWorkspace.findUnique({ where: { ownerUserId: id }, select: { id: true, plan: true } })
+      : null;
+  if (workspace?.plan) allowed.add(workspace.plan);
+  // A business plan is stored on the workspace; the user record keeps its own plan.
+  const businessPlan = role !== "CREATOR" && isBusinessPlanCode(planTier);
   if (!allowed.has(planTier)) redirect(withQuery(base, { error: "member" }));
 
   const suspended = formData.get("suspended") === "1";
@@ -103,18 +111,21 @@ export async function actionSaveMember(formData: FormData) {
     role === "CREATOR" ? null : { ok: true as const, country: verifiedTicked ? profileCountryCode : null };
   const before = {
     role: current.role,
-    planTier: current.planTier,
+    planTier: businessPlan ? workspace?.plan ?? current.planTier : current.planTier,
     suspendedAt: current.suspendedAt?.toISOString() ?? null,
   };
   await prisma.user.update({
     where: { id },
     data: {
       role: role as (typeof ROLES)[number],
-      planTier,
+      planTier: businessPlan ? current.planTier : planTier,
       suspendedAt: suspended ? current.suspendedAt ?? new Date() : null,
       phone: phone || null,
     },
   });
+  if (businessPlan && workspace && workspace.plan !== planTier) {
+    await prisma.businessWorkspace.update({ where: { id: workspace.id }, data: { plan: planTier } });
+  }
   const addressLine1 = clean(formData.get("addressLine1"), 160) || null;
   const addressLine2 = clean(formData.get("addressLine2"), 160) || null;
   const postalCode = clean(formData.get("postalCode"), 20) || null;

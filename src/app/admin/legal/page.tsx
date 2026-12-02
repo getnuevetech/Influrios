@@ -38,8 +38,7 @@ export default async function AdminLegalPage({ searchParams }: Props) {
       <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Legal documents</h1>
       <p className="mt-2 max-w-3xl text-sm text-muted">
         Documents are versioned. Publishing a new version supersedes the previous one and keeps the old text and
-        acceptance rows. Disabling a version does not delete evidence. Sign in again if this page was forbidden after
-        the permission was added.
+        acceptance rows. Disabling a version does not delete evidence.
       </p>
       <p className="mt-2 text-sm">
         <Link href="/admin/legal/export" className="font-semibold text-violet hover:underline">

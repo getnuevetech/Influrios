@@ -119,7 +119,7 @@ export async function listEmailTemplateRows(query: { q?: string; group?: string 
       const rows = records.filter((row) => row.templateKey === template.id);
       const published = rows.find((row) => row.kind === "published");
       const draft = rows.find((row) => row.kind === "draft");
-      const status = published && draft ? "Published · draft" : published ? "Published" : draft ? "Draft" : "Catalog";
+      const status = published && draft ? "Published · draft" : published ? "Published" : draft ? "Catalog · unpublished draft" : "Catalog";
       return {
         id: template.id,
         title: template.title,
@@ -150,7 +150,7 @@ export async function loadEmailTemplateEditor(id: string) {
   return {
     template,
     copy,
-    status: published && draft ? "Published · draft" : published ? "Published" : draft ? "Draft" : "Catalog",
+    status: published && draft ? "Published · draft" : published ? "Published" : draft ? "Catalog · unpublished draft" : "Catalog",
     history: records
       .filter((row) => row.kind !== "draft")
       .map((row) => ({

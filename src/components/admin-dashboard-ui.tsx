@@ -6,7 +6,6 @@ import type { AdminDashboardData, KpiCard, Trend } from "@/lib/admin-dashboard";
 import {
   IconArrowRight,
   IconBuilding,
-  IconCheck,
   IconFileText,
   IconGlobe,
   IconHandshake,
@@ -234,10 +233,10 @@ function Donut({
 
 const QUICK: { href: string; label: string; icon: typeof IconUser }[] = [
   { href: "/admin/kyc", label: "Review KYC", icon: IconIdCard },
-  { href: "/admin/business-accounts", label: "Approve Business", icon: IconBuilding },
+  { href: "/admin/business-accounts", label: "Business accounts", icon: IconBuilding },
   { href: "/admin/banners", label: "Create Banner", icon: IconImage },
-  { href: "/admin/homepage", label: "Publish Content", icon: IconFileText },
-  { href: "/admin/marketplace", label: "Check Ledger", icon: IconWallet },
+  { href: "/admin/homepage", label: "Edit homepage", icon: IconFileText },
+  { href: "/admin/marketplace", label: "Payouts & ledger", icon: IconWallet },
   { href: "/admin/access", label: "Manage Access Levels", icon: IconShieldPay },
 ];
 
@@ -275,10 +274,6 @@ export function AdminPlatformOverview({
             <IconCalendarMini />
             {data.rangeLabel}
             <span className="text-muted">▾</span>
-          </span>
-          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-[12px] font-semibold text-emerald-700">
-            <IconCheck size={14} />
-            Signed in as {data.sessionRole} ({data.sessionEmail})
           </span>
         </div>
       </div>
@@ -366,7 +361,7 @@ export function AdminPlatformOverview({
             <p className="font-display text-3xl font-bold text-indigo">
               {new Intl.NumberFormat("en-US").format(data.growthTotal)}
             </p>
-            <p className={`pb-1 text-sm font-semibold ${growthTrend.className}`}>{growthTrend.text} growth</p>
+            <p className={`pb-1 text-sm font-semibold ${growthTrend.className}`}>{growthTrend.text === "—" ? "" : `${growthTrend.text} new signups vs previous 30 days`}</p>
           </div>
           <div className="mt-2 flex gap-4 text-[11px] font-semibold">
             <span className="inline-flex items-center gap-1.5 text-violet">
@@ -415,17 +410,19 @@ export function AdminPlatformOverview({
                   <HealthIcon healthKey={line.key} />
                   <div className="min-w-0">
                     <p className="text-[13px] font-semibold text-indigo">{line.title}</p>
-                    <p className="truncate text-[11px] text-muted">{line.detail}</p>
+                    <p className="text-[11px] text-muted">{line.detail}</p>
                   </div>
                 </div>
                 <span
                   className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                    line.operational
+                    line.state === "ok"
                       ? "bg-emerald-50 text-emerald-700"
-                      : "bg-amber-50 text-amber-700"
+                      : line.state === "test"
+                        ? "bg-sky-50 text-sky-700"
+                        : "bg-amber-50 text-amber-700"
                   }`}
                 >
-                  {line.operational ? "Operational" : "Attention"}
+                  {line.state === "ok" ? "Operational" : line.state === "test" ? "Test mode" : "Attention"}
                 </span>
               </li>
             ))}

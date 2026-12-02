@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { prisma } from "@/lib/db";
-import { clearShortHostCache, makePrimaryDomain, normalizeSlug, setAliasRedirect, setDomainVerification, setShortLinkDestination, setShortLinkStatus } from "@/lib/short-link";
+import { cleanAllowedHosts, clearShortHostCache, makePrimaryDomain, normalizeSlug, setAliasRedirect, setDomainVerification, setShortLinkDestination, setShortLinkStatus } from "@/lib/short-link";
 
 function clean(value: FormDataEntryValue | null, max: number) {
   return String(value ?? "").trim().slice(0, max);
@@ -53,7 +53,8 @@ export async function actionSetDomainVerified(formData: FormData) {
 export async function actionSaveShortSettings(formData: FormData) {
   await requireAdminAction("shortlinks.edit");
   const canonicalOrigin = clean(formData.get("canonicalOrigin"), 200).replace(/\/$/, "");
-  const allowedHosts = clean(formData.get("allowedHosts"), 1000);
+  // Raw IP addresses are dropped: redirects only go to named hosts.
+  const allowedHosts = cleanAllowedHosts(clean(formData.get("allowedHosts"), 1000)).join("\n");
   try {
     const url = new URL(canonicalOrigin);
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("bad");

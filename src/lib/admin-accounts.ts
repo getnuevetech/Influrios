@@ -227,6 +227,10 @@ export function accountsBasePath(tab: AccountsTab) {
   return "/admin/accounts";
 }
 
+export function isBusinessPlanCode(code: string): boolean {
+  return code.startsWith("BUSINESS") || code === "AGENCY";
+}
+
 export async function loadAccountKpis(): Promise<AccountKpis> {
   const d30 = daysAgo(30);
   const d60 = daysAgo(60);
@@ -283,7 +287,8 @@ export async function loadAccountKpis(): Promise<AccountKpis> {
     businesses,
     businessesTrendPct: pctChange(businesses30, businessesPrev),
     verifiedKyc,
-    verifiedPct: total > 0 ? Math.round((verifiedKyc / total) * 1000) / 10 : null,
+    // KYC is for influencers, so the share is out of influencer accounts.
+    verifiedPct: influencers > 0 ? Math.round((verifiedKyc / influencers) * 1000) / 10 : null,
     pendingReview: Math.max(pendingIdentity, pendingSubmissions),
   };
 }
@@ -308,7 +313,16 @@ export async function loadAccountTable(filters: AccountListFilters): Promise<{
   if (filters.ids?.length) where.id = { in: filters.ids };
   if (status === "active") where.suspendedAt = null;
   if (status === "suspended") where.suspendedAt = { not: null };
-  if (plan) where.planTier = plan;
+  if (plan && isBusinessPlanCode(plan)) {
+    // A business plan lives on the owner's workspace, not on the user record.
+    const owners = await prisma.businessWorkspace
+      .findMany({ where: { plan, ownerUserId: { not: null } }, select: { ownerUserId: true } })
+      .catch(() => []);
+    const ownerIds = owners.map((row) => row.ownerUserId as string);
+    where.id = { in: filters.ids?.length ? filters.ids.filter((id) => ownerIds.includes(id)) : ownerIds };
+  } else if (plan) {
+    where.planTier = plan;
+  }
   if (q) where.OR = accountSearchOr(q);
   if (fieldFilters.length) where.AND = fieldFilters;
   if (kyc !== "all" && (filters.tab === "influencer" || filters.tab === "all")) {
@@ -432,6 +446,16 @@ export async function loadAccountTable(filters: AccountListFilters): Promise<{
     }
   }
 
+  const workspacePlans = new Map(
+    (
+      await prisma.businessWorkspace
+        .findMany({
+          where: { ownerUserId: { in: users.map((user) => user.id) } },
+          select: { ownerUserId: true, plan: true },
+        })
+        .catch(() => [])
+    ).map((row) => [row.ownerUserId as string, row.plan]),
+  );
   const rows: AccountTableRow[] = users.map((user) => {
     const draft = draftLocation(user.onboardingSessions[0]?.payload);
     const city = user.creator?.locationCity || draft.city;
@@ -459,7 +483,10 @@ export async function loadAccountTable(filters: AccountListFilters): Promise<{
       displayName,
       handle,
       role: user.role,
-      planTier: user.planTier,
+      planTier:
+        user.role === "BUSINESS" || user.role === "AGENCY"
+          ? workspacePlans.get(user.id) ?? user.planTier
+          : user.planTier,
       passwordHash: user.passwordHash,
       emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
       suspendedAt: user.suspendedAt?.toISOString() ?? null,

@@ -165,7 +165,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
 
       <AdminCollapse
         title="Manual account KYC"
-        subtitle="Set Creator.identityVerified for payouts — also available on each Influencer account"
+        subtitle="Mark an influencer verified for payouts. Also available on each influencer account."
         defaultOpen
       >
         <p className="max-w-3xl text-sm text-muted">

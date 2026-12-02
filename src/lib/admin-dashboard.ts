@@ -50,7 +50,7 @@ export type AdminDashboardData = {
   collabVolume: { label: string; value: number }[];
   collabTotal: number;
   collabTrend: Trend;
-  health: { key: string; title: string; operational: boolean; detail: string }[];
+  health: { key: string; title: string; operational: boolean; state: HealthState; detail: string }[];
   activity: ActivityItem[];
   categories: CategorySlice[];
   corridors: CorridorRow[];
@@ -120,16 +120,41 @@ async function countUsers(role: "CREATOR" | "BUSINESS_LIKE", since?: Date, until
   });
 }
 
-function healthOperational(line: HealthLine): boolean {
+export type HealthState = "ok" | "test" | "attention";
+
+/** Payments in test mode are working but not taking real money, so they get their own state. */
+export function healthState(line: HealthLine): HealthState {
   const label = line.label.toLowerCase();
   if (line.key === "payment") {
-    return label.includes("sandbox") || label.includes("live secret");
+    if (label.includes("live secret")) return "ok";
+    if (label.includes("sandbox")) return "test";
+    return "attention";
   }
+  return healthOperational(line) ? "ok" : "attention";
+}
+
+function healthOperational(line: HealthLine): boolean {
+  const label = line.label.toLowerCase();
+  if (line.key === "payment") return label.includes("live secret");
   if (line.key === "email") return label.includes("smtp ready");
-  if (line.key === "marketplace") return label.startsWith("Ready");
+  if (line.key === "marketplace") return label.startsWith("ready");
   if (line.key === "shortlinks") return label.includes("verified and active");
   if (line.key === "ai") return !line.detail;
   return !line.detail;
+}
+
+/** "objectType" keys such as PlanFeatureEntitlement or tax_policy read as words. */
+export function humanizeKey(value: string): string {
+  return value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_.]+/g, " ")
+    .trim()
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+/** "entitlement.update" → "Entitlement update"; "tax.rule_saved" → "Tax rule saved". */
+export function activityTitle(action: string): string {
+  return humanizeKey(action.toLowerCase());
 }
 
 function healthTitle(line: HealthLine): string {
@@ -296,6 +321,8 @@ export async function loadAdminDashboard(session: {
       .catch(() => 0),
     prisma.auditLog
       .findMany({
+        // Sign-ins would fill the list; they stay on Admin users → audit log.
+        where: { NOT: [{ action: { contains: "login" } }, { action: { contains: "logout" } }] },
         orderBy: { createdAt: "desc" },
         take: 8,
         select: { id: true, action: true, actor: true, objectType: true, objectId: true, createdAt: true },
@@ -453,8 +480,8 @@ export async function loadAdminDashboard(session: {
       kind = "signup";
     activity.push({
       id: row.id,
-      title: row.action.replace(/\./g, " · "),
-      detail: [row.actor, row.objectType, row.objectId].filter(Boolean).join(" · ") || row.action,
+      title: activityTitle(row.action),
+      detail: [row.actor, humanizeKey(row.objectType ?? "")].filter(Boolean).join(" · ") || activityTitle(row.action),
       at: row.createdAt,
       kind,
     });
@@ -480,19 +507,26 @@ export async function loadAdminDashboard(session: {
   }
   activity.sort((a, b) => b.at.getTime() - a.at.getTime());
 
-  const signingOperational = signingCount >= 0; // channel configured when rows exist or page reachable
+  // Signing works only when one signing channel is switched on.
+  const activeSigning = await prisma.integrationProvider
+    .findFirst({ where: { kind: "signing", enabled: true }, select: { name: true } })
+    .catch(() => null);
   const health = [
     ...healthLines.map((line) => ({
       key: line.key,
       title: healthTitle(line),
       operational: healthOperational(line),
-      detail: line.detail || line.label,
+      state: healthState(line),
+      detail: [line.label, line.detail].filter(Boolean).join(" · "),
     })),
     {
       key: "signing",
       title: "Document signing",
-      operational: signingOperational,
-      detail: signingCount > 0 ? `${signingCount} envelope(s) on record` : "Signing channel available in admin",
+      operational: Boolean(activeSigning),
+      state: (activeSigning ? "ok" : "attention") as HealthState,
+      detail: activeSigning
+        ? `Active: ${activeSigning.name}${signingCount > 0 ? ` · ${signingCount} agreement${signingCount === 1 ? "" : "s"} sent` : ""}`
+        : "No signing channel is switched on. Turn one on under Document signing.",
     },
   ];
 

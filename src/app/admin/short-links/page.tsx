@@ -90,8 +90,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
       <p className="mt-2 max-w-3xl text-sm text-muted">
         inflr.me is redirect infrastructure. Influencer profiles stay on the canonical Influrios origin. QR codes, NFC tags
         and wallet passes use the influencer&apos;s card link, inflr.me/{"{name}"}. Older printed /q and /n links keep working. A
-        destination change does not require a reprint. Campaign links use /c/{"{code}"} and keep their own destination. Sign in again if this page was
-        forbidden after the permission was added.
+        destination change does not require a reprint. Campaign links use /c/{"{code}"} and keep their own destination.
       </p>
       <p className="mt-2 text-xs text-muted">
         Hosts recognized at the edge: {shortLinkHosts().join(", ")}. Add any extra hostname to SHORT_LINK_HOSTS as well
@@ -174,7 +173,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
       <AdminCollapse title="Domains" subtitle="Expand to manage">
         <h2 className="sr-only">Domains</h2>
         <p className="mt-1 text-xs text-muted">
-          Ops verifies ownership before a hostname can serve short links or become primary (INFLR.me §20.24). New
+          Ops verifies ownership before a hostname can serve short links or become primary. New
           domains start unverified.
         </p>
         <ul className="mt-3 space-y-2 text-sm">
@@ -273,8 +272,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
       <section className="card-surface mt-4 p-5">
         <h2 className="font-display text-lg font-bold text-indigo">Links</h2>
         <p className="mt-1 text-xs text-muted">
-          Alias policy: after a slug change the old name redirects to the current one until you disable it here
-          (INFLR.me §20.12).
+          After a name change, the old name redirects to the current one until you turn that off here.
         </p>
         <ul className="mt-3 space-y-3 text-sm">
           {links.map((link) => (

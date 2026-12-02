@@ -4,6 +4,7 @@ import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
 import { jobLabel, jobWhen, JOB_STATUS_LABEL } from "@/lib/job-labels";
 import { listJobs, listSweepStatus } from "@/lib/jobs";
+import { isSweepJobKind } from "@/lib/sweep-clock";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Jobs · Admin" };
@@ -14,10 +15,12 @@ export default async function AdminJobsPage({ searchParams }: Props) {
   const session = await requireAdminPage("jobs");
   const canRetry = hasPermission(session, "jobs.retry");
   const params = await searchParams;
-  const [jobs, sweeps] = await Promise.all([
+  const [allJobs, sweeps] = await Promise.all([
     listJobs().catch(() => null),
     listSweepStatus().catch(() => null),
   ]);
+  // Scheduled checks that ran fine are summed up in the cards above; the list shows everything else.
+  const jobs = allJobs?.filter((job) => !(isSweepJobKind(job.kind) && job.status === "succeeded")) ?? null;
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -53,7 +56,9 @@ export default async function AdminJobsPage({ searchParams }: Props) {
       {params.retried ? <p className="mt-4 text-sm font-semibold text-emerald-700">Retry queued.</p> : null}
       {!jobs ? <p className="mt-4 text-sm text-amber-800">The job list is unavailable.</p> : null}
       {jobs && jobs.length === 0 ? <p className="mt-4 text-sm text-muted">No jobs yet.</p> : null}
-      <div className="mt-6 space-y-3">
+      <h2 className="mt-8 font-display text-lg font-bold text-indigo">Recent jobs</h2>
+      <p className="mt-1 text-xs text-muted">Emails, payout sends and any scheduled check that failed.</p>
+      <div className="mt-3 space-y-3">
         {jobs?.map((job) => (
           <article key={job.id} className="card-surface flex flex-wrap items-start justify-between gap-3 p-4">
             <div>

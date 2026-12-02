@@ -46,8 +46,8 @@ export default async function AdminInvitationsPage({
       </Link>
       <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Invitations</h1>
       <p className="mt-2 max-w-3xl text-sm text-muted">
-        Invite a directory profile with a private claim link. Email delivery stays off until SMTP is configured, so the
-        working step is to copy the link.
+        Invite a directory profile with a private claim link. Add an email to send the invitation, or leave it blank and
+        copy the link yourself.
       </p>
       {params.saved ? <p className="mt-4 text-sm font-semibold text-emerald-700">Saved.</p> : null}
       {params.error ? <p className="mt-4 text-sm font-semibold text-amber-800">{params.error}</p> : null}
@@ -100,7 +100,7 @@ export default async function AdminInvitationsPage({
                 </select>
               </label>
               <label className="block text-sm font-semibold text-indigo">
-                Email (optional until SMTP)
+                Email (optional)
                 <input name="email" type="email" disabled={!canEdit} className={inputClass} />
               </label>
               <div className="grid grid-cols-2 gap-3">
