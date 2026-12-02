@@ -19,9 +19,9 @@ export const PLAN_FEATURE_META: Record<
     kind: "bool",
     hint: "The creator writes their card link, inflr.me/{name}, onto a physical tag.",
   },
-  "card.shortlink.enabled": { label: "Short link", kind: "bool" },
+  "card.shortlink.enabled": { label: "inflr.me short link", kind: "bool" },
   "card.shortlink.max": {
-    label: "Profile short links",
+    label: "inflr.me links (when the short link is on)",
     kind: "int",
     hint: "The inflr.me/{name} link. This is not the campaign-link count.",
   },

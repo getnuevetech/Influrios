@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { actionRecordProviderTrace, actionSaveCanonicalCountryRoute, actionSaveDeferredFunding, actionSaveLaunchApprovals, actionSaveProcessTimings, actionSaveSandboxTestAccounts } from "@/app/admin/payment-settings/actions";
+import { actionRecordProviderTrace, actionSuspendUnreadyRoutes, actionSaveCanonicalCountryRoute, actionSaveDeferredFunding, actionSaveLaunchApprovals, actionSaveProcessTimings, actionSaveSandboxTestAccounts } from "@/app/admin/payment-settings/actions";
 import { paymentSettingsParams } from "@/app/admin/payment-settings/owner";
 import { ReviewBeforeSave } from "@/components/review-before-save";
 import { getLaunchGate } from "@/lib/launch-gate";
@@ -12,6 +12,7 @@ import { decidePaymentRoute, sharedRouteChannelOptions } from "@/lib/payment-rou
 import { storedPayoutMethodList } from "@/lib/corridor-checkout";
 import { corridorCountryByCode, corridorCurrencyOptions } from "@/lib/corridor-countries";
 import { listProviders } from "@/lib/providers";
+import { loadRouteReadinessContext, routeMissing } from "@/lib/route-readiness";
 
 export async function CountryRoutesPanel({
   searchParams,
@@ -64,6 +65,27 @@ export async function CountryRoutesPanel({
     });
   });
   const conflicts = decisions.filter((row) => row.conflicts.length > 0);
+  // Only the chosen country's edit form is drawn (each one carries a long currency list).
+  const editCode = (typeof params.route === "string" ? params.route : "").toUpperCase();
+  const readiness = await loadRouteReadinessContext();
+  const missingByCode = new Map(
+    decisions.map((row) => [
+      row.countryCode,
+      routeMissing(
+        {
+          countryCode: row.countryCode,
+          blockedReason: row.blockedReason,
+          collectionProvider: row.collectionProvider ?? null,
+          holdingProvider: jurisdictionByCode.get(row.countryCode)?.providerCode ?? null,
+          payoutGatewayActive: Boolean(
+            routeByCode.get(row.countryCode)?.active && routeByCode.get(row.countryCode)?.provider.enabled,
+          ),
+        },
+        readiness,
+      ),
+    ]),
+  );
+  const unreadyCount = [...missingByCode.values()].filter((missing) => missing.length > 0).length;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -212,7 +234,22 @@ export async function CountryRoutesPanel({
         <p className="text-sm text-emerald-800">No country has two currencies.</p>
       )}
       <section className="overflow-x-auto rounded-2xl border border-[#E4EBFF] bg-white">
-        <table className="w-full min-w-[760px] text-left text-sm">
+        {unreadyCount > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EBFF] bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>
+              {unreadyCount} enabled countr{unreadyCount === 1 ? "y" : "ies"} can&apos;t complete a deal yet. Suspend them so
+              nobody starts a deal there until the providers are set up.
+            </span>
+            {canEdit ? (
+              <form action={actionSuspendUnreadyRoutes}>
+                <button type="submit" className="btn-secondary !py-1.5 text-xs">
+                  Suspend countries that aren&apos;t ready
+                </button>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+        <table className="w-full min-w-[880px] text-left text-sm">
           <thead className="border-b border-[#E4EBFF] text-xs uppercase tracking-wide text-muted">
             <tr>
               <th className="px-4 py-3">Country</th>
@@ -221,6 +258,7 @@ export async function CountryRoutesPanel({
               <th className="px-4 py-3">Holding</th>
               <th className="px-4 py-3">Payout gateway</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Can complete a deal</th>
               <th className="px-4 py-3">Action</th>
             </tr>
           </thead>
@@ -238,8 +276,19 @@ export async function CountryRoutesPanel({
                   <td className="px-4 py-3">{jurisdictionByCode.get(row.countryCode)?.providerCode ?? "Not configured"}</td>
                   <td className="px-4 py-3">{routeByCode.get(row.countryCode)?.provider.name ?? "Not configured"}</td>
                   <td className="px-4 py-3 text-xs">{row.blockedReason ?? "Enabled"}</td>
+                  <td className="px-4 py-3 text-xs">
+                    {row.blockedReason ? (
+                      <span className="text-muted">—</span>
+                    ) : (missingByCode.get(row.countryCode) ?? []).length === 0 ? (
+                      <span className="font-semibold text-emerald-700">Ready</span>
+                    ) : (
+                      <span className="font-semibold text-amber-800">
+                        No: {(missingByCode.get(row.countryCode) ?? []).join("; ")}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
-                    <a href={`#route-${row.countryCode}`} className="text-xs font-semibold text-violet hover:underline">
+                    <a href={`?section=routes&route=${row.countryCode}#route-${row.countryCode}`} className="text-xs font-semibold text-violet hover:underline">
                       Configure
                     </a>
                   </td>
@@ -248,7 +297,7 @@ export async function CountryRoutesPanel({
             })}
             {decisions.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-muted">
+                <td colSpan={8} className="px-4 py-6 text-muted">
                   No corridors, jurisdictions, or gateway routes are saved.
                 </td>
               </tr>
@@ -258,7 +307,10 @@ export async function CountryRoutesPanel({
       </section>
       <section className="space-y-4">
         <h2 className="font-display text-xl font-bold text-indigo">Edit a country route</h2>
-        {codes.map((code) => {
+        {!editCode ? (
+          <p className="text-sm text-muted">Choose Configure on a country above to edit its route.</p>
+        ) : null}
+        {codes.filter((code) => code === editCode).map((code) => {
           const corridor = corridorByCode.get(code);
           // A country without a jurisdiction row yet gets one when its route is saved.
           const jurisdiction = jurisdictionByCode.get(code) ?? { minorDigits: 2, providerCode: "primary" };

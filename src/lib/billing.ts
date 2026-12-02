@@ -320,6 +320,13 @@ async function loadLastWebhookAt(): Promise<string | undefined> {
   return job?.createdAt.toISOString();
 }
 
+/** For the admin list only: a Stripe checkout page expires after 24 hours, so an older open one reads as expired. */
+export function displayCheckoutStatus(session: CheckoutSessionRecord, now = Date.now()): CheckoutSessionRecord {
+  if (session.status !== "open") return session;
+  const age = now - new Date(session.createdAt).getTime();
+  return age > 24 * 60 * 60 * 1000 ? { ...session, status: "canceled" } : session;
+}
+
 export async function getBillingStore(): Promise<BillingStore> {
   await migrateLegacyBillingOnce();
   const [rows, creatorOverrides, lastWebhookAt] = await Promise.all([
@@ -328,7 +335,10 @@ export async function getBillingStore(): Promise<BillingStore> {
     loadLastWebhookAt(),
   ]);
   return {
-    sessions: rows.map(sessionFromRow).filter((session): session is CheckoutSessionRecord => Boolean(session)),
+    sessions: rows
+      .map(sessionFromRow)
+      .filter((session): session is CheckoutSessionRecord => Boolean(session))
+      .map(displayCheckoutStatus),
     creatorOverrides,
     lastWebhookAt,
   };

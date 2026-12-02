@@ -482,6 +482,15 @@ export async function saveProvider(input: {
   } else if (baseUrl && !baseUrl.startsWith("https://")) {
     throw new Error("The API base URL must start with https://.");
   }
+  if (input.kind === "payment") {
+    // Catch values pasted into the wrong field (Admin review GW1).
+    if (baseUrl && /\/webhook(s)?(\/|$)/i.test(baseUrl)) {
+      throw new Error("The base URL is the provider's API address, not a webhook address. Leave it blank for Stripe.");
+    }
+    if (input.hostedFlowTemplate && /^acct_/i.test(input.hostedFlowTemplate.trim())) {
+      throw new Error("The hosted flow template is a template id from the provider, not an account id.");
+    }
+  }
 
   const existing = input.id
     ? await prisma.integrationProvider.findUnique({ where: { id: input.id } })

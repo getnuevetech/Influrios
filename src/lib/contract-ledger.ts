@@ -106,38 +106,45 @@ export function buildContractLedgerRow(input: {
   const held = Math.max(0, collected - taxes - platformRetained - paid - refunded - input.awaitingPayoutCents);
 
   const movements: MoneyMovement[] = [];
+  // One reference per movement: the second release of a contract is REL-3-2, not another REL-3.
+  const refCount = new Map<string, number>();
+  const refFor = (code: string) => {
+    const n = (refCount.get(code) ?? 0) + 1;
+    refCount.set(code, n);
+    return n === 1 ? code : `${code}-${n}`;
+  };
   const push = (row: LedgerEntryInput, movement: Omit<MoneyMovement, "id" | "date">, suffix = "") =>
     movements.push({ id: `${row.id}${suffix}`, date: row.createdAt, ...movement });
 
   for (const row of [...input.entries].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
     if (row.kind === "hold") {
-      push(row, { movement: "Collection", from: "Business", to: "Gateway", amountCents: row.amountCents, status: "Settled", reference: `PAY-${ref}` });
+      push(row, { movement: "Collection", from: "Business", to: "Gateway", amountCents: row.amountCents, status: "Settled", reference: refFor(`PAY-${ref}`) });
       if (taxes > 0) {
-        push(row, { movement: "Tax allocation", from: "Contract funds", to: "Tax payable", amountCents: taxes, status: "Posted", reference: `TAX-${ref}` }, ":tax");
+        push(row, { movement: "Tax allocation", from: "Contract funds", to: "Tax payable", amountCents: taxes, status: "Posted", reference: refFor(`TAX-${ref}`) }, ":tax");
       }
     } else if (row.kind === "fee_eligible" && side(row) === "business") {
-      push(row, { movement: "Business fee allocation", from: "Contract funds", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: `FEE-${ref}B` });
+      push(row, { movement: "Business fee allocation", from: "Contract funds", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: refFor(`FEE-${ref}B`) });
     } else if (row.kind === "fee_eligible" && side(row) === "influencer") {
-      push(row, { movement: "Influencer fee allocation", from: "Release allocation", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: `FEE-${ref}I` });
+      push(row, { movement: "Influencer fee allocation", from: "Release allocation", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: refFor(`FEE-${ref}I`) });
     } else if (row.kind === "fee" && !deal) {
-      push(row, { movement: "Platform fee allocation", from: "Release allocation", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: `FEE-${ref}` });
+      push(row, { movement: "Platform fee allocation", from: "Release allocation", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: refFor(`FEE-${ref}`) });
     } else if (row.kind === "release") {
       const influencerFeeOnMilestone = sum(
         input.entries.filter((entry) => entry.kind === "fee_eligible" && side(entry) === "influencer" && entry.milestoneId === row.milestoneId),
       );
-      push(row, { movement: "Milestone release", from: "Contract funds", to: "Release allocation", amountCents: row.amountCents + influencerFeeOnMilestone, status: "Posted", reference: `REL-${ref}` }, ":rel");
-      push(row, { movement: "Net payout payable", from: "Release allocation", to: "Influencer payable", amountCents: row.amountCents, status: "Posted", reference: `NET-${ref}` }, ":net");
-      push(row, { movement: "Influencer payout", from: "Gateway", to: "Influencer bank", amountCents: -row.amountCents, status: "Paid", reference: `OUT-${ref}` });
+      push(row, { movement: "Milestone release", from: "Contract funds", to: "Release allocation", amountCents: row.amountCents + influencerFeeOnMilestone, status: "Posted", reference: refFor(`REL-${ref}`) }, ":rel");
+      push(row, { movement: "Net payout payable", from: "Release allocation", to: "Influencer payable", amountCents: row.amountCents, status: "Posted", reference: refFor(`NET-${ref}`) }, ":net");
+      push(row, { movement: "Influencer payout", from: "Gateway", to: "Influencer bank", amountCents: -row.amountCents, status: "Paid", reference: refFor(`OUT-${ref}`) });
     } else if (row.kind === "return") {
-      push(row, { movement: "Payout returned", from: "Influencer bank", to: "Gateway", amountCents: row.amountCents, status: "Returned", reference: `RET-${ref}` });
+      push(row, { movement: "Payout returned", from: "Influencer bank", to: "Gateway", amountCents: row.amountCents, status: "Returned", reference: refFor(`RET-${ref}`) });
     } else if (row.kind === "provider_fee") {
-      push(row, { movement: "Processing costs", from: "Gateway", to: "Provider fees", amountCents: -row.amountCents, status: "Settled", reference: `COST-${ref}` });
+      push(row, { movement: "Processing costs", from: "Gateway", to: "Provider fees", amountCents: -row.amountCents, status: "Settled", reference: refFor(`COST-${ref}`) });
     } else if (row.kind === "refund") {
-      push(row, { movement: "Refund", from: "Gateway", to: "Business", amountCents: -row.amountCents, status: "Settled", reference: `RFD-${ref}` });
+      push(row, { movement: "Refund", from: "Gateway", to: "Business", amountCents: -row.amountCents, status: "Settled", reference: refFor(`RFD-${ref}`) });
     } else if (row.kind === "reversal") {
-      push(row, { movement: "Fee reversal", from: "Platform", to: "Contract funds", amountCents: row.amountCents, status: "Reversed", reference: `REV-${ref}` });
+      push(row, { movement: "Fee reversal", from: "Platform", to: "Contract funds", amountCents: row.amountCents, status: "Reversed", reference: refFor(`REV-${ref}`) });
     } else if (row.kind === "fee_settled") {
-      push(row, { movement: "Fee settlement", from: "Platform", to: "Operations account", amountCents: row.amountCents, status: "Settled", reference: `SET-${ref}` });
+      push(row, { movement: "Fee settlement", from: "Platform", to: "Operations account", amountCents: row.amountCents, status: "Settled", reference: refFor(`SET-${ref}`) });
     }
   }
 
