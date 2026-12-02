@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { formatListingBudget } from "@/lib/marketplace-listings";
 import Link from "next/link";
 import { actionToggleSavedListing } from "@/app/collaboration/hub/actions";
 import { IconBookmark, IconMapPin, IconSearch, SocialIcon } from "@/components/icons";
@@ -358,7 +359,7 @@ function CampaignCard({
               ))}
             </span>
           ) : null}
-          {request.budget ? <span className="font-semibold text-[#1B1464]">{request.budget}</span> : null}
+          {request.budget ? <span className="font-semibold text-[#1B1464]">{formatListingBudget(request.budget)}</span> : null}
           {request.location ? (
             <span className="inline-flex items-center gap-1">
               <IconMapPin size={12} /> {request.location}

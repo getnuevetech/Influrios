@@ -1441,3 +1441,12 @@ export async function saveMatchForUser(input: {
   });
   return { matchId: record.id, saveId: save.id, created: true };
 }
+
+/** A bare number such as "1200" reads as "$1,200"; text such as "five hundred" or "$2k" is shown as typed. */
+export function formatListingBudget(budget: string | null | undefined): string {
+  const raw = (budget ?? "").trim();
+  if (/^\d+(\.\d{1,2})?$/.test(raw)) {
+    return `$${Number(raw).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  }
+  return raw;
+}

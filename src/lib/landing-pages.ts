@@ -322,7 +322,7 @@ export const DEFAULT_BUSINESS_LANDING: BusinessLandingConfig = {
     title: "Find the Right Influencers.",
     titleHighlight: "Build Better Collaborations.",
     subtitle:
-      "Discover authentic influencers, get AI-powered suggestions, create and manage collaborations with protected payments — all in one place.",
+      "Discover authentic influencers, get influencer suggestions, create and manage collaborations with protected payments — all in one place.",
     primaryCta: { label: "Create Business Profile", href: "#create-profile" },
     secondaryCta: { label: "Get Influencer Suggestions", href: "/collaboration?goal=awareness" },
     searchPlaceholder: "Search influencers by specialty, country, platform or audience…",
@@ -343,7 +343,7 @@ export const DEFAULT_BUSINESS_LANDING: BusinessLandingConfig = {
       },
       {
         title: "Get Smart Suggestions",
-        copy: "Tell us your goals and get AI-powered influencer recommendations matched to your brief.",
+        copy: "Tell us your goals and get influencer suggestions matched to your brief.",
       },
       {
         title: "Post Collaboration Requests",
@@ -381,7 +381,7 @@ export const DEFAULT_BUSINESS_LANDING: BusinessLandingConfig = {
     title: "How It Works",
     steps: [
       { title: "Create Business Profile", copy: "Tell us about your business." },
-      { title: "Tell Us What You Need", copy: "Post a request or get AI suggestions." },
+      { title: "Tell Us What You Need", copy: "Post a request or get influencer suggestions." },
       { title: "Match & Collaborate", copy: "Review terms and create a contract." },
       { title: "Fund, Track & Complete", copy: "Make milestone payments and track results." },
     ],

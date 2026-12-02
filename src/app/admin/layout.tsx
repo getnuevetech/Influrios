@@ -53,7 +53,6 @@ const SIDE_GROUPS: SideGroup[] = [
       { href: "/admin/admin-users", label: "Admin users", module: "access", icon: "accounts" },
       { href: "/admin/access", label: "Access levels", module: "access", icon: "access" },
       { href: "/admin/invitations", label: "Invitations", module: "invitations", icon: "invites" },
-      { href: "/admin/agency", label: "Agency", module: "agency", icon: "agency" },
       { href: "/admin/guests", label: "Guest gates", module: "plans", icon: "guests" },
     ],
   },
@@ -73,6 +72,7 @@ const SIDE_GROUPS: SideGroup[] = [
         anyModules: ["collaborations", "contracts", "marketplace"],
         icon: "collab",
       },
+      { href: "/admin/contracts", label: "Contracts", module: "contracts", icon: "faq" },
       { href: "/admin/collaborations", label: "Proposals", module: "collaborations", icon: "collab" },
       {
         href: "/admin/marketplace-listings",
@@ -95,7 +95,7 @@ const SIDE_GROUPS: SideGroup[] = [
     ],
   },
   {
-    name: "Payments & finance",
+    name: "Money",
     links: [
       {
         href: "/admin/payment-settings",
@@ -109,18 +109,16 @@ const SIDE_GROUPS: SideGroup[] = [
         module: "discounts",
         icon: "billing",
       },
-      { href: "/admin/search", label: "Search (Meilisearch)", module: "search", icon: "stats" },
       { href: "/admin/contract-ledger", label: "Contract ledger", module: "marketplace", icon: "billing" },
       { href: "/admin/kyc", label: "KYC", module: "kyc", icon: "cards" },
       { href: "/admin/finance", label: "Finance", module: "collab_finance", icon: "billing" },
     ],
   },
   {
-    name: "Integrations & ops",
+    name: "Settings & integrations",
     links: [
       { href: "/admin/ai", label: "AI pipelines", module: "ai", icon: "value" },
       { href: "/admin/signing", label: "Document signing", module: "signing", icon: "faq" },
-      { href: "/admin/contracts", label: "Contracts", module: "contracts", icon: "faq" },
       { href: "/admin/social", label: "Social networks", module: "social", icon: "agency" },
       { href: "/admin/legal", label: "Legal documents", module: "legal", icon: "faq" },
       { href: "/admin/short-links", label: "Short links", module: "shortlinks", icon: "homepage" },
@@ -130,6 +128,8 @@ const SIDE_GROUPS: SideGroup[] = [
       { href: "/admin/mail/health", label: "Email health", module: "mail", icon: "invites" },
       { href: "/admin/jobs", label: "Jobs", module: "jobs", icon: "stats" },
       { href: "/admin/taxonomy", label: "Taxonomy", module: "taxonomy", icon: "cards" },
+      { href: "/admin/search", label: "Search", module: "search", icon: "stats" },
+      { href: "/admin/cleanup", label: "Test data clean-up", module: "accounts", icon: "access" },
     ],
   },
 ];

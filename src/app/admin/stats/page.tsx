@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
-import { actionRestoreFooterStats, actionSaveFooterStats } from "@/app/admin/stats/actions";
+import { actionSaveFooterStats, actionUseLiveCounts } from "@/app/admin/stats/actions";
 import { hasPermission } from "@/lib/admin-auth";
 import { DEFAULT_FOOTER_STATS, DEFAULT_FOOTER_TAGLINE, getSiteConfig } from "@/lib/site-config";
 
@@ -197,9 +197,13 @@ export default async function AdminStatsPage({
         )}
       </form>
       {canEdit ? (
-        <form action={actionRestoreFooterStats} className="mt-4">
-          <button type="submit" className="text-sm font-semibold text-violet hover:underline">
-            Restore disabled placeholder templates
+        <form action={actionUseLiveCounts} className="mt-4 rounded-2xl border border-[#E4EBFF] bg-white p-4">
+          <p className="text-sm text-muted">
+            Fill the four counters with today&apos;s real numbers: published influencers, categories, signed
+            collaborations and business accounts. Each counter stays hidden until you tick Visible and save.
+          </p>
+          <button type="submit" className="btn-secondary mt-2 !py-1.5 text-sm">
+            Use live counts
           </button>
         </form>
       ) : null}

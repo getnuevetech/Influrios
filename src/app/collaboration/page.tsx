@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { formatListingBudget } from "@/lib/marketplace-listings";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FeaturedCarousel } from "@/components/featured-carousel";
@@ -551,7 +552,7 @@ export default async function CollaborationPage({ searchParams }: Props) {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-indigo">{item.brand}</p>
                     <p className="text-[11px] text-muted">
-                      {item.budget} · {item.location}
+                      {formatListingBudget(item.budget)} · {item.location}
                     </p>
                     <p className="mt-1 line-clamp-2 text-xs text-muted">{item.summary}</p>
                     {livePages ? (

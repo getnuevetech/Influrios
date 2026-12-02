@@ -286,7 +286,8 @@ export async function actionSaveBusinessLanding(formData: FormData) {
       },
       plans: {
         title: String(formData.get("plansTitle") ?? "").trim(),
-        items: planCodes
+        // The editor no longer sends plan cards: the public page shows the real plans. Keep what is stored.
+        items: !planCodes.length ? current.plans.items : planCodes
           .map((code, index) => ({
             code: code.trim(),
             name: (planNames[index] ?? "").trim(),

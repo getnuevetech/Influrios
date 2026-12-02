@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { connectedPairingsForHomepage } from "@/lib/influencer-pairing";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CompactInfluencerCard, CreatorCard } from "@/components/creator-card";
@@ -90,13 +91,27 @@ export default async function HomePage() {
   const proofAvatars = portraitCreators.slice(0, 5);
   const featuredIsSample = !liveCards || featured === undefined || demoCreators().some((row) => row.slug === featured[0]?.creator.slug);
   const featuredCreator = featuredIsSample ? demoCreators()[0] : featured[0]?.creator;
-  const collabCards = livePages
+  const curatedCards = livePages
     ? cms.collaborationMatches.matches.flatMap((match) => {
         const left = creatorBySlug(match.leftSlug);
         const right = creatorBySlug(match.rightSlug);
         if (!left || !right) return [];
         return [{ key: match.title, title: match.title, tags: match.tags, left, right }];
       })
+    : [];
+  // With live profiles on and no curated pair, show real pairs where both influencers said yes.
+  const pairingCards =
+    livePages && curatedCards.length === 0
+      ? (await connectedPairingsForHomepage(6).catch(() => [])).flatMap((pair) => {
+          const left = creatorBySlug(pair.aSlug);
+          const right = creatorBySlug(pair.bSlug);
+          if (!left || !right) return [];
+          const tags = [...new Set([...left.specialties.slice(0, 2), ...right.specialties.slice(0, 2)])].map(specialtyLabel);
+          return [{ key: pair.id, title: `${left.displayName} + ${right.displayName}`, tags, left, right }];
+        })
+      : [];
+  const collabCards = livePages
+    ? [...curatedCards, ...pairingCards]
     : demoCollaborationPairs().map((match) => ({
         key: match.title,
         title: match.title,
@@ -385,7 +400,7 @@ export default async function HomePage() {
       />
       </div>
 
-      <div style={{ order: sectionRank("collaboration") }} className={sectionOn("collaboration") ? undefined : "hidden"}>
+      <div style={{ order: sectionRank("collaboration") }} className={sectionOn("collaboration") && collabCards.length > 0 ? undefined : "hidden"}>
       {/* —— Collaboration Matches (manual horizontal scroll) —— */}
       <section className="w-full py-12">
         <Shell>

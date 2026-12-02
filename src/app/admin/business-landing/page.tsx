@@ -166,26 +166,14 @@ export default async function AdminBusinessLandingPage({ searchParams }: Props) 
         <section className="rounded-2xl border border-[#E4EBFF] bg-white p-5">
           <h2 className="font-display text-lg font-bold text-indigo">Plans</h2>
           <Field label="Plans section title" name="plansTitle" defaultValue={landing.plans.title} disabled={!canEdit} />
-          <div className="mt-4 space-y-4">
-            {landing.plans.items.map((plan, index) => (
-              <div key={plan.code} className="grid gap-2 rounded-xl border border-[#F0F3FA] p-3 sm:grid-cols-2">
-                <Field label="Code" name="planCode" defaultValue={plan.code} disabled={!canEdit} />
-                <Field label="Name" name="planName" defaultValue={plan.name} disabled={!canEdit} />
-                <Field label="Price" name="planPrice" defaultValue={plan.price} disabled={!canEdit} />
-                <Field label="Detail" name="planDetail" defaultValue={plan.detail} disabled={!canEdit} />
-                <Field label="CTA label" name="planCtaLabel" defaultValue={plan.ctaLabel} disabled={!canEdit} />
-                <Field label="CTA href" name="planHref" defaultValue={plan.href} disabled={!canEdit} />
-                <div className="sm:col-span-2">
-                  <Field label="Points (one per line)" name="planPoints" defaultValue={plan.points.join("\n")} rows={4} disabled={!canEdit} />
-                </div>
-                <input type="hidden" name="planPopular" value={plan.popular ? "1" : "0"} />
-                <p className="text-xs text-muted sm:col-span-2">
-                  Plan {index + 1}
-                  {plan.popular ? " · Most Popular" : ""}
-                </p>
-              </div>
-            ))}
-          </div>
+          <p className="mt-3 text-sm text-muted">
+            The plan cards on this page are your real business plans, with their names, prices and features. Edit them
+            on{" "}
+            <a href="/admin/plans?audience=business" className="font-semibold text-violet hover:underline">
+              Plans &amp; features
+            </a>
+            .
+          </p>
         </section>
 
         <section className="rounded-2xl border border-[#E4EBFF] bg-white p-5">

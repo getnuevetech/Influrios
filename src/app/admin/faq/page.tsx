@@ -81,11 +81,16 @@ export default async function AdminFaqPage({ searchParams }: Props) {
 
       <div className="mt-6 space-y-4">
         {entries.map((entry) => (
-          <form key={entry.id} action={actionSaveFaq} className="card-surface space-y-3 p-5">
+          <details key={entry.id} className="card-surface p-5">
+            <summary className="cursor-pointer">
+              <span className="font-semibold text-indigo">{entry.question}</span>
+              <span className="ml-2 text-xs text-muted">
+                {FAQ_AUDIENCE_LABELS[entry.audience as keyof typeof FAQ_AUDIENCE_LABELS] ?? entry.audience}
+                {entry.published ? "" : " · not published"}
+              </span>
+            </summary>
+          <form action={actionSaveFaq} className="mt-3 space-y-3">
             <input type="hidden" name="id" value={entry.id} />
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-              {FAQ_AUDIENCE_LABELS[entry.audience as keyof typeof FAQ_AUDIENCE_LABELS] ?? entry.audience} · {entry.key}
-            </p>
             <label className="block text-sm font-semibold text-indigo">
               Audience
               <select name="audience" defaultValue={entry.audience} disabled={!canEdit} className={inputClass}>
@@ -123,6 +128,7 @@ export default async function AdminFaqPage({ searchParams }: Props) {
               </div>
             ) : null}
           </form>
+          </details>
         ))}
       </div>
     </div>

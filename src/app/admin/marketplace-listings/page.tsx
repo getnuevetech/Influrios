@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { formatListingBudget } from "@/lib/marketplace-listings";
+import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 import {
   actionSaveBusinessRequest,
   actionSaveCreatorOpportunity,
@@ -61,7 +63,7 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
           <AdminCollapse
             key={row.id}
             title={row.brand || "Business request"}
-            subtitle={`${row.status} · ${row.category || "no category"} · ${row.budget || "no budget"}`}
+            subtitle={`${row.status} · ${row.category || "no category"} · ${formatListingBudget(row.budget) || "no budget"}`}
           >
           <form
             action={actionSaveBusinessRequest}
@@ -74,8 +76,8 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
               </p>
             ) : null}
             <Field label="Brand" name="brand" defaultValue={row.brand} disabled={!canEdit} />
-            <Field label="Category" name="category" defaultValue={row.category} disabled={!canEdit} />
-            <Field label="Budget" name="budget" defaultValue={row.budget} disabled={!canEdit} />
+            <CategoryField defaultValue={row.category} disabled={!canEdit} />
+            <Field label="Budget (USD)" name="budget" defaultValue={row.budget} disabled={!canEdit} />
             <Field label="Location" name="location" defaultValue={row.location} disabled={!canEdit} />
             <Field
               label="Tags (comma-separated)"
@@ -141,8 +143,8 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
             className="grid gap-3 sm:grid-cols-2"
           >
             <Field label="Brand" name="brand" disabled={!canEdit} />
-            <Field label="Category" name="category" disabled={!canEdit} />
-            <Field label="Budget" name="budget" disabled={!canEdit} />
+            <CategoryField disabled={!canEdit} />
+            <Field label="Budget (USD)" name="budget" disabled={!canEdit} />
             <Field label="Location" name="location" disabled={!canEdit} />
             <Field label="Tags (comma-separated)" name="tags" className="sm:col-span-2" disabled={!canEdit} />
             <label className="block text-xs font-semibold text-muted sm:col-span-2">
@@ -282,6 +284,31 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
         ) : null}
       </section>
     </div>
+  );
+}
+
+/** Category is a specialty, so listings line up with niches and Intelligence. */
+function CategoryField({ defaultValue = "", disabled }: { defaultValue?: string; disabled?: boolean }) {
+  const options = SPECIALTY_TAXONOMY.map((row) => ({ value: row.name, label: row.name }));
+  const known = options.some((row) => row.value.toLowerCase() === defaultValue.trim().toLowerCase());
+  return (
+    <label className="block text-xs font-semibold text-muted">
+      Category
+      <select
+        name="category"
+        defaultValue={known ? options.find((row) => row.value.toLowerCase() === defaultValue.trim().toLowerCase())?.value : defaultValue}
+        disabled={disabled}
+        className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm text-indigo"
+      >
+        <option value="">Choose a specialty</option>
+        {!known && defaultValue ? <option value={defaultValue}>{defaultValue} (not a specialty)</option> : null}
+        {options.map((row) => (
+          <option key={row.value} value={row.value}>
+            {row.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
