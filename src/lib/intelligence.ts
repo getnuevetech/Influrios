@@ -10,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { getDirectoryCreator, listDirectoryCreators } from "@/lib/directory";
 import { isLaunchSampleBusinessRequest } from "@/lib/marketplace-listings";
 import { getManagedMatching } from "@/lib/managed-matching";
-import { specialtyLabel, type SeedCreator } from "@/lib/seed-data";
+import { SPECIALTY_TAXONOMY, specialtyLabel, type SeedCreator } from "@/lib/seed-data";
 
 export type AudienceSnapshot = {
   creatorSlug: string;
@@ -127,6 +127,16 @@ async function ensureStore(): Promise<IntelligenceStore> {
 
 export async function getIntelligenceStore(): Promise<IntelligenceStore> {
   return ensureStore();
+}
+
+export async function saveIntelligenceNotes(input: { notes: string; watchedSpecialties: string[] }) {
+  const notes = input.notes.trim().slice(0, 2000);
+  const watched = [...new Set(input.watchedSpecialties.map(specialtyKey).filter(Boolean))].slice(0, 30);
+  await prisma.intelligenceSettings.upsert({
+    where: { id: SETTINGS_ID },
+    create: { id: SETTINGS_ID, notes, watchedSpecialties: watched },
+    update: { notes, watchedSpecialties: watched },
+  });
 }
 
 export async function markIntelligenceExport(): Promise<void> {
@@ -248,12 +258,58 @@ export function nicheTrendsFromCounts(input: {
 }
 
 /**
+ * Map a request's specialty text to a known specialty slug (slug, name or synonym, any case).
+ * Free text such as a campaign title is not a niche: it is counted as unmatched and never shown,
+ * so one business's campaign names don't appear to others.
+ */
+export function resolveNicheRequests(
+  requests: Array<string | null | undefined>,
+  known: Map<string, string>,
+): { matched: string[]; unmatched: number } {
+  const matched: string[] = [];
+  let unmatched = 0;
+  for (const raw of requests) {
+    const key = specialtyKey(raw);
+    if (!key) continue;
+    const slug = known.get(key);
+    if (slug) matched.push(slug);
+    else unmatched += 1;
+  }
+  return { matched, unmatched };
+}
+
+async function knownSpecialtyTerms(): Promise<Map<string, string>> {
+  const known = new Map<string, string>();
+  const add = (term: string | null | undefined, slug: string) => {
+    const key = specialtyKey(term);
+    if (key && !known.has(key)) known.set(key, specialtyKey(slug));
+  };
+  for (const parent of SPECIALTY_TAXONOMY) {
+    add(parent.slug, parent.slug);
+    add(parent.name, parent.slug);
+    for (const child of parent.children ?? []) {
+      add(child.slug, child.slug);
+      add(child.name, child.slug);
+    }
+  }
+  const rows = await prisma.specialty
+    .findMany({ select: { slug: true, name: true, synonyms: { select: { term: true } } } })
+    .catch(() => []);
+  for (const row of rows) {
+    add(row.slug, row.slug);
+    add(row.name, row.slug);
+    for (const synonym of row.synonyms) add(synonym.term, row.slug);
+  }
+  return known;
+}
+
+/**
  * Open requests are draft or active briefs, collaborations that are still
  * draft, sent, or accepted, agency campaigns that are not wrapped, and
  * published marketplace listings. Retired launch-sample rows are excluded.
  * Searches are not stored, so they are not counted. Growth is not estimated.
  */
-export async function getNicheTrends(): Promise<NicheTrend[]> {
+async function nicheInputs() {
   const supply = new Map<string, number>();
   for (const creator of await listDirectoryCreators()) {
     for (const specialty of creator.specialties) {
@@ -290,10 +346,21 @@ export async function getNicheTrends(): Promise<NicheTrend[]> {
     requests.push(row.category);
   }
 
-  return nicheTrendsFromCounts({
+  return { supply, requests };
+}
+
+export async function getNicheOverview(): Promise<{ trends: NicheTrend[]; unmatched: number }> {
+  const { supply, requests } = await nicheInputs();
+  const { matched, unmatched } = resolveNicheRequests(requests, await knownSpecialtyTerms());
+  const trends = nicheTrendsFromCounts({
     supply: [...supply.entries()].map(([specialty, creators]) => ({ specialty, creators })),
-    requests,
+    requests: matched,
   });
+  return { trends, unmatched };
+}
+
+export async function getNicheTrends(): Promise<NicheTrend[]> {
+  return (await getNicheOverview()).trends;
 }
 
 /** A relationship signal shows the note that was entered. */

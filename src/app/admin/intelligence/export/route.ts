@@ -3,6 +3,7 @@ import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import {
   buildIntelligenceExport,
   intelligenceExportToCsv,
+  markIntelligenceExport,
 } from "@/lib/intelligence";
 
 export const dynamic = "force-dynamic";
@@ -16,10 +17,6 @@ export async function GET(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Admin sign-in required." }, { status: 401 });
   }
-  if (!hasPermission(session, "intelligence.export") && !hasPermission(session, "intelligence.view")) {
-    return NextResponse.json({ error: "Export intelligence permission required." }, { status: 403 });
-  }
-  // Prefer export permission; view-only admins still blocked for download
   if (!hasPermission(session, "intelligence.export")) {
     return NextResponse.json({ error: "Export intelligence permission required." }, { status: 403 });
   }
@@ -37,6 +34,8 @@ export async function GET(req: NextRequest) {
     }
     throw err;
   }
+
+  await markIntelligenceExport().catch(() => {});
 
   if (format === "csv") {
     const csv = intelligenceExportToCsv(payload);
