@@ -67,7 +67,7 @@ export default async function AdminDealsPage({ searchParams }: Props) {
           <option value="">All statuses</option>
           {STATUSES.map((value) => (
             <option key={value} value={value}>
-              {value}
+              {value.charAt(0).toUpperCase() + value.slice(1)}
             </option>
           ))}
         </select>
@@ -85,12 +85,13 @@ export default async function AdminDealsPage({ searchParams }: Props) {
               {document.title}
             </Link>
             <p className="mt-1 text-xs text-muted">
-              {document.status} · {contractPartyProgress(document.parties).label} ·{" "}
-              {document.signingChannel === "docusign" ? "DocuSign" : "In-app"} · {document.createdAt.toISOString().slice(0, 10)}
+              {document.status.charAt(0).toUpperCase() + document.status.slice(1)} · {contractPartyProgress(document.parties).label} ·{" "}
+              {document.signingChannel === "docusign" ? "DocuSign" : "In-app"} ·{" "}
+              {document.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
               {document.fundingId ? " · funding linked" : " · no funding yet"}
             </p>
             <p className="mt-1 text-xs text-muted">
-              {document.parties.map((party) => `${party.name} (${party.role}: ${party.status})`).join(" · ")}
+              {document.parties.map((party) => `${party.name} (${party.role === "creator" ? "influencer" : party.role}: ${party.status})`).join(" · ")}
             </p>
           </li>
         ))}

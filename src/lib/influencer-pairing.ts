@@ -441,3 +441,13 @@ export async function listPairingsForAdmin(filter?: { status?: string }): Promis
     })),
   };
 }
+
+/** Pairs where both influencers said yes, newest first, for the homepage match cards. */
+export async function connectedPairingsForHomepage(limit = 6) {
+  return prisma.influencerPairing.findMany({
+    where: { status: "connected" },
+    orderBy: [{ connectedAt: "desc" }, { score: "desc" }],
+    select: { id: true, aSlug: true, bSlug: true },
+    take: limit,
+  });
+}

@@ -76,11 +76,12 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
       </div>
     );
   }
-  const optInCount = store.optIns.filter((o) => o.openToManaged).length;
-  const paidCount = store.intros.filter((i) => i.status === "paid").length;
-
   const directoryCreators = await listDirectoryCreators();
   const bySlug = indexCreatorsBySlug(directoryCreators);
+  // Only profiles in the directory count; opt-ins left over from sample profiles are ignored.
+  store = { ...store, optIns: store.optIns.filter((o) => bySlug.has(o.creatorSlug)) };
+  const optInCount = store.optIns.filter((o) => o.openToManaged).length;
+  const paidCount = store.intros.filter((i) => i.status === "paid").length;
 
   return (
     <div className="mx-auto max-w-[90rem] space-y-8 px-4 py-10 sm:px-6">

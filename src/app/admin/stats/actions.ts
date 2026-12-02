@@ -153,3 +153,41 @@ export async function actionRestoreFooterStats() {
   invalidateSiteConfigCache();
   redirect("/admin/stats?restored=1");
 }
+
+/**
+ * Fill the four footer counters with real numbers from the database (Admin review S1).
+ * Each counter keeps its visibility switch: real numbers are recorded, not published automatically.
+ */
+export async function actionUseLiveCounts() {
+  await requireAdminSession("site_stats.edit");
+  const { listDirectoryCreators } = await import("@/lib/directory");
+  const [influencers, categories, collaborations, businesses] = await Promise.all([
+    listDirectoryCreators().then((rows) => rows.length).catch(() => 0),
+    prisma.specialty.count({ where: { active: true, parentId: null } }).catch(() => 0),
+    prisma.contractDocument.count({ where: { status: "signed" } }).catch(() => 0),
+    prisma.user.count({ where: { role: { in: ["BUSINESS", "AGENCY"] }, suspendedAt: null } }).catch(() => 0),
+  ]);
+  const asOf = new Date();
+  const rows: { key: string; value: number; label: string; iconKey: FooterIconKey; tone: FooterTone; sortOrder: number }[] = [
+    { key: "influencers", value: influencers, label: "Influencers", iconKey: "user", tone: "violet", sortOrder: 0 },
+    { key: "categories", value: categories, label: "Categories", iconKey: "users", tone: "sky", sortOrder: 1 },
+    { key: "collaborations", value: collaborations, label: "Signed collaborations", iconKey: "handshake", tone: "violet", sortOrder: 2 },
+    { key: "matches", value: businesses, label: "Businesses", iconKey: "building", tone: "blue", sortOrder: 3 },
+  ];
+  for (const row of rows) {
+    const data = {
+      value: new Intl.NumberFormat("en-US").format(row.value),
+      label: row.label,
+      source: "Influrios database (live count)",
+      asOf,
+      maxAgeDays: 30,
+    };
+    await prisma.footerStat.upsert({
+      where: { key: row.key },
+      create: { key: row.key, iconKey: row.iconKey, tone: row.tone, sortOrder: row.sortOrder, enabled: false, ...data },
+      update: data,
+    });
+  }
+  invalidateSiteConfigCache();
+  redirect("/admin/stats?saved=live");
+}
