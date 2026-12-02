@@ -214,3 +214,28 @@ describe("niche counts", () => {
     assert.equal(admin.includes("Demand index"), false);
   });
 });
+
+describe("niche requests use known specialties only", () => {
+  it("maps slugs, names and synonyms and drops free text such as campaign titles", async () => {
+    const { resolveNicheRequests } = await import("./intelligence");
+    const known = new Map([
+      ["tech", "tech"],
+      ["technology", "tech"],
+      ["beauty", "beauty"],
+    ]);
+    const out = resolveNicheRequests(
+      ["Tech", " technology ", "beauty", "a new test public campaign invites", "", null],
+      known,
+    );
+    assert.deepEqual(out.matched, ["tech", "tech", "beauty"]);
+    assert.equal(out.unmatched, 1);
+  });
+
+  it("removes the leftover sample introduction and stamps admin downloads", () => {
+    const sql = readFileSync("prisma/migrations/20261202020000_remove_demo_managed_intro/migration.sql", "utf8");
+    assert.match(sql, /DELETE FROM "ManagedIntro"/);
+    assert.match(sql, /"status" <> 'paid'/);
+    assert.match(sql, /NOT EXISTS \(SELECT 1 FROM "BusinessWorkspace"/);
+    assert.match(readFileSync("src/app/admin/intelligence/export/route.ts", "utf8"), /markIntelligenceExport/);
+  });
+});
