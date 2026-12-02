@@ -69,24 +69,24 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
         </Link>
         <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Collaboration operations</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted">
-          Control plane for corridors, mentorship eligibility, dual-approval thresholds, guest collab limits,
-          marketplace application expire (manual/auto), and account-purpose reference. Config is versioned and
-          audit-logged — no deploy required.
+          Rules for how collaborations run: who can mentor, how much guests can do before signing up, when old
+          applications close, and the amount above which a manual money change needs a second admin. Every save
+          is kept as a numbered version in the history below.
         </p>
       </div>
 
-      {params.saved ? <p className="text-sm font-semibold text-emerald-700">Control plane saved (v{plane.version}).</p> : null}
+      {params.saved ? <p className="text-sm font-semibold text-emerald-700">Settings saved (version {plane.version}).</p> : null}
       {params.swept ? (
         <p className="text-sm font-semibold text-emerald-700">
-          Application expire sweep queued
-          {plane.applicationExpire.mode === "manual" ? " (no-op while mode is manual)" : ""}.
+          Closing old applications now
+          {plane.applicationExpire.mode === "manual" ? " (nothing closes while this is set to Manual)" : ""}.
         </p>
       ) : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Control plane version", value: `v${plane.version}` },
+          { label: "Settings version", value: `v${plane.version}` },
           { label: "Active corridors", value: String(activeCorridors) },
           { label: "Suspended corridors", value: String(suspendedCorridors) },
           {
@@ -109,6 +109,7 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
           { href: "/admin/marketplace", title: "Financial reports", blurb: "Ledger totals & monthly report" },
           { href: "/admin/trust", title: "Risk / disputes", blurb: "Mediation & dual-approval decisions" },
           { href: "/admin/guests", title: "Guest profile gates", blurb: "Discover/profile soft & hard stops" },
+          { href: "/admin/pairings", title: "Influencer pairings", blurb: "Suggested influencer-to-influencer collaborations" },
         ].map((link) => (
           <Link
             key={link.href}
@@ -124,8 +125,8 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
       <AdminCollapse title="Risk controls & eligibility">
         <h2 className="sr-only">Risk controls & eligibility</h2>
         <p className="mt-1 text-xs text-muted">
-          Dual approval applies to manual financial overrides at or above the threshold. Mentorship and guest collab
-          thresholds are enforced by product surfaces that read this plane.
+          A manual money change at or above the threshold needs a second admin to approve it. Mentorship and guest
+          limits apply on the member pages as soon as you save.
         </p>
         <form action={actionSaveCollabControlPlane} className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-semibold text-muted">
@@ -249,24 +250,24 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
           {canManage ? (
             <div className="sm:col-span-2 space-y-3">
               <label className="block text-xs font-semibold text-muted">
-                Confirm password (required — high-risk threshold change)
+                Confirm password (only if you change the dual-approval threshold)
                 <input
                   name="stepUpPassword"
                   type="password"
                   autoComplete="current-password"
-                  required={canHighRisk}
                   disabled={!canHighRisk}
-                  placeholder={canHighRisk ? "Re-enter your admin password" : "High-risk permission required"}
+                  placeholder={canHighRisk ? "Re-enter your admin password" : "Threshold changes need high-risk permission"}
                   className="mt-1 w-full max-w-md rounded-lg border border-border px-3 py-2 text-sm text-indigo"
                 />
               </label>
               {!canHighRisk ? (
                 <p className="text-xs text-amber-800">
-                  Saving needs Collab finance · High-risk plus password step-up. Ask a Super or Collab Finance admin.
+                  You can save the other settings. Changing the threshold needs the Collab finance · High-risk
+                  permission; ask a Super or Collab Finance admin.
                 </p>
               ) : null}
-              <button type="submit" className="btn-primary !px-4 !py-2 text-sm" disabled={!canHighRisk}>
-                Save control plane (bump version)
+              <button type="submit" className="btn-primary !px-4 !py-2 text-sm">
+                Save settings
               </button>
             </div>
           ) : null}
@@ -277,10 +278,10 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
               Current mode: <span className="font-semibold text-indigo">{plane.applicationExpire.mode}</span>
               {plane.applicationExpire.mode === "auto"
                 ? ` · ${plane.applicationExpire.afterDays} day(s)`
-                : " · sweep is a no-op until you switch to Auto"}
+                : " · switch to Auto to close old applications"}
             </p>
             <button type="submit" className="btn-secondary mt-2 !py-2 text-sm">
-              Queue application expire sweep now
+              Close old applications now
             </button>
           </form>
         ) : null}
@@ -326,10 +327,10 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
         )}
       </AdminCollapse>
 
-      <AdminCollapse title="Recent control-plane audit">
-        <h2 className="sr-only">Recent control-plane audit</h2>
+      <AdminCollapse title="Change history">
+        <h2 className="sr-only">Change history</h2>
         {recentAudits.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">No corridor or control-plane audit events yet.</p>
+          <p className="mt-3 text-sm text-muted">No changes recorded yet.</p>
         ) : (
           <ul className="mt-3 space-y-2 text-xs text-muted">
             {recentAudits.map((row) => (

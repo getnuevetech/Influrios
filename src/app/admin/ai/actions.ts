@@ -45,3 +45,11 @@ export async function actionAssignAiFunction(formData: FormData) {
   }
   redirect("/admin/ai?saved=function");
 }
+
+export async function actionTestAiProvider(formData: FormData) {
+  await requireAdminAction("ai.edit");
+  const { testAiProvider } = await import("@/lib/ai-runtime");
+  const result = await testAiProvider(clean(formData.get("id")));
+  if (!result.ok) redirect(`/admin/ai?error=${encodeURIComponent(`Connection test failed: ${result.error}`)}`);
+  redirect(`/admin/ai?tested=${encodeURIComponent(result.model)}`);
+}

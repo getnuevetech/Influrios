@@ -3015,3 +3015,30 @@ model WalletPassRegistration {
   @@unique([deviceLibraryId, passTypeIdentifier, serialNumber])
   @@index([serialNumber])
 }
+
+/// A suggested influencer-to-influencer collaboration (the pairing catalog). One row per pair (slugs sorted).
+model InfluencerPairing {
+  id                String    @id @default(cuid())
+  aSlug             String
+  bSlug             String
+  score             Int
+  breakdownJson     Json      @default("{}")
+  reasonsJson       Json      @default("[]")
+  /// Why the two could work together. Written by the assigned AI provider when one is set, else by the rules.
+  explanation       String    @default("")
+  explanationSource String    @default("rules")
+  /// suggested | notified | connected | declined | dismissed
+  status            String    @default("suggested")
+  /// interested | not_now | null, per side
+  aResponse         String?
+  bResponse         String?
+  notifiedAt        DateTime?
+  connectedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([aSlug, bSlug])
+  @@index([status, score])
+  @@index([aSlug])
+  @@index([bSlug])
+}

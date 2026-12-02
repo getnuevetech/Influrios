@@ -2,7 +2,7 @@
 
 import { requireAdminAction } from "@/app/admin/guard";
 import { requireCollabFinanceHighRisk } from "@/lib/admin-auth";
-import { saveCollabControlPlane } from "@/lib/collab-control-plane";
+import { getCollabControlPlane, saveCollabControlPlane } from "@/lib/collab-control-plane";
 import { enqueueMarketplaceApplicationExpireSweep } from "@/lib/jobs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -22,13 +22,16 @@ export async function actionSaveCollabControlPlane(formData: FormData) {
   const dualApprovalThresholdCents =
     Number.isFinite(dualUsd) && dualUsd >= 0 ? Math.round(dualUsd * 100) : 500_00;
 
-  // Changing the dual-approval money threshold is high-risk — require step-up.
-  const stepUp = await requireCollabFinanceHighRisk(
-    session,
-    String(formData.get("stepUpPassword") ?? ""),
-  );
-  if (!stepUp.ok) {
-    redirect(`/admin/collaboration-ops?error=${encodeURIComponent(stepUp.error)}`);
+  // Only a change to the dual-approval money threshold is high-risk and needs the password.
+  const current = await getCollabControlPlane();
+  if (dualApprovalThresholdCents !== current.dualApprovalThresholdCents) {
+    const stepUp = await requireCollabFinanceHighRisk(
+      session,
+      String(formData.get("stepUpPassword") ?? ""),
+    );
+    if (!stepUp.ok) {
+      redirect(`/admin/collaboration-ops?error=${encodeURIComponent(stepUp.error)}`);
+    }
   }
 
   await saveCollabControlPlane({

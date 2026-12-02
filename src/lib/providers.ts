@@ -9,24 +9,28 @@ export const AI_FUNCTIONS = [
     label: "Profile topic classification",
     description: "Suggest specialties from a profile. Nothing is published until a person confirms the suggestion.",
     fallback: "Taxonomy keyword match",
+    usedBy: "Influencer profile editor: suggested specialties",
   },
   {
     key: "collaboration_match_explanation",
     label: "Collaboration match explanation",
-    description: "Suggest why two creators match. The published explanation stays the stored factor list until it is confirmed.",
-    fallback: "Deterministic match scorer",
+    description: "Write why two influencers would work well together. Used in the influencer pairing catalog and the notices both influencers receive.",
+    fallback: "Rules-based match explanation",
+    usedBy: "Influencer Pairings: the reason shown to both influencers",
   },
   {
     key: "business_creator_match",
     label: "Business creator match",
-    description: "Rank creators for a business brief. Unassigned, this stays a platform rule rather than an AI provider.",
+    description: "Rank creators for a business brief. Not connected to a page yet; search uses the platform fit rule.",
     fallback: "Platform fit rule",
+    usedBy: "",
   },
   {
     key: "profile_draft_extraction",
     label: "Profile draft extraction",
-    description: "Draft a profile from a public handle. If the provider fails, claim continues with an empty suggestion.",
+    description: "Draft a profile from a public handle. Not connected to a page yet; profiles are filled in by hand.",
     fallback: "Manual admin entry",
+    usedBy: "",
   },
 ] as const;
 
