@@ -18,6 +18,7 @@ import {
   IconYouTube,
 } from "@/components/icons";
 import { InfluriosWordmark } from "@/components/influrios-wordmark";
+import { SiteNavLinks } from "@/components/site-nav-links";
 
 const NAV = [
   { href: "/", label: "Home" },
@@ -65,13 +66,7 @@ export async function SiteHeader() {
         <Link href="/" className="text-indigo">
           <InfluriosWordmark />
         </Link>
-        <nav className="hidden items-center gap-5 text-sm font-medium text-muted lg:flex">
-          {links.map((item) => (
-            <Link key={item.href} href={item.href} className="hover:text-indigo">
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <SiteNavLinks links={links} />
         <div className="flex items-center gap-2">
           <Link
             href="/discover"
