@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/provider-secrets";
 import { readProviderExtra } from "@/lib/providers";
+import { AIRWALLEX_SANDBOX_URL, normalizeAirwallexBaseUrl } from "@/lib/providers/airwallex";
 
 export type AirwallexSettings = {
   clientId: string;
@@ -24,10 +25,10 @@ type AirwallexSource = {
   hostedFlowTemplate?: string | null;
 };
 
-/** Demo and production are different saved accounts. The event cannot choose this. */
+/** Sandbox and production are different saved accounts. The event cannot choose this. */
 export function airwallexEnvironment(baseUrl: string) {
   const host = baseUrl.trim().toLowerCase();
-  if (host.includes("api-demo") || host.includes("demo")) return "demo";
+  if (host.includes("sandbox") || host.includes("api-demo") || host.includes("demo")) return "sandbox";
   return "production";
 }
 
@@ -48,7 +49,7 @@ export function airwallexSettingsFromSources(input: {
           clientId: filled(row.clientId),
           apiKey: filled(row.apiKey),
           webhookSecret: filled(row.webhookSecret),
-          baseUrl: filled(row.baseUrl).replace(/\/$/, ""),
+          baseUrl: normalizeAirwallexBaseUrl(filled(row.baseUrl)),
           holdingAccountId: filled(row.holdingAccountId),
           operationsAccountId: filled(row.operationsAccountId),
           hostedFlowTemplate: filled(row.hostedFlowTemplate),
@@ -65,13 +66,13 @@ export function airwallexSettingsFromSources(input: {
   }
   const clientId = filled(env.AIRWALLEX_CLIENT_ID);
   const apiKey = filled(env.AIRWALLEX_API_KEY);
-  const baseUrl = filled(env.AIRWALLEX_BASE_URL || "https://api-demo.airwallex.com");
+  const baseUrl = filled(env.AIRWALLEX_BASE_URL || AIRWALLEX_SANDBOX_URL);
   if (!clientId || !apiKey) return null;
   return {
     clientId,
     apiKey,
     webhookSecret: filled(env.AIRWALLEX_WEBHOOK_SECRET),
-    baseUrl: baseUrl.replace(/\/$/, ""),
+    baseUrl: normalizeAirwallexBaseUrl(baseUrl),
     holdingAccountId: filled(env.AIRWALLEX_HOLDING_ACCOUNT_ID),
     operationsAccountId: filled(env.AIRWALLEX_OPERATIONS_ACCOUNT_ID),
     hostedFlowTemplate: filled(env.AIRWALLEX_HOSTED_FLOW_TEMPLATE),

@@ -15,13 +15,13 @@ import {
   getAirwallexFundingStatus,
   getAirwallexPayoutStatus,
   jurisdictionAllowsAirwallexIntent,
-  loginAirwallex,
+  airwallexToken,
   parseAirwallexWebhook,
   reconcileAirwallexTransaction,
   refundAirwallexPayment,
   releaseAirwallexSplit,
   splitIdsForMilestone,
-  verifyAirwallexSignature,
+  verifyAirwallexWebhook,
   type AirwallexSplit,
 } from "@/lib/providers/airwallex";
 import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId, loadGatewayAccounts, saveGatewayAccount } from "@/lib/payout-gateway-accounts";
@@ -29,7 +29,8 @@ import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId, loadGatewayAccounts, saveGate
 async function session() {
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Save and enable the Airwallex client id, API key, and base URL in admin. Nothing was charged." };
-  const login = await loginAirwallex({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  // One login per 25 minutes per key, not one per call.
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
   if (!login.ok) return login;
   return { ok: true as const, settings, token: login.token };
 }
@@ -267,10 +268,10 @@ export async function openCreatorConnectedAccount(input: { userId: string; email
 async function paymentIdForFunding(fundingId: string) {
   const funding = await prisma.collaborationFunding.findUnique({
     where: { id: fundingId },
-    select: { providerPaymentId: true, grossCents: true },
+    select: { providerPaymentId: true, grossCents: true, currency: true },
   });
   if (!funding?.providerPaymentId) return { ok: false as const, error: "This funding has no provider payment id." };
-  return { ok: true as const, paymentId: funding.providerPaymentId, grossCents: funding.grossCents };
+  return { ok: true as const, paymentId: funding.providerPaymentId, grossCents: funding.grossCents, currency: funding.currency };
 }
 
 export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
@@ -341,6 +342,7 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
         paymentId: funding.paymentId,
         requestId: `refund_${input.fundingId}_${input.amountCents}_${input.milestoneId ?? "funding"}`,
         amountCents: input.amountCents,
+        currency: funding.currency,
       });
       if (!refunded.ok) return refunded;
       return { ok: true, reference: refunded.refundId };
@@ -370,8 +372,8 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
       if (!status.ok) return { error: status.error };
       return { status: status.status };
     },
-    verifyWebhook(body, signature, secret) {
-      return verifyAirwallexSignature(body, signature, secret);
+    verifyWebhook(body, signature, secret, timestamp) {
+      return verifyAirwallexWebhook({ body, signature, timestamp: timestamp ?? null, secret }).ok;
     },
     parseWebhook(body) {
       const parsed = parseAirwallexWebhook(body);

@@ -12,13 +12,37 @@ export type AirwallexFundingRequest = {
   splits: AirwallexSplit[];
 };
 
-export function verifyAirwallexSignature(body: string, signature: string | null, secret: string): boolean {
-  if (!signature || !secret) return false;
-  const digest = createHmac("sha256", secret).update(body).digest("hex");
-  const presented = Buffer.from(signature);
-  const expected = Buffer.from(digest);
-  if (presented.length !== expected.length) return false;
-  return timingSafeEqual(presented, expected);
+/** Airwallex API version every request is pinned to, so a dashboard upgrade never changes behaviour. */
+export const AIRWALLEX_API_VERSION = "2026-08-21";
+export const AIRWALLEX_SANDBOX_URL = "https://api.sandbox.airwallex.com";
+export const AIRWALLEX_PRODUCTION_URL = "https://api.airwallex.com";
+
+/** The retired demo host becomes the sandbox host; anything else is kept as saved. */
+export function normalizeAirwallexBaseUrl(baseUrl: string) {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  return /^https:\/\/api-demo\.airwallex\.com$/i.test(trimmed) ? AIRWALLEX_SANDBOX_URL : trimmed;
+}
+
+/** Digits after the decimal point for a currency (USD 2, JPY 0, KWD 3). */
+export function currencyMinorDigits(currency: string) {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: currency.trim().toUpperCase() }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
+/** Airwallex amounts are in major units (250.00 USD), Influrios stores minor units (25000). */
+export function toAirwallexAmount(minorUnits: number, currency: string) {
+  if (!Number.isInteger(minorUnits)) throw new Error("Amounts are stored in whole minor units.");
+  const digits = currencyMinorDigits(currency);
+  return Number((minorUnits / 10 ** digits).toFixed(digits));
+}
+
+export function fromAirwallexAmount(amount: unknown, currency: string) {
+  const value = typeof amount === "number" ? amount : Number(amount);
+  if (!Number.isFinite(value)) return NaN;
+  return Math.round(value * 10 ** currencyMinorDigits(currency));
 }
 
 /** Airwallex native webhooks: HMAC-SHA256 of `x-timestamp` + raw body, header `x-signature`. */
@@ -96,11 +120,12 @@ export function parseAirwallexWebhook(body: string):
   if (!eventType || typeof fundingId !== "string" || typeof record.id !== "string") {
     return { ok: false, error: "Airwallex event is missing a funding id." };
   }
-  const amountCents = typeof amount === "number" ? Math.round(amount) : Number(amount);
-  if (!Number.isInteger(amountCents) || amountCents < 0) return { ok: false, error: "Amount is invalid." };
-  const milestoneId = record.data?.object?.metadata?.milestoneId;
   const currencyRaw = record.data?.object?.currency;
   const currency = typeof currencyRaw === "string" ? currencyRaw.trim().toUpperCase() : "";
+  // Airwallex sends major units; the ledger keeps minor units.
+  const amountCents = fromAirwallexAmount(amount, /^[A-Z]{3}$/.test(currency) ? currency : "USD");
+  if (!Number.isInteger(amountCents) || amountCents < 0) return { ok: false, error: "Amount is invalid." };
+  const milestoneId = record.data?.object?.metadata?.milestoneId;
   return {
     ok: true,
     eventId: record.id,
@@ -116,7 +141,7 @@ export function parseAirwallexWebhook(body: string):
 export function airwallexMentorshipIntentBody(input: { requestId: string; amountCents: number; currency: string }) {
   return {
     request_id: `mentorship_${input.requestId}`,
-    amount: input.amountCents,
+    amount: toAirwallexAmount(input.amountCents, input.currency),
     currency: input.currency,
     merchant_order_id: `mentorship_${input.requestId}`,
     metadata: { purpose: "mentorship", requestId: input.requestId },
@@ -131,22 +156,18 @@ export async function createAirwallexMentorshipIntent(input: {
   currency: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; paymentId: string } | { ok: false; error: string }> {
-  const fetchImpl = input.fetchImpl ?? fetch;
-  const response = await fetchImpl(`${input.baseUrl.replace(/\/$/, "")}/api/v1/pa/payment_intents/create`, {
+  const created = await airwallexRequest({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: "/api/v1/pa/payment_intents/create",
     method: "POST",
-    headers: { authorization: `Bearer ${input.token}`, "content-type": "application/json" },
-    body: JSON.stringify(airwallexMentorshipIntentBody(input)),
+    body: airwallexMentorshipIntentBody(input),
+    fetchImpl: input.fetchImpl,
   });
-  const text = await response.text();
-  if (!response.ok) return { ok: false, error: text.slice(0, 300) || "Airwallex did not create a payment." };
-  let payload: { id?: string; funds_split?: unknown; metadata?: { holdingAccountId?: unknown } };
-  try {
-    payload = JSON.parse(text) as { id?: string };
-  } catch {
-    return { ok: false, error: "Airwallex returned an unreadable payment." };
-  }
-  if (!payload.id) return { ok: false, error: "Airwallex did not return a payment id." };
-  return { ok: true, paymentId: payload.id };
+  if (!created.ok) return created;
+  const paymentId = typeof created.payload.id === "string" ? created.payload.id : "";
+  if (!paymentId) return { ok: false, error: "Airwallex did not return a payment id." };
+  return { ok: true, paymentId };
 }
 
 export function parseAirwallexMentorshipWebhook(body: string):
@@ -185,35 +206,43 @@ export async function loginAirwallex(input: {
   clientId: string;
   apiKey: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
-  const fetchImpl = input.fetchImpl ?? fetch;
-  try {
-    const response = await fetchImpl(`${input.baseUrl.replace(/\/$/, "")}/api/v1/authentication/login`, {
-      method: "POST",
-      headers: {
-        "x-client-id": input.clientId,
-        "x-api-key": input.apiKey,
-        "content-type": "application/json",
-      },
-      body: "{}",
-      signal: AbortSignal.timeout(8000),
-    });
-    const text = await response.text();
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: humanizeAirwallexHttpError(response.status, text).replace(
-          "Nothing was opened.",
-          "Nothing was charged.",
-        ),
-      };
-    }
-    const payload = JSON.parse(text) as { token?: string };
-    if (!payload.token) return { ok: false, error: "Airwallex did not return a token. Nothing was charged." };
-    return { ok: true, token: payload.token };
-  } catch {
-    return { ok: false, error: "Airwallex did not return a token. Nothing was charged." };
-  }
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<{ ok: true; token: string; expiresAt: number } | { ok: false; error: string }> {
+  const read = await airwallexRequest({
+    baseUrl: input.baseUrl,
+    path: "/api/v1/authentication/login",
+    method: "POST",
+    body: {},
+    headers: { "x-client-id": input.clientId, "x-api-key": input.apiKey },
+    fetchImpl: input.fetchImpl,
+    sleep: input.sleep,
+  });
+  if (!read.ok) return { ok: false, error: read.error.replace("Nothing was opened.", "Nothing was charged.") };
+  const token = typeof read.payload.token === "string" ? read.payload.token : "";
+  if (!token) return { ok: false, error: "Airwallex did not return a token. Nothing was charged." };
+  const expires = Date.parse(String(read.payload.expires_at ?? ""));
+  // Tokens last 30 minutes; reuse for 25 so a request never starts with one about to lapse.
+  const expiresAt = Math.min(Number.isFinite(expires) ? expires - 5 * 60_000 : Infinity, Date.now() + 25 * 60_000);
+  return { ok: true, token, expiresAt };
+}
+
+const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+/** A cached access token per account and key; a new login only when it is near expiry or the key changed. */
+export async function airwallexToken(input: { baseUrl: string; clientId: string; apiKey: string; fetchImpl?: typeof fetch; now?: number }) {
+  const key = `${normalizeAirwallexBaseUrl(input.baseUrl)}|${input.clientId}|${createHmac("sha256", "influrios").update(input.apiKey).digest("hex")}`;
+  const now = input.now ?? Date.now();
+  const cached = tokenCache.get(key);
+  if (cached && cached.expiresAt > now) return { ok: true as const, token: cached.token };
+  const login = await loginAirwallex({ ...input, baseUrl: normalizeAirwallexBaseUrl(input.baseUrl) });
+  if (!login.ok) return login;
+  tokenCache.set(key, { token: login.token, expiresAt: login.expiresAt });
+  return { ok: true as const, token: login.token };
+}
+
+/** Tests and a 401: drop cached tokens so the next call logs in again. */
+export function clearAirwallexTokenCache() {
+  tokenCache.clear();
 }
 
 export async function createAirwallexFunding(input: {
@@ -224,38 +253,33 @@ export async function createAirwallexFunding(input: {
 }): Promise<{ ok: true; paymentId: string; splitIds: string[]; url?: string } | { ok: false; error: string }> {
   if (!input.request.holdingAccountId) return { ok: false, error: "Holding account id is required." };
   if (input.request.splits.length < 1) return { ok: false, error: "Each milestone needs a FundsSplit." };
-  const fetchImpl = input.fetchImpl ?? fetch;
-  const response = await fetchImpl(`${input.baseUrl.replace(/\/$/, "")}/api/v1/pa/payment_intents/create`, {
+  const created = await airwallexRequest({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: "/api/v1/pa/payment_intents/create",
     method: "POST",
-    headers: { authorization: `Bearer ${input.token}`, "content-type": "application/json" },
-    body: JSON.stringify({
+    body: {
       request_id: input.request.fundingId,
-      amount: input.request.amountCents,
+      amount: toAirwallexAmount(input.request.amountCents, input.request.currency),
       currency: input.request.currency,
       merchant_order_id: input.request.fundingId,
       metadata: { fundingId: input.request.fundingId, holdingAccountId: input.request.holdingAccountId },
       funds_split: input.request.splits.map((split) => ({
         destination: split.connectedAccountId,
-        amount: split.amountCents,
+        amount: toAirwallexAmount(split.amountCents, input.request.currency),
         auto_release: false,
         metadata: { fundingId: input.request.fundingId, milestoneId: split.milestoneId },
       })),
-    }),
+    },
+    fetchImpl: input.fetchImpl,
   });
-  const text = await response.text();
-  if (!response.ok) return { ok: false, error: text.slice(0, 300) || "Airwallex did not create a payment." };
-  let payload: { id?: string; funds_split?: { id?: string }[] };
-  try {
-    payload = JSON.parse(text) as { id?: string; funds_split?: { id?: string }[] };
-  } catch {
-    return { ok: false, error: "Airwallex returned an unreadable payment." };
-  }
+  if (!created.ok) return created;
+  const payload = created.payload as { id?: string; funds_split?: { id?: string }[]; next_action?: { url?: string } };
   if (!payload.id) return { ok: false, error: "Airwallex did not return a payment id." };
-  const nextAction = (payload as { next_action?: { url?: string } }).next_action;
   return {
     ok: true,
     paymentId: payload.id,
-    url: typeof nextAction?.url === "string" ? nextAction.url : undefined,
+    url: typeof payload.next_action?.url === "string" ? payload.next_action.url : undefined,
     splitIds: (payload.funds_split ?? []).map((split) => split.id).filter((id): id is string => Boolean(id)),
   };
 }
@@ -347,7 +371,7 @@ export function splitIdsForMilestone(value: unknown, milestoneId: string, column
 export function airwallexIntroFeeIntentBody(input: { intentRef: string; introId: string; amountCents: number; currency: string }) {
   return {
     request_id: input.intentRef,
-    amount: input.amountCents,
+    amount: toAirwallexAmount(input.amountCents, input.currency),
     currency: input.currency,
     merchant_order_id: input.intentRef,
     metadata: { purpose: "intro_fee", intentRef: input.intentRef, introId: input.introId },
@@ -436,11 +460,14 @@ export function capabilityRowData(patch: CorridorCapabilityPatch): {
 
 type AirwallexFetch = {
   baseUrl: string;
-  token: string;
+  /** Bearer token; omitted only for the login call. */
+  token?: string;
   path: string;
   method: "GET" | "POST";
   body?: unknown;
+  headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
 };
 
 /** Never surface HTML/nginx bodies to members — those used to appear as `?error=<!DOCTYPE…`. */
@@ -459,7 +486,7 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
     if (/credentials_invalid/i.test(code) || /UNAUTHORIZED/i.test(msg) || /Access Denied/i.test(trimmed)) {
       return (
         "Airwallex rejected the client id / API key (UNAUTHORIZED). On Payment gateways use matching sandbox or live pair: " +
-        "demo keys with https://api-demo.airwallex.com, live keys with https://api.airwallex.com. Re-save the secret and enable the gateway. Nothing was opened."
+        "sandbox keys with https://api.sandbox.airwallex.com, live keys with https://api.airwallex.com. Re-save the secret and enable the gateway. Nothing was opened."
       );
     }
     const detail =
@@ -475,23 +502,67 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
   return `Airwallex returned HTTP ${status}: ${oneLine}. Nothing was opened.`;
 }
 
-async function airwallexRequest(input: AirwallexFetch): Promise<{ ok: true; payload: Record<string, unknown> } | { ok: false; error: string }> {
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Wait before retry n (1-based): Retry-After when Airwallex sends it, else 0.5s, 1s, 2s with jitter. */
+export function airwallexRetryDelay(attempt: number, retryAfter: string | null) {
+  const seconds = Number(retryAfter);
+  if (retryAfter && Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 10_000);
+  return Math.min(500 * 2 ** (attempt - 1), 4_000) + Math.floor(Math.random() * 200);
+}
+
+/**
+ * One Airwallex API call: pinned API version, 15 second timeout, and up to three attempts on 429 and
+ * 5xx answers or a dropped connection. Every POST carries a request_id, so Airwallex treats a retry as
+ * the same request and never acts twice.
+ */
+export async function airwallexRequest(
+  input: AirwallexFetch,
+): Promise<{ ok: true; payload: Record<string, unknown> } | { ok: false; error: string; status?: number }> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const response = await fetchImpl(`${input.baseUrl.replace(/\/$/, "")}${input.path}`, {
-    method: input.method,
-    headers: { authorization: `Bearer ${input.token}`, "content-type": "application/json" },
-    body: input.body === undefined ? undefined : JSON.stringify(input.body),
-  });
-  const text = await response.text();
-  if (!response.ok) return { ok: false, error: humanizeAirwallexHttpError(response.status, text) };
-  if (!text.trim()) return { ok: true, payload: {} };
-  try {
-    const payload = JSON.parse(text) as unknown;
-    if (!payload || typeof payload !== "object") return { ok: false, error: "Airwallex returned an unreadable response." };
-    return { ok: true, payload: payload as Record<string, unknown> };
-  } catch {
-    return { ok: false, error: "Airwallex returned an unreadable response." };
+  const sleep = input.sleep ?? defaultSleep;
+  const url = `${normalizeAirwallexBaseUrl(input.baseUrl)}${input.path}`;
+  const headers: Record<string, string> = { "content-type": "application/json", "x-api-version": AIRWALLEX_API_VERSION, ...(input.headers ?? {}) };
+  if (input.token) headers.authorization = `Bearer ${input.token}`;
+  let lastError = "Airwallex could not be reached. Nothing was opened.";
+  let lastStatus: number | undefined;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: input.method,
+        headers,
+        body: input.body === undefined ? undefined : JSON.stringify(input.body),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      if (attempt < 3) {
+        await sleep(airwallexRetryDelay(attempt, null));
+        continue;
+      }
+      return { ok: false, error: lastError };
+    }
+    const text = await response.text();
+    if (!response.ok) {
+      lastStatus = response.status;
+      lastError = humanizeAirwallexHttpError(response.status, text);
+      if (RETRY_STATUSES.has(response.status) && attempt < 3) {
+        await sleep(airwallexRetryDelay(attempt, response.headers.get("retry-after")));
+        continue;
+      }
+      return { ok: false, error: lastError, status: lastStatus };
+    }
+    if (!text.trim()) return { ok: true, payload: {} };
+    try {
+      const payload = JSON.parse(text) as unknown;
+      if (!payload || typeof payload !== "object") return { ok: false, error: "Airwallex returned an unreadable response." };
+      return { ok: true, payload: payload as Record<string, unknown> };
+    } catch {
+      return { ok: false, error: "Airwallex returned an unreadable response." };
+    }
   }
+  return { ok: false, error: lastError, status: lastStatus };
 }
 
 export async function getAirwallexFundingStatus(input: {
@@ -557,6 +628,7 @@ export async function refundAirwallexPayment(input: {
   paymentId: string;
   requestId: string;
   amountCents?: number;
+  currency?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; refundId: string; booked: false } | { ok: false; error: string }> {
   const body: { request_id: string; payment_intent_id: string; reason: string; amount?: number } = {
@@ -564,7 +636,7 @@ export async function refundAirwallexPayment(input: {
     payment_intent_id: input.paymentId,
     reason: "requested_by_customer",
   };
-  if (input.amountCents != null) body.amount = input.amountCents;
+  if (input.amountCents != null) body.amount = toAirwallexAmount(input.amountCents, input.currency ?? "USD");
   const read = await airwallexRequest({
     baseUrl: input.baseUrl,
     token: input.token,
@@ -617,26 +689,18 @@ export async function createAirwallexIntroFeeIntent(input: {
   currency: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; paymentId: string; url?: string } | { ok: false; error: string }> {
-  const fetchImpl = input.fetchImpl ?? fetch;
-  const response = await fetchImpl(`${input.baseUrl.replace(/\/$/, "")}/api/v1/pa/payment_intents/create`, {
+  const created = await airwallexRequest({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: "/api/v1/pa/payment_intents/create",
     method: "POST",
-    headers: { authorization: `Bearer ${input.token}`, "content-type": "application/json" },
-    body: JSON.stringify(airwallexIntroFeeIntentBody(input)),
+    body: airwallexIntroFeeIntentBody(input),
+    fetchImpl: input.fetchImpl,
   });
-  const text = await response.text();
-  if (!response.ok) return { ok: false, error: text.slice(0, 300) || "Airwallex did not create a payment." };
-  let payload: { id?: string; next_action?: { url?: string }; funds_split?: unknown };
-  try {
-    payload = JSON.parse(text) as { id?: string };
-  } catch {
-    return { ok: false, error: "Airwallex returned an unreadable payment." };
-  }
+  if (!created.ok) return created;
+  const payload = created.payload as { id?: string; next_action?: { url?: string } };
   if (!payload.id) return { ok: false, error: "Airwallex did not return a payment id." };
-  return {
-    ok: true,
-    paymentId: payload.id,
-    url: typeof payload.next_action?.url === "string" ? payload.next_action.url : undefined,
-  };
+  return { ok: true, paymentId: payload.id, url: typeof payload.next_action?.url === "string" ? payload.next_action.url : undefined };
 }
 
 export async function createAirwallexConnectedAccount(input: {

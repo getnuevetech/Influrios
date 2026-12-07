@@ -53,7 +53,8 @@ export interface PaymentProviderAdapter {
   }): Promise<{ ok: true; reference: string } | { ok: false; error: string }>;
   createFullRefund(input: { fundingId: string }): Promise<{ ok: true; reference: string } | { ok: false; error: string }>;
   getPayoutStatus(reference: string): Promise<{ status: string } | { error: string }>;
-  verifyWebhook(body: string, signature: string | null, secret: string): boolean;
+  /** timestamp: the provider's signed timestamp header, for providers that sign it with the body. */
+  verifyWebhook(body: string, signature: string | null, secret: string, timestamp?: string | null): boolean;
   parseWebhook(body: string, providerHint?: string): ProviderWebhookParse | { error: string };
   reconcileTransaction(reference: string): Promise<{ ok: true } | { ok: false; error: string }>;
 }
