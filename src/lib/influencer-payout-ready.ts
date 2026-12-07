@@ -10,12 +10,20 @@ export function payoutAccountsReady(accounts: readonly GatewayAccountRow[] | nul
   return anyGatewayAccountReady(accounts);
 }
 
-export async function influencerPayoutReady(creatorSlug: string): Promise<{ ready: boolean; name: string }> {
+export async function influencerPayoutReady(
+  creatorSlug: string,
+): Promise<{ ready: boolean; name: string; blockedBy?: string }> {
   const creator = await prisma.creator.findUnique({
     where: { slug: creatorSlug },
-    select: { displayName: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
+    select: { id: true, displayName: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
   });
-  return { ready: payoutAccountsReady(creator?.payoutGatewayAccounts), name: creator?.displayName || "The influencer" };
+  const name = creator?.displayName || "The influencer";
+  if (!payoutAccountsReady(creator?.payoutGatewayAccounts)) return { ready: false, name };
+  // Sanctions, document expiry and bank name checks stop payouts until they pass or admin overrides them.
+  const { kycPayoutBlock } = await import("@/lib/kyc-compliance");
+  const block = await kycPayoutBlock({ creatorSlug, creatorId: creator?.id }).catch(() => null);
+  if (block?.blocked) return { ready: false, name, blockedBy: block.reasons.map((row) => row.message).join(" ") };
+  return { ready: true, name };
 }
 
 /** Tell the influencer a business is waiting on their payout setup (in-app notice; repeats re-surface it). */

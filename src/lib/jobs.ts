@@ -1445,7 +1445,10 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
     const { influencerPayoutReady } = await import("@/lib/influencer-payout-ready");
     const payee = await influencerPayoutReady(milestone.funding.creatorSlug);
     if (!payee.ready) {
-      await logReleaseFailure(milestone.id, milestone.fundingId, `Waiting for ${payee.name} to finish payout setup. The payout is sent once it is ready.`);
+      await logReleaseFailure(
+        milestone.id,
+        milestone.fundingId,
+        payee.blockedBy ? `Held by a KYC check for ${payee.name}: ${payee.blockedBy}` : `Waiting for ${payee.name} to finish payout setup. The payout is sent once it is ready.`);
       continue;
     }
     // Every skip records why, so the ledger row can say what the payout is waiting for.

@@ -41,15 +41,17 @@ export async function actionSubmitDocumentKyc(formData: FormData) {
   if (route.type !== "government_id") {
     redirect("/dashboard/kyc?error=Your%20country%20uses%20a%20different%20KYC%20type.");
   }
-  const requirements = await listKycRequirements();
+  const requirements = await listKycRequirements(countryCode);
   const details: Record<string, string> = {};
   const files: { requirementId: string; file: File }[] = [];
+  const expiries: Record<string, string> = {};
   for (const requirement of requirements) {
     if (requirement.kind === "detail") {
       details[requirement.id] = String(formData.get(`detail:${requirement.id}`) ?? "");
     } else {
       const file = asUploadFile(formData.get(`document:${requirement.id}`));
       if (file) files.push({ requirementId: requirement.id, file });
+      if (requirement.requiresExpiry) expiries[requirement.id] = String(formData.get(`expiry:${requirement.id}`) ?? "");
     }
   }
   try {
@@ -57,8 +59,11 @@ export async function actionSubmitDocumentKyc(formData: FormData) {
       slug: draft.slug,
       countryCode,
       creatorId: creator?.id ?? null,
+      legalName: String(formData.get("legalName") ?? ""),
+      dateOfBirth: String(formData.get("dateOfBirth") ?? ""),
       details,
       files,
+      expiries,
     });
   } catch (error) {
     if (isNextRedirect(error)) throw error;

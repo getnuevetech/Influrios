@@ -411,6 +411,10 @@ model PayoutGatewayAccount {
   accountType       String    @default("connected")
   /// UNVERIFIED | PENDING | VERIFIED | RESTRICTED, as the gateway last reported it.
   status            String    @default("UNVERIFIED")
+  /// Bank account holder name as the gateway reported it.
+  holderName        String    @default("")
+  /// unchecked | match | mismatch | gateway_verified | cannot_verify
+  nameCheck         String    @default("unchecked")
   verifiedAt        DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -453,33 +457,49 @@ model CorridorCountryGroupMember {
 
 /// Admin-defined detail or document required for KYC by Document Upload.
 model KycDocumentRequirement {
-  id        String   @id @default(cuid())
+  id             String   @id @default(cuid())
   /// detail | document
-  kind      String
-  label     String
-  required  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
+  kind           String
+  label          String
+  required       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  /// Comma-separated country codes this requirement is for. Blank: the default list, used by every
+  /// country that has no requirements of its own.
+  countryCodes   String   @default("")
+  /// A document whose expiry date must be entered; an expired document blocks payouts.
+  requiresExpiry Boolean  @default(false)
+  createdAt      DateTime @default(now())
 }
 
 /// One influencer KYC submission. Documents stay off the public site.
 model CreatorKycSubmission {
-  id                String               @id @default(cuid())
-  creatorSlug       String               @unique
-  creatorId         String?
-  countryCode       String               @default("")
+  id                   String               @id @default(cuid())
+  creatorSlug          String               @unique
+  creatorId            String?
+  countryCode          String               @default("")
   /// gateway | government_id
-  kycModel          String
-  gatewayProviderId String?
+  kycModel             String
+  gatewayProviderId    String?
   /// Identity session opened with the selected gateway. Blank until that provider returns one.
-  gatewaySessionId  String               @default("")
-  gatewaySessionUrl String               @default("")
+  gatewaySessionId     String               @default("")
+  gatewaySessionUrl    String               @default("")
   /// submitted | verified | rejected | pending_gateway
-  status            String               @default("submitted")
-  detailsJson       Json                 @default("{}")
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
-  documents         CreatorKycDocument[]
+  status               String               @default("submitted")
+  detailsJson          Json                 @default("{}")
+  /// Legal name and date of birth (YYYY-MM-DD) entered for document KYC; used for sanctions and name checks.
+  legalName            String               @default("")
+  dateOfBirth          String               @default("")
+  /// Shown to the influencer when the submission is rejected.
+  rejectionReason      String               @default("")
+  reviewedBy           String               @default("")
+  reviewedAt           DateTime?
+  /// not_screened | clear | possible_match
+  sanctionsStatus      String               @default("not_screened")
+  sanctionsCheckedAt   DateTime?
+  sanctionsMatchesJson Json?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  documents            CreatorKycDocument[]
 
   @@index([status])
 }
@@ -491,6 +511,12 @@ model CreatorKycDocument {
   label         String
   storagePath   String
   fileName      String
+  /// The stored file is encrypted at rest.
+  encrypted     Boolean              @default(false)
+  expiresAt     DateTime?
+  /// The file was deleted after the retention period; the decision record stays.
+  purgedAt      DateTime?
+  createdAt     DateTime             @default(now())
   submission    CreatorKycSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
   @@index([submissionId])
@@ -1912,6 +1938,8 @@ model MarketplaceSettings {
   staleFundingHours          Int      @default(48)
   reviewDeadlineLeadHours    Int      @default(12)
   teamProposalLifeDays       Int      @default(14)
+  /// Uploaded KYC documents are deleted this many days after the decision; the decision record stays.
+  kycDocumentRetentionDays   Int      @default(90)
   updatedAt                  DateTime @updatedAt
 }
 
@@ -3096,4 +3124,63 @@ model MoneyMovement {
   @@index([fundingId])
   @@index([kind, status])
   @@index([subscriptionRef])
+}
+
+/// An admin decision that overrides one automatic KYC check for one influencer.
+model KycOverride {
+  id          String    @id @default(cuid())
+  creatorSlug String
+  /// sanctions | name_match | document_expiry
+  check       String
+  /// clear: let payouts through despite the check | block: confirm the problem and keep payouts stopped
+  decision    String
+  reason      String
+  actor       String
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  revokedBy   String    @default("")
+
+  @@index([creatorSlug, check])
+}
+
+/// One person on a public sanctions list (UN, US OFAC, UK, EU). Refreshed daily from the source.
+model SanctionsEntry {
+  id          String          @id @default(cuid())
+  /// un | ofac | uk | eu
+  source      String
+  sourceId    String
+  primaryName String
+  dobs        String[]
+  countries   String[]
+  programme   String          @default("")
+  updatedAt   DateTime        @updatedAt
+  names       SanctionsName[]
+
+  @@unique([source, sourceId])
+}
+
+/// Every name and alias of a sanctions entry, normalised for screening.
+model SanctionsName {
+  id         String         @id @default(cuid())
+  entryId    String
+  entry      SanctionsEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  name       String
+  normalized String
+  tokens     String[]
+  /// First three letters of each word, for finding spelling variants.
+  keys       String[]
+
+  @@index([keys], type: Gin)
+  @@index([entryId])
+}
+
+/// The last download of each sanctions list.
+model SanctionsListRefresh {
+  source     String    @id
+  /// ok | failed
+  status     String
+  entryCount Int       @default(0)
+  fetchedAt  DateTime
+  lastOkAt   DateTime?
+  error      String    @default("")
 }

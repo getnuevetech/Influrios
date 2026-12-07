@@ -45,7 +45,10 @@ export default async function DashboardKycPage({ searchParams }: Props) {
     status: string;
     detailsJson: unknown;
     gatewaySessionUrl: string;
-    documents: { requirementId: string }[];
+    legalName: string;
+    dateOfBirth: string;
+    rejectionReason: string;
+    documents: { requirementId: string; expiresAt: Date | null }[];
   } | null;
   let creator = null as { id: string } | null;
   let loadError: string | null = null;
@@ -54,7 +57,7 @@ export default async function DashboardKycPage({ searchParams }: Props) {
     country = corridorCountryByCode(countryCode);
     const loaded = await Promise.all([
       countryCode ? resolveKycRoute(countryCode).catch(() => null) : Promise.resolve(null),
-      listKycRequirements().catch(() => [] as Awaited<ReturnType<typeof listKycRequirements>>),
+      listKycRequirements(countryCode || null).catch(() => [] as Awaited<ReturnType<typeof listKycRequirements>>),
       prisma.creatorKycSubmission
         .findUnique({ where: { creatorSlug: draft.slug }, include: { documents: true } })
         .catch(() => null),
@@ -68,6 +71,9 @@ export default async function DashboardKycPage({ searchParams }: Props) {
           status: loaded[2].status,
           detailsJson: loaded[2].detailsJson,
           gatewaySessionUrl: loaded[2].gatewaySessionUrl,
+          legalName: loaded[2].legalName,
+          dateOfBirth: loaded[2].dateOfBirth,
+          rejectionReason: loaded[2].rejectionReason,
           documents: loaded[2].documents ?? [],
         }
       : null;
@@ -94,6 +100,8 @@ export default async function DashboardKycPage({ searchParams }: Props) {
   const uploaded = new Set(
     submission?.kycModel === "government_id" ? (submission.documents ?? []).map((document) => document.requirementId) : [],
   );
+  const expiryOf = (requirementId: string) =>
+    submission?.documents.find((document) => document.requirementId === requirementId)?.expiresAt?.toISOString().slice(0, 10) ?? "";
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
@@ -152,12 +160,19 @@ export default async function DashboardKycPage({ searchParams }: Props) {
             {submission?.status === "verified"
               ? " This submission is verified."
               : submission?.status === "rejected"
-                ? " The last submission was rejected. Submit it again."
+                ? " The last submission was rejected. Fix what is described below and submit it again."
                 : submission?.status === "submitted"
                   ? " This submission is waiting for review."
                   : ""}
           </p>
-          <p className="mt-2 text-xs text-muted">Each file must be JPG, PNG, WEBP, or PDF and 8 MB or smaller.</p>
+          {submission?.status === "rejected" && submission.rejectionReason ? (
+            <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <span className="font-semibold">Reason:</span> {submission.rejectionReason}
+            </p>
+          ) : null}
+          <p className="mt-2 text-xs text-muted">
+            Each file must be JPG, PNG, WEBP, or PDF and 8 MB or smaller. Files are stored encrypted and deleted after the review period.
+          </p>
           {creator ? null : (
             <p className="mt-2 text-xs text-muted">Your directory profile is created when the card is published.</p>
           )}
@@ -174,6 +189,14 @@ export default async function DashboardKycPage({ searchParams }: Props) {
             </ul>
           ) : (
             <form action={actionSubmitDocumentKyc} encType="multipart/form-data" className="mt-4 space-y-3">
+              <label className="block text-xs font-semibold text-muted">
+                Full legal name, as on your ID
+                <input name="legalName" required defaultValue={submission?.legalName ?? ""} autoComplete="name" className={inputClass} />
+              </label>
+              <label className="block text-xs font-semibold text-muted">
+                Date of birth
+                <input name="dateOfBirth" type="date" required defaultValue={submission?.dateOfBirth ?? ""} autoComplete="bday" className={inputClass} />
+              </label>
               {requirements.map((requirement) =>
                 requirement.kind === "detail" ? (
                   <label key={requirement.id} className="block text-xs font-semibold text-muted">
@@ -198,6 +221,18 @@ export default async function DashboardKycPage({ searchParams }: Props) {
                       required={requirement.required && !uploaded.has(requirement.id)}
                       className={inputClass}
                     />
+                    {requirement.requiresExpiry ? (
+                      <span className="mt-2 block">
+                        Expiry date
+                        <input
+                          type="date"
+                          name={`expiry:${requirement.id}`}
+                          defaultValue={expiryOf(requirement.id)}
+                          required={requirement.required && !uploaded.has(requirement.id)}
+                          className={inputClass}
+                        />
+                      </span>
+                    ) : null}
                   </label>
                 ),
               )}
