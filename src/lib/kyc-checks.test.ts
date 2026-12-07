@@ -3,7 +3,19 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { prisma } from "./db";
-import { applyKycOverride, kycChecksBlockingApproval, kycPayoutBlock, namesMatch, recordGatewayHolderName, screenKycSubmission } from "./kyc-compliance";
+import {
+  applyKycOverride,
+  clearedSanctionsEntries,
+  decideSanctionsReview,
+  kycChecksBlockingApproval,
+  kycPayoutBlock,
+  namesMatch,
+  recordGatewayHolderName,
+  recordKycDocumentView,
+  revokeSanctionsReview,
+  screenKycSubmission,
+  submitSanctionsReview,
+} from "./kyc-compliance";
 import { decryptKycFile, encryptKycFile, isEncryptedKycFile } from "./kyc-crypto";
 import { identityFieldError, isoDate, parseCountryCodes, purgeDecidedKycDocuments, requirementsForCountry, reviewDocumentKyc } from "./kyc-document";
 import {
@@ -168,7 +180,7 @@ describe("KYC checks stop payouts until they pass or admin overrides them", () =
         status: "submitted",
         legalName: "Zorblax Quintavius",
         dateOfBirth: "1970-03-02",
-        documents: { create: { requirementId: "req", label: "Passport", storagePath: "", fileName: "p.pdf", expiresAt: new Date(Date.now() + 86_400_000 * 400) } },
+        documents: { create: { requirementId: "req", label: "Passport", storagePath: `kyc-chk-${stamp}/p.pdf`, fileName: "p.pdf", expiresAt: new Date(Date.now() + 86_400_000 * 400) } },
       },
       include: { documents: true },
     });
@@ -183,15 +195,46 @@ describe("KYC checks stop payouts until they pass or admin overrides them", () =
       const blocked = await kycPayoutBlock({ creatorSlug: creator.slug, creatorId: creator.id });
       assert.deepEqual(blocked.reasons.map((row) => row.check), ["sanctions"]);
 
-      await assert.rejects(applyKycOverride({ creatorSlug: creator.slug, check: "sanctions", decision: "clear", reason: "ok", actor: "a@x" }), /at least a sentence/);
-      await applyKycOverride({
-        creatorSlug: creator.slug,
-        check: "sanctions",
-        decision: "clear",
-        reason: "Different person: passport photo and birthplace do not match the listing.",
-        actor: "a@x",
-      });
+      // Sanctions are not overridable; they go through a review.
+      await assert.rejects(
+        applyKycOverride({ creatorSlug: creator.slug, check: "sanctions" as never, decision: "clear", reason: "Different person entirely.", actor: "a@x" }),
+        /sanctions review/,
+      );
+      const match = (fresh.sanctionsMatchesJson as { source: string; sourceId: string }[])[0]!;
+      const different = [{ ...match, listedName: "ZORBLAX QUINTAVIUS", finding: "different" as const, differs: ["date_of_birth", "photo"], note: "Passport shows born 1970 in a different country; photo does not match." }];
+      const summary = "Passport checked against the UN listing; a different person.";
+      // Every stored document must be opened first.
+      await assert.rejects(submitSanctionsReview({ submissionId: submission.id, actor: "a@x", findings: different, summary }), /Open every document/);
+      await recordKycDocumentView(fresh.documents[0]!.id, "a@x");
+      await assert.rejects(
+        submitSanctionsReview({ submissionId: submission.id, actor: "a@x", findings: [{ ...different[0]!, differs: [] }], summary }),
+        /Tick what differs/,
+      );
+      const review = await submitSanctionsReview({ submissionId: submission.id, actor: "a@x", findings: different, summary });
+      assert.equal(review.status, "pending_approval");
+      assert.match((await kycPayoutBlock({ creatorSlug: creator.slug })).reasons[0]?.message ?? "", /second admin/);
+      await assert.rejects(decideSanctionsReview({ reviewId: review.id, actor: "a@x", decision: "approve" }), /different admin/);
+      await decideSanctionsReview({ reviewId: review.id, actor: "b@x", decision: "approve" });
       assert.equal((await kycPayoutBlock({ creatorSlug: creator.slug, creatorId: creator.id })).blocked, false);
+      assert.equal((await clearedSanctionsEntries(creator.slug)).has(`${match.source}:${match.sourceId}`), true);
+      // The same listing stays cleared when screened again.
+      await screenKycSubmission(submission.id);
+      assert.equal((await kycPayoutBlock({ creatorSlug: creator.slug })).blocked, false);
+
+      // Revoked: the match is open again; an "unsure" finding confirms it and payouts stay stopped.
+      await revokeSanctionsReview({ reviewId: review.id, actor: "b@x", note: "New information from the bank." });
+      assert.equal((await kycPayoutBlock({ creatorSlug: creator.slug })).blocked, true);
+      const unsure = await submitSanctionsReview({
+        submissionId: submission.id,
+        actor: "a@x",
+        findings: [{ ...different[0]!, finding: "unsure", differs: [], note: "" }],
+        summary: "Cannot rule the listing out from the documents.",
+      });
+      assert.equal(unsure.status, "confirmed_match");
+      assert.match((await kycPayoutBlock({ creatorSlug: creator.slug })).reasons[0]?.message ?? "", /confirmed a match/);
+      await revokeSanctionsReview({ reviewId: unsure.id, actor: "b@x", note: "Test cleanup of the confirmed match." });
+      await decideSanctionsReview({ reviewId: review.id, actor: "b@x", decision: "approve" }).catch(() => undefined);
+      await prisma.sanctionsReview.update({ where: { id: review.id }, data: { status: "approved" } });
 
       // An expired document blocks again, until it is renewed or overridden.
       await prisma.creatorKycDocument.updateMany({ where: { submissionId: submission.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
@@ -210,6 +253,7 @@ describe("KYC checks stop payouts until they pass or admin overrides them", () =
       assert.deepEqual((await kycPayoutBlock({ creatorSlug: creator.slug })).reasons.map((row) => row.check), ["name_match"]);
     } finally {
       await prisma.kycOverride.deleteMany({ where: { creatorSlug: creator.slug } });
+      await prisma.sanctionsReview.deleteMany({ where: { creatorSlug: creator.slug } });
       await prisma.creatorKycSubmission.deleteMany({ where: { creatorSlug: creator.slug } });
       await prisma.creator.delete({ where: { id: creator.id } }).catch(() => undefined);
       await prisma.sanctionsEntry.deleteMany({ where: { source: "un", sourceId: `T${stamp}` } });

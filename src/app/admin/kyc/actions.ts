@@ -5,7 +5,18 @@ import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { hasPermission, verifyAdminStepUp } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
-import { applyKycOverride, asKycCheck, revokeKycOverride, screenKycSubmission } from "@/lib/kyc-compliance";
+import {
+  applyKycOverride,
+  asKycCheck,
+  decideSanctionsReview,
+  DIFFERING_DETAILS,
+  revokeKycOverride,
+  revokeSanctionsReview,
+  sanctionsState,
+  screenKycSubmission,
+  submitSanctionsReview,
+  type SanctionsFinding,
+} from "@/lib/kyc-compliance";
 import { decideCountryReview } from "@/lib/country-review";
 import {
   addKycRequirement,
@@ -119,10 +130,7 @@ export async function actionReviewCountryChange(formData: FormData) {
   redirect(`/admin/kyc?saved=country-${decision}`);
 }
 
-/**
- * Override one automatic check for one influencer. Needs a written reason and the admin password; a
- * sanctions override also needs the "Override sanctions matches" permission.
- */
+/** Override the bank-name or document-expiry check for one influencer. Needs a written reason and the admin password. */
 export async function actionKycOverride(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const check = asKycCheck(String(formData.get("check") ?? ""));
@@ -130,9 +138,6 @@ export async function actionKycOverride(formData: FormData) {
   try {
     if (!check) throw new Error("Choose which check to override.");
     if (decision !== "clear" && decision !== "block") throw new Error("Choose clear or block.");
-    if (check === "sanctions" && !hasPermission(session, "kyc.sanctions_override")) {
-      throw new Error("Overriding a sanctions match needs the Override sanctions matches permission.");
-    }
     const stepUp = await verifyAdminStepUp(session, String(formData.get("stepUpPassword") ?? ""));
     if (!stepUp.ok) throw new Error(stepUp.error);
     await applyKycOverride({
@@ -204,4 +209,97 @@ export async function actionSaveKycRetention(formData: FormData) {
     .catch(() => undefined);
   revalidateKycSurfaces();
   redirect("/admin/kyc?saved=retention");
+}
+
+async function sanctionsAdmin(formData: FormData) {
+  const session = await requireAdminAction("kyc.review");
+  if (!hasPermission(session, "kyc.sanctions_override")) {
+    throw new Error("Sanctions reviews need the Override sanctions matches permission.");
+  }
+  const stepUp = await verifyAdminStepUp(session, String(formData.get("stepUpPassword") ?? ""));
+  if (!stepUp.ok) throw new Error(stepUp.error);
+  return session;
+}
+
+/** Submit findings for every open possible match, after opening every stored document. */
+export async function actionSubmitSanctionsReview(formData: FormData) {
+  try {
+    const session = await sanctionsAdmin(formData);
+    const submissionId = String(formData.get("submissionId") ?? "");
+    const submission = await prisma.creatorKycSubmission.findUnique({ where: { id: submissionId } });
+    if (!submission) throw new Error("That KYC submission was not found.");
+    const state = await sanctionsState(submission);
+    const findings: SanctionsFinding[] = (state.open as { source: string; sourceId: string; listedName?: string }[]).map((match) => {
+      const key = `${match.source}:${match.sourceId}`;
+      return {
+        source: match.source,
+        sourceId: match.sourceId,
+        listedName: match.listedName ?? "",
+        finding: String(formData.get(`finding:${key}`) ?? "") === "different" ? "different" : String(formData.get(`finding:${key}`) ?? "") === "unsure" ? "unsure" : ("" as never),
+        differs: formData.getAll(`differs:${key}`).map((value) => String(value)).filter((value) => DIFFERING_DETAILS.some((detail) => detail.id === value)),
+        note: String(formData.get(`note:${key}`) ?? ""),
+      };
+    });
+    await submitSanctionsReview({ submissionId, actor: session.email, findings, summary: String(formData.get("summary") ?? "") });
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    const message = error instanceof Error ? error.message : "Could not save the sanctions review.";
+    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+  }
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=sanctions-review");
+}
+
+export async function actionDecideSanctionsReview(formData: FormData) {
+  try {
+    const session = await sanctionsAdmin(formData);
+    const decision = String(formData.get("decision") ?? "") === "approve" ? "approve" : "return";
+    await decideSanctionsReview({ reviewId: String(formData.get("reviewId") ?? ""), actor: session.email, decision, note: String(formData.get("note") ?? "") });
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    const message = error instanceof Error ? error.message : "Could not decide the sanctions review.";
+    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+  }
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=sanctions-decision");
+}
+
+export async function actionRevokeSanctionsReview(formData: FormData) {
+  try {
+    const session = await sanctionsAdmin(formData);
+    await revokeSanctionsReview({ reviewId: String(formData.get("reviewId") ?? ""), actor: session.email, note: String(formData.get("note") ?? "") });
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    const message = error instanceof Error ? error.message : "Could not revoke the sanctions review.";
+    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+  }
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=sanctions-revoked");
+}
+
+/** Turn the second-admin approval for sanctions clearances on or off. */
+export async function actionSaveSanctionsApproval(formData: FormData) {
+  let enabled = true;
+  try {
+    const session = await sanctionsAdmin(formData);
+    enabled = String(formData.get("secondApproval") ?? "") === "1";
+    await prisma.marketplaceSettings.upsert({
+      where: { id: "default" },
+      update: { sanctionsSecondApproval: enabled },
+      create: { id: "default", reviewWindowHours: 72, sanctionsSecondApproval: enabled },
+    });
+    await prisma.auditLog.create({
+      data: { actor: session.email, action: "kyc.sanctions_second_approval", objectType: "MarketplaceSettings", objectId: "default", after: { enabled } },
+    });
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    const message = error instanceof Error ? error.message : "Could not save the setting.";
+    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+  }
+  revalidateKycSurfaces();
+  redirect(`/admin/kyc?saved=second-approval-${enabled ? "on" : "off"}`);
+}
+
+function isRedirect(error: unknown) {
+  return typeof error === "object" && error !== null && "digest" in error && String((error as { digest?: unknown }).digest).startsWith("NEXT_REDIRECT");
 }

@@ -4,7 +4,9 @@
  *     at submission and again before payouts when the lists or the last check are newer than a day;
  *   - name_match: the bank account name a gateway reports against the verified legal name;
  *   - document_expiry: an identity document past its expiry date.
- * An admin override (with a reason) clears or confirms one check for one influencer.
+ * Name and expiry checks take an admin override (with a reason). A possible sanctions match is cleared only
+ * through a sanctions review: the reviewer opens every document, records a finding for each match, and a
+ * second admin approves (when that setting is on). A cleared list entry stays cleared for that person.
  */
 import { prisma } from "@/lib/db";
 import { nameMatch, nameTokens, sanctionsListsLoaded, screenPerson, wordsMatch } from "@/lib/sanctions";
@@ -12,14 +14,64 @@ import { nameMatch, nameTokens, sanctionsListsLoaded, screenPerson, wordsMatch }
 export const KYC_CHECKS = ["sanctions", "name_match", "document_expiry"] as const;
 export type KycCheck = (typeof KYC_CHECKS)[number];
 
+/** Checks an admin override can settle. Sanctions go through a sanctions review instead. */
+export const OVERRIDABLE_CHECKS = ["name_match", "document_expiry"] as const;
+export type OverridableCheck = (typeof OVERRIDABLE_CHECKS)[number];
+
 export const KYC_CHECK_LABELS: Record<KycCheck, string> = {
   sanctions: "Sanctions screening",
   name_match: "Bank account name",
   document_expiry: "Document expiry",
 };
 
-export function asKycCheck(value: string | null | undefined): KycCheck | null {
-  return (KYC_CHECKS as readonly string[]).includes((value ?? "").trim()) ? ((value ?? "").trim() as KycCheck) : null;
+export function asKycCheck(value: string | null | undefined): OverridableCheck | null {
+  const check = (value ?? "").trim();
+  return (OVERRIDABLE_CHECKS as readonly string[]).includes(check) ? (check as OverridableCheck) : null;
+}
+
+export const DIFFERING_DETAILS = [
+  { id: "date_of_birth", label: "Date of birth" },
+  { id: "nationality", label: "Nationality" },
+  { id: "place_of_birth", label: "Place of birth" },
+  { id: "photo", label: "Photo" },
+  { id: "id_number", label: "ID document number" },
+  { id: "other", label: "Other (explained in the note)" },
+] as const;
+
+export type SanctionsFinding = {
+  source: string;
+  sourceId: string;
+  listedName: string;
+  finding: "different" | "unsure";
+  differs: string[];
+  note: string;
+};
+
+const matchKey = (row: { source: string; sourceId: string }) => `${row.source}:${row.sourceId}`;
+
+/** List entries an approved sanctions review found to be a different person. */
+export async function clearedSanctionsEntries(creatorSlug: string) {
+  const reviews = await prisma.sanctionsReview.findMany({ where: { creatorSlug, status: "approved" } });
+  const keys = new Set<string>();
+  for (const review of reviews) {
+    for (const finding of (Array.isArray(review.findingsJson) ? review.findingsJson : []) as SanctionsFinding[]) {
+      if (finding.finding === "different") keys.add(matchKey(finding));
+    }
+  }
+  return keys;
+}
+
+/**
+ * Sanctions state for one submission: the matches no approved review has cleared, whether a review
+ * confirmed a match, and whether a review waits for approval.
+ */
+export async function sanctionsState(submission: { creatorSlug: string; sanctionsStatus: string; sanctionsMatchesJson: unknown }) {
+  const matches = (Array.isArray(submission.sanctionsMatchesJson) ? submission.sanctionsMatchesJson : []) as { source: string; sourceId: string }[];
+  const cleared = await clearedSanctionsEntries(submission.creatorSlug);
+  const open = submission.sanctionsStatus === "possible_match" ? matches.filter((match) => !cleared.has(matchKey(match))) : [];
+  const confirmed = await prisma.sanctionsReview.findFirst({ where: { creatorSlug: submission.creatorSlug, status: "confirmed_match" } });
+  const pending = await prisma.sanctionsReview.findFirst({ where: { creatorSlug: submission.creatorSlug, status: "pending_approval" } });
+  return { open, confirmed, pending };
 }
 
 const DAY_MS = 86_400_000;
@@ -85,16 +137,18 @@ type SubmissionForChecks = {
   id: string;
   creatorSlug: string;
   sanctionsStatus: string;
+  sanctionsMatchesJson?: unknown;
   documents: { label: string; expiresAt: Date | null }[];
 };
 
 /** Why a document-KYC submission cannot be approved yet, or null. */
 export async function kycChecksBlockingApproval(submission: SubmissionForChecks, now = new Date()) {
-  if (submission.sanctionsStatus === "possible_match") {
-    const override = await activeOverride(submission.creatorSlug, "sanctions");
-    if (override?.decision !== "clear") {
-      return "This person is a possible sanctions match. Review the match and clear it with an override before approving.";
-    }
+  const sanctions = await sanctionsState({ ...submission, sanctionsMatchesJson: submission.sanctionsMatchesJson ?? null });
+  if (sanctions.confirmed) return "A sanctions review confirmed a match. This person cannot be approved.";
+  if (sanctions.open.length > 0) {
+    return sanctions.pending
+      ? "A sanctions clearance is waiting for a second admin to approve it."
+      : "This person is a possible sanctions match. Complete the sanctions review before approving.";
   }
   const expired = submission.documents.find((document) => document.expiresAt && document.expiresAt <= now);
   if (expired) {
@@ -119,11 +173,19 @@ export async function kycPayoutBlock(input: { creatorSlug: string; creatorId?: s
   const submission = await prisma.creatorKycSubmission.findUnique({ where: { creatorSlug: input.creatorSlug }, include: { documents: true } });
   if (submission?.kycModel === "government_id") {
     await rescreenIfStale(submission, now).catch(() => undefined);
-    const fresh = await prisma.creatorKycSubmission.findUnique({ where: { id: submission.id }, select: { sanctionsStatus: true } });
-    const sanctions = latest("sanctions");
-    if (sanctions?.decision === "block") reasons.push({ check: "sanctions", message: "Payouts are stopped after a sanctions review." });
-    else if (fresh?.sanctionsStatus === "possible_match" && sanctions?.decision !== "clear") {
-      reasons.push({ check: "sanctions", message: "A possible sanctions match is waiting for admin review." });
+    const fresh = await prisma.creatorKycSubmission.findUnique({
+      where: { id: submission.id },
+      select: { creatorSlug: true, sanctionsStatus: true, sanctionsMatchesJson: true },
+    });
+    const sanctions = fresh ? await sanctionsState(fresh) : null;
+    if (sanctions?.confirmed) reasons.push({ check: "sanctions", message: "Payouts are stopped after a sanctions review confirmed a match." });
+    else if (sanctions && sanctions.open.length > 0) {
+      reasons.push({
+        check: "sanctions",
+        message: sanctions.pending
+          ? "A sanctions clearance is waiting for a second admin to approve it."
+          : "A possible sanctions match is waiting for admin review.",
+      });
     }
     const expired = submission.documents.find((document) => document.expiresAt && document.expiresAt <= now);
     const expiry = latest("document_expiry");
@@ -161,11 +223,12 @@ export async function recordGatewayHolderName(input: { creatorId: string; gatewa
 /** Admin override for one check. A reason is always required; the caller checks permissions and step-up. */
 export async function applyKycOverride(input: {
   creatorSlug: string;
-  check: KycCheck;
+  check: OverridableCheck;
   decision: "clear" | "block";
   reason: string;
   actor: string;
 }) {
+  if (!asKycCheck(input.check)) throw new Error("Sanctions matches are cleared through a sanctions review, not an override.");
   const reason = input.reason.trim().slice(0, 1000);
   if (reason.length < 10) throw new Error("Explain the override in at least a sentence. It is kept in the KYC history.");
   const creator = await prisma.creator.findUnique({ where: { slug: input.creatorSlug }, select: { slug: true } });
@@ -233,4 +296,121 @@ export async function remindExpiringKycDocuments(now = new Date()) {
     sent += 1;
   }
   return { sent };
+}
+
+// ---------- sanctions review ----------
+
+/** Record that an admin opened a KYC document. */
+export async function recordKycDocumentView(documentId: string, actor: string) {
+  await prisma.kycDocumentView.create({ data: { documentId, actor: actor.slice(0, 120) } }).catch(() => undefined);
+}
+
+/** Documents of a submission this admin has not opened since it was last submitted. */
+export async function unviewedDocuments(submissionId: string, actor: string) {
+  const submission = await prisma.creatorKycSubmission.findUnique({ where: { id: submissionId }, include: { documents: true } });
+  if (!submission) return [];
+  const stored = submission.documents.filter((document) => !document.purgedAt && document.storagePath);
+  const views = await prisma.kycDocumentView.findMany({ where: { documentId: { in: stored.map((document) => document.id) }, actor } });
+  // A view counts only after the document was uploaded (a re-upload needs opening again).
+  return stored.filter((document) => !views.some((view) => view.documentId === document.id && view.viewedAt >= document.createdAt));
+}
+
+
+/**
+ * The reviewer's findings for every open possible match. All "different": a clearance that a second admin
+ * approves (or approved at once when that setting is off). Any "unsure": the match is confirmed and
+ * payouts stay stopped.
+ */
+export async function submitSanctionsReview(input: {
+  submissionId: string;
+  actor: string;
+  findings: SanctionsFinding[];
+  summary: string;
+}) {
+  const submission = await prisma.creatorKycSubmission.findUnique({ where: { id: input.submissionId }, include: { documents: true } });
+  if (!submission) throw new Error("That KYC submission was not found.");
+  const state = await sanctionsState(submission);
+  if (state.pending) throw new Error("A sanctions review for this person is already waiting for approval.");
+  if (state.open.length === 0) throw new Error("There is no open sanctions match to review.");
+  const stored = submission.documents.filter((document) => !document.purgedAt && document.storagePath);
+  if (stored.length === 0) {
+    throw new Error("No identity document is stored for this person. Reject the KYC with a reason so they upload it again, then review.");
+  }
+  const unviewed = await unviewedDocuments(submission.id, input.actor);
+  if (unviewed.length > 0) throw new Error(`Open every document before reviewing: ${unviewed.map((document) => document.label).join(", ")}.`);
+  const byKey = new Map(input.findings.map((finding) => [matchKey(finding), finding]));
+  const findings: SanctionsFinding[] = [];
+  for (const match of state.open as { source: string; sourceId: string; listedName?: string }[]) {
+    const finding = byKey.get(matchKey(match));
+    if (!finding || (finding.finding !== "different" && finding.finding !== "unsure")) {
+      throw new Error(`Record a finding for ${match.source.toUpperCase()} ${match.sourceId}.`);
+    }
+    const differs = finding.differs.filter((item) => DIFFERING_DETAILS.some((detail) => detail.id === item));
+    const note = finding.note.trim().slice(0, 1000);
+    if (finding.finding === "different" && differs.length === 0) {
+      throw new Error(`Tick what differs from ${match.source.toUpperCase()} ${match.sourceId}, or mark it unsure.`);
+    }
+    if (finding.finding === "different" && note.length < 10) {
+      throw new Error(`Describe what the documents show for ${match.source.toUpperCase()} ${match.sourceId}.`);
+    }
+    findings.push({ source: match.source, sourceId: match.sourceId, listedName: match.listedName ?? finding.listedName, finding: finding.finding, differs, note });
+  }
+  const summary = input.summary.trim().slice(0, 2000);
+  if (summary.length < 10) throw new Error("Summarise the review in at least a sentence.");
+  const settings = await prisma.marketplaceSettings.findUnique({ where: { id: "default" }, select: { sanctionsSecondApproval: true } }).catch(() => null);
+  const secondApproval = settings?.sanctionsSecondApproval ?? true;
+  const unsure = findings.some((finding) => finding.finding === "unsure");
+  const status = unsure ? "confirmed_match" : secondApproval ? "pending_approval" : "approved";
+  const viewed = stored.map((document) => ({ id: document.id, label: document.label }));
+  const review = await prisma.sanctionsReview.create({
+    data: {
+      creatorSlug: submission.creatorSlug,
+      submissionId: submission.id,
+      status,
+      findingsJson: findings as never,
+      documentsViewedJson: viewed as never,
+      summary,
+      reviewer: input.actor.slice(0, 120),
+      ...(status === "approved" ? { approver: input.actor.slice(0, 120), approvedAt: new Date(), note: "Second approval is off." } : {}),
+    },
+  });
+  await prisma.auditLog.create({
+    data: {
+      actor: input.actor.slice(0, 120),
+      action: `kyc.sanctions_review.${status}`,
+      objectType: "SanctionsReview",
+      objectId: review.id,
+      after: { creatorSlug: submission.creatorSlug, findings, summary, documentsViewed: viewed } as never,
+    },
+  });
+  return review;
+}
+
+/** A second admin approves a clearance, or returns it to the reviewer with a note. */
+export async function decideSanctionsReview(input: { reviewId: string; actor: string; decision: "approve" | "return"; note?: string }) {
+  const review = await prisma.sanctionsReview.findUnique({ where: { id: input.reviewId } });
+  if (!review || review.status !== "pending_approval") throw new Error("That sanctions review is not waiting for approval.");
+  if (review.reviewer === input.actor) throw new Error("A different admin must approve this clearance.");
+  const note = (input.note ?? "").trim().slice(0, 1000);
+  if (input.decision === "return" && note.length < 5) throw new Error("Say why you are returning the review.");
+  const status = input.decision === "approve" ? "approved" : "returned";
+  await prisma.sanctionsReview.update({
+    where: { id: review.id },
+    data: { status, approver: input.actor.slice(0, 120), approvedAt: new Date(), note },
+  });
+  await prisma.auditLog.create({
+    data: { actor: input.actor.slice(0, 120), action: `kyc.sanctions_review.${status}`, objectType: "SanctionsReview", objectId: review.id, after: { note } },
+  });
+}
+
+/** Withdraw an approved clearance or a confirmed match, with a reason. Its matches are open again. */
+export async function revokeSanctionsReview(input: { reviewId: string; actor: string; note: string }) {
+  const review = await prisma.sanctionsReview.findUnique({ where: { id: input.reviewId } });
+  if (!review || (review.status !== "approved" && review.status !== "confirmed_match")) throw new Error("Only an approved clearance or a confirmed match can be revoked.");
+  const note = input.note.trim().slice(0, 1000);
+  if (note.length < 10) throw new Error("Explain why the review is revoked.");
+  await prisma.sanctionsReview.update({ where: { id: review.id }, data: { status: "revoked", note } });
+  await prisma.auditLog.create({
+    data: { actor: input.actor.slice(0, 120), action: "kyc.sanctions_review.revoked", objectType: "SanctionsReview", objectId: review.id, after: { note } },
+  });
 }

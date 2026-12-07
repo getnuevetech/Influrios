@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   actionAddKycRequirement,
   actionAdminSetCreatorKyc,
+  actionDecideSanctionsReview,
   actionKycOverride,
   actionRefreshSanctionsLists,
   actionRemoveKycRequirement,
@@ -9,14 +10,17 @@ import {
   actionReviewCountryChange,
   actionReviewDocumentKyc,
   actionRevokeKycOverride,
+  actionRevokeSanctionsReview,
   actionSaveKycRetention,
+  actionSaveSanctionsApproval,
+  actionSubmitSanctionsReview,
 } from "@/app/admin/kyc/actions";
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { hasPermission } from "@/lib/admin-auth";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { kycDetailsRecord, listKycRequirements } from "@/lib/kyc-document";
-import { KYC_CHECK_LABELS, KYC_CHECKS } from "@/lib/kyc-compliance";
+import { DIFFERING_DETAILS, KYC_CHECK_LABELS, OVERRIDABLE_CHECKS, sanctionsState, type SanctionsFinding } from "@/lib/kyc-compliance";
 import { kycRoutesByCountry } from "@/lib/kyc-routing";
 import { listCorridorsForAdmin } from "@/lib/collab-control-plane";
 import { sanctionsListHealth, type SanctionsMatch } from "@/lib/sanctions";
@@ -50,12 +54,32 @@ export default async function AdminKycPage({ searchParams }: Props) {
       .catch(() => []),
     listPendingCountryReviews().catch(() => []),
   ]);
-  const [overrides, listHealth, settings, corridors] = await Promise.all([
+  const [overrides, listHealth, settings, corridors, reviews] = await Promise.all([
     prisma.kycOverride.findMany({ where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 500 }).catch(() => []),
     sanctionsListHealth().catch(() => []),
-    prisma.marketplaceSettings.findUnique({ where: { id: "default" }, select: { kycDocumentRetentionDays: true } }).catch(() => null),
+    prisma.marketplaceSettings
+      .findUnique({ where: { id: "default" }, select: { kycDocumentRetentionDays: true, sanctionsSecondApproval: true } })
+      .catch(() => null),
     listCorridorsForAdmin().catch(() => []),
+    prisma.sanctionsReview.findMany({ orderBy: { reviewedAt: "desc" }, take: 500 }).catch(() => []),
   ]);
+  const secondApproval = settings?.sanctionsSecondApproval ?? true;
+  const sanctionsBySubmission = new Map(
+    await Promise.all(
+      submissions
+        .filter((row) => row.sanctionsStatus === "possible_match")
+        .map(async (row) => [row.id, await sanctionsState(row).catch(() => null)] as const),
+    ),
+  );
+  const myViews = new Set(
+    (
+      await prisma.kycDocumentView
+        .findMany({ where: { actor: session.email, documentId: { in: submissions.flatMap((row) => row.documents.map((document) => document.id)) } } })
+        .catch(() => [])
+    ).map((view) => `${view.documentId}:${view.viewedAt.getTime()}`),
+  );
+  const openedByMe = (document: { id: string; createdAt: Date }) =>
+    [...myViews].some((key) => key.startsWith(`${document.id}:`) && Number(key.split(":")[1]) >= document.createdAt.getTime());
   const retentionDays = settings?.kycDocumentRetentionDays ?? 90;
   const countryOptions = [...new Set([...corridors.map((row) => row.countryCode), ...routes.keys()])].sort();
   const countryName = (code: string) => corridorCountryByCode(code)?.name ?? code;
@@ -267,6 +291,29 @@ export default async function AdminKycPage({ searchParams }: Props) {
         ) : (
           <p className="mt-3 text-xs text-muted">Uploaded documents are deleted {retentionDays} days after the decision.</p>
         )}
+        <div className="mt-4 rounded-xl border border-border p-3 text-sm">
+          <p className="font-semibold text-indigo">How a possible match is reviewed</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs text-muted">
+            <li>An admin with the Override sanctions matches permission opens every uploaded document (each opening is recorded).</li>
+            <li>For each possible match they compare the documents with the listing and record &quot;different person&quot; with what differs and a note, or &quot;cannot rule out&quot;.</li>
+            <li>All different: a clearance{secondApproval ? ", which a second admin with the same permission approves before payouts resume" : " that takes effect at once"}. Any &quot;cannot rule out&quot;: the match is confirmed and payouts stay stopped.</li>
+            <li>Cleared listings stay cleared for that person; a new listing starts a new review. Every step needs the admin password and is kept in the history.</li>
+          </ol>
+          {canOverrideSanctions ? (
+            <form action={actionSaveSanctionsApproval} className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
+                <input type="checkbox" name="secondApproval" value="1" defaultChecked={secondApproval} />
+                Require a second admin to approve a clearance
+              </label>
+              <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
+              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
+                Save
+              </button>
+            </form>
+          ) : (
+            <p className="mt-2 text-xs text-muted">Second approval is {secondApproval ? "on" : "off"}.</p>
+          )}
+        </div>
       </AdminCollapse>
 
       <AdminCollapse
@@ -391,6 +438,15 @@ export default async function AdminKycPage({ searchParams }: Props) {
                         ))}
                       </ul>
                     ) : null}
+                    <SanctionsReviewPanel
+                      submissionId={submission.id}
+                      state={sanctionsBySubmission.get(submission.id) ?? null}
+                      reviews={reviews.filter((row) => row.creatorSlug === submission.creatorSlug)}
+                      documents={submission.documents.filter((document) => !document.purgedAt && document.storagePath)}
+                      openedByMe={openedByMe}
+                      canReview={canOverrideSanctions}
+                      me={session.email}
+                    />
                     {submission.documents.length > 0 ? (
                       <ul className="mt-2 space-y-1 text-xs">
                         {submission.documents.map((document) => (
@@ -398,7 +454,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                             {document.purgedAt ? (
                               <span className="text-muted">{document.label} · deleted {document.purgedAt.toISOString().slice(0, 10)} after retention</span>
                             ) : (
-                              <a href={`/admin/kyc/file/${document.id}`} className="font-semibold text-violet hover:underline">
+                              <a href={`/admin/kyc/file/${document.id}`} target="_blank" rel="noopener" className="font-semibold text-violet hover:underline">
                                 {document.label}
                               </a>
                             )}
@@ -451,7 +507,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                               {KYC_CHECK_LABELS[row.check as keyof typeof KYC_CHECK_LABELS] ?? row.check}: {row.decision === "clear" ? "cleared" : "confirmed, payouts stopped"}
                             </span>{" "}
                             by {row.actor} on {row.createdAt.toISOString().slice(0, 10)} · {row.reason}
-                            {canManage && (row.check !== "sanctions" || canOverrideSanctions) ? (
+                            {canManage ? (
                               <form action={actionRevokeKycOverride} className="mt-1 flex flex-wrap items-center gap-2">
                                 <input type="hidden" name="id" value={row.id} />
                                 <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
@@ -466,7 +522,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                     ) : null}
                     {canManage ? (
                       <details className="mt-3">
-                        <summary className="cursor-pointer text-xs font-semibold text-violet">Override a check</summary>
+                        <summary className="cursor-pointer text-xs font-semibold text-violet">Override the bank-name or expiry check</summary>
                         <form action={actionKycOverride} className="mt-2 grid gap-2 sm:grid-cols-2">
                           <input type="hidden" name="creatorSlug" value={submission.creatorSlug} />
                           <label className="text-xs font-semibold text-muted">
@@ -475,7 +531,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                               <option value="" disabled>
                                 Choose a check
                               </option>
-                              {KYC_CHECKS.filter((check) => check !== "sanctions" || canOverrideSanctions).map((check) => (
+                              {OVERRIDABLE_CHECKS.map((check) => (
                                 <option key={check} value={check}>
                                   {KYC_CHECK_LABELS[check]}
                                 </option>
@@ -502,9 +558,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                               Save override
                             </button>
                           </div>
-                          {canOverrideSanctions ? null : (
-                            <p className="text-xs text-muted sm:col-span-2">Sanctions matches need the Override sanctions matches permission.</p>
-                          )}
+                          <p className="text-xs text-muted sm:col-span-2">Sanctions matches are settled through the sanctions review above.</p>
                         </form>
                       </details>
                     ) : null}
@@ -552,6 +606,184 @@ export default async function AdminKycPage({ searchParams }: Props) {
           </ul>
         )}
       </AdminCollapse>
+    </div>
+  );
+}
+
+type ReviewRow = {
+  id: string;
+  status: string;
+  findingsJson: unknown;
+  summary: string;
+  reviewer: string;
+  reviewedAt: Date;
+  approver: string;
+  approvedAt: Date | null;
+  note: string;
+};
+
+const REVIEW_STATUS: Record<string, string> = {
+  pending_approval: "Clearance waiting for a second admin",
+  approved: "Cleared: a different person",
+  returned: "Returned to the reviewer",
+  confirmed_match: "Match confirmed: payouts stopped",
+  revoked: "Revoked",
+};
+
+function SanctionsReviewPanel({
+  submissionId,
+  state,
+  reviews,
+  documents,
+  openedByMe,
+  canReview,
+  me,
+}: {
+  submissionId: string;
+  state: Awaited<ReturnType<typeof sanctionsState>> | null;
+  reviews: ReviewRow[];
+  documents: { id: string; label: string; createdAt: Date }[];
+  openedByMe: (document: { id: string; createdAt: Date }) => boolean;
+  canReview: boolean;
+  me: string;
+}) {
+  if (!state && reviews.length === 0) return null;
+  const open = (state?.open ?? []) as { source: string; sourceId: string; listedName?: string; dobs?: string[]; countries?: string[] }[];
+  const pending = reviews.find((row) => row.status === "pending_approval");
+  const unopened = documents.filter((document) => !openedByMe(document));
+  const inputClass = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo";
+  return (
+    <div className="mt-3 rounded-xl border border-amber-200 bg-white p-3 text-xs">
+      <p className="font-semibold text-indigo">Sanctions review</p>
+      {reviews.length > 0 ? (
+        <ul className="mt-2 space-y-2">
+          {reviews.map((row) => (
+            <li key={row.id} className="rounded-lg bg-[#f7f8fc] p-2">
+              <p className="font-semibold text-indigo">
+                {REVIEW_STATUS[row.status] ?? row.status} · reviewed by {row.reviewer} on {row.reviewedAt.toISOString().slice(0, 10)}
+                {row.approver && row.status !== "pending_approval" ? ` · ${row.status === "returned" ? "returned" : "approved"} by ${row.approver}` : ""}
+              </p>
+              <p className="mt-1 text-muted">{row.summary}</p>
+              <ul className="mt-1 space-y-0.5">
+                {((Array.isArray(row.findingsJson) ? row.findingsJson : []) as SanctionsFinding[]).map((finding) => (
+                  <li key={`${finding.source}-${finding.sourceId}`}>
+                    {finding.source.toUpperCase()} {finding.sourceId} ({finding.listedName}):{" "}
+                    {finding.finding === "different"
+                      ? `different person · differs: ${finding.differs.map((id) => DIFFERING_DETAILS.find((detail) => detail.id === id)?.label ?? id).join(", ")}`
+                      : "cannot rule out"}
+                    {finding.note ? ` · ${finding.note}` : ""}
+                  </li>
+                ))}
+              </ul>
+              {row.note ? <p className="mt-1 text-muted">Note: {row.note}</p> : null}
+              {canReview && row.status === "pending_approval" && row.reviewer !== me ? (
+                <form action={actionDecideSanctionsReview} className="mt-2 flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="reviewId" value={row.id} />
+                  <label className="text-xs font-semibold text-muted">
+                    Note (needed to return it)
+                    <input name="note" className="mt-1 w-56 rounded-lg border border-border px-2 py-1 text-xs" />
+                  </label>
+                  <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
+                  <button type="submit" name="decision" value="approve" className="btn-primary !px-3 !py-1.5 text-xs">
+                    Approve clearance
+                  </button>
+                  <button type="submit" name="decision" value="return" className="btn-secondary !px-3 !py-1.5 text-xs">
+                    Return
+                  </button>
+                </form>
+              ) : null}
+              {canReview && row.status === "pending_approval" && row.reviewer === me ? (
+                <p className="mt-1 text-muted">Waiting for another admin to approve your clearance.</p>
+              ) : null}
+              {canReview && (row.status === "approved" || row.status === "confirmed_match") ? (
+                <details className="mt-1">
+                  <summary className="cursor-pointer font-semibold text-amber-800">Revoke</summary>
+                  <form action={actionRevokeSanctionsReview} className="mt-1 flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="reviewId" value={row.id} />
+                    <input name="note" required minLength={10} placeholder="Why" className="w-64 rounded-lg border border-border px-2 py-1 text-xs" />
+                    <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
+                    <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
+                      Revoke
+                    </button>
+                  </form>
+                </details>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {open.length > 0 && !pending && !state?.confirmed ? (
+        canReview ? (
+          <form action={actionSubmitSanctionsReview} className="mt-3 space-y-3">
+            <input type="hidden" name="submissionId" value={submissionId} />
+            <div>
+              <p className="font-semibold text-indigo">1. Open every document</p>
+              {documents.length === 0 ? (
+                <p className="text-amber-800">No document is stored. Reject the KYC with a reason so the influencer uploads it again.</p>
+              ) : (
+                <ul className="mt-1 space-y-0.5">
+                  {documents.map((document) => (
+                    <li key={document.id}>
+                      <a href={`/admin/kyc/file/${document.id}`} target="_blank" rel="noopener" className="font-semibold text-violet hover:underline">
+                        {document.label}
+                      </a>{" "}
+                      {openedByMe(document) ? <span className="text-emerald-700">· opened</span> : <span className="text-amber-800">· not opened yet</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {unopened.length > 0 ? <p className="mt-1 text-muted">Reload this page after opening them.</p> : null}
+            </div>
+            <div className="space-y-3">
+              <p className="font-semibold text-indigo">2. Compare each possible match with the documents</p>
+              {open.map((match) => {
+                const key = `${match.source}:${match.sourceId}`;
+                return (
+                  <fieldset key={key} className="rounded-lg border border-border p-2">
+                    <legend className="px-1 font-semibold text-indigo">
+                      {match.source.toUpperCase()} {match.sourceId} · {match.listedName}
+                      {match.dobs?.length ? ` · born ${match.dobs.slice(0, 3).join(", ")}` : ""}
+                      {match.countries?.length ? ` · ${match.countries.slice(0, 3).join(", ")}` : ""}
+                    </legend>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="flex items-center gap-1">
+                        <input type="radio" name={`finding:${key}`} value="different" required /> Different person
+                      </label>
+                      <label className="flex items-center gap-1">
+                        <input type="radio" name={`finding:${key}`} value="unsure" /> Cannot rule out
+                      </label>
+                    </div>
+                    <p className="mt-2 text-muted">What differs from the listing</p>
+                    <div className="flex flex-wrap gap-3">
+                      {DIFFERING_DETAILS.map((detail) => (
+                        <label key={detail.id} className="flex items-center gap-1">
+                          <input type="checkbox" name={`differs:${key}`} value={detail.id} /> {detail.label}
+                        </label>
+                      ))}
+                    </div>
+                    <label className="mt-2 block font-semibold text-muted">
+                      What the documents show
+                      <textarea name={`note:${key}`} rows={2} className={inputClass} />
+                    </label>
+                  </fieldset>
+                );
+              })}
+            </div>
+            <label className="block font-semibold text-muted">
+              3. Summary of the review
+              <textarea name="summary" required minLength={10} rows={2} className={inputClass} />
+            </label>
+            <div className="flex flex-wrap items-end gap-2">
+              <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
+              <button type="submit" className="btn-primary !px-3 !py-1.5 text-xs" disabled={unopened.length > 0 || documents.length === 0}>
+                Submit review
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="mt-2 text-muted">An admin with the Override sanctions matches permission must review this match.</p>
+        )
+      ) : null}
     </div>
   );
 }
