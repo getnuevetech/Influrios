@@ -1697,35 +1697,11 @@ export async function enqueueMarketplaceApplicationExpireSweep() {
 
 /** Funded deals whose signed tax has not reached the Tax account yet. Each is retried until it moves. */
 export async function sweepUnmovedDealTax(limit = 10) {
-  const { dealTaxTransfers, moveDealTaxToTaxAccount } = await import("@/lib/tax-transfers");
-  const { TAX_TRANSFER_GATEWAYS } = await import("@/lib/providers");
-  const candidates = await prisma.collaborationFunding.findMany({
-    where: {
-      OR: [{ providerCode: { startsWith: "stripe" } }, { providerCode: { in: [...TAX_TRANSFER_GATEWAYS] } }],
-      status: { in: ["held", "completed"] },
-    },
-    select: {
-      id: true,
-      currency: true,
-      jurisdictionCode: true,
-      feeSnapshotJson: true,
-      entries: { where: { kind: "tax_transferred" }, select: { party: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
-  // A deal still owes tax while any liable party's transfer has not been posted.
-  const owing = candidates.filter((row) => {
-    const moved = new Set(row.entries.map((entry) => entry.party));
-    return dealTaxTransfers({
-      financialPlan: (row.feeSnapshotJson as { financialPlan?: unknown } | null)?.financialPlan,
-      currency: row.currency,
-      jurisdictionCode: row.jurisdictionCode,
-    }).some((transfer) => !moved.has(transfer.party));
-  });
+  const { dealTaxOwing, moveDealTaxToTaxAccount } = await import("@/lib/tax-transfers");
+  const owing = await dealTaxOwing();
   let moved = 0;
   for (const row of owing.slice(0, limit)) {
-    const result = await moveDealTaxToTaxAccount(row.id).catch(() => null);
+    const result = await moveDealTaxToTaxAccount(row.fundingId).catch(() => null);
     if (result?.ok) moved += 1;
   }
   return { owing: owing.length, moved };

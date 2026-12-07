@@ -226,6 +226,8 @@ export async function actionSavePlatformAccount(formData: FormData) {
         after: { accountId: saved.after },
       },
     });
+    // Tax (and subscription amounts) held back while the account was missing move now.
+    if (saved.after && (role === "TAX" || role === "COLLECTION")) await catchUpHeldTax();
   } catch (error) {
     const message = error instanceof Error ? error.message : `Could not save the ${label} account.`;
     redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(message)}`);
@@ -311,4 +313,75 @@ export async function actionExplainReconciliationItem(formData: FormData) {
   if (!result.ok) redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(result.error)}#airwallex-check`);
   revalidatePath("/admin/payment-settings");
   redirect("/admin/payment-settings?section=roles&saved=explained#airwallex-check");
+}
+
+/** Tax and subscription money held back while a role account was missing: move it now (the hourly sweep finishes the rest). */
+async function catchUpHeldTax() {
+  const { sweepUnmovedDealTax } = await import("@/lib/jobs");
+  const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");
+  const deals = await sweepUnmovedDealTax(50).catch(() => null);
+  await sweepSubscriptionInvoices(90, 100).catch(() => undefined);
+  return deals;
+}
+
+/** Create an Influrios-owned Stripe account for a role and open Stripe's onboarding for it. */
+export async function actionCreateStripeRoleAccount(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const role = String(formData.get("role") ?? "");
+  let url = "";
+  try {
+    if (role !== "COLLECTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Collection, Tax or Operations.");
+    const { platformAccountId, savePlatformAccount } = await import("@/lib/platform-accounts");
+    if (await platformAccountId("stripe", role)) throw new Error("That account is already saved. Use Finish setup if Stripe still needs details.");
+    const { createStripePlatformRoleAccount, openConnectLink } = await import("@/lib/stripe-admin");
+    const created = await createStripePlatformRoleAccount({ role, email: session.email });
+    if (!created.ok) throw new Error(created.error);
+    await savePlatformAccount({ gateway: "stripe", role, accountId: created.accountId });
+    await prisma.auditLog.create({
+      data: { actor: session.email, action: "platform_account.created", objectType: "PlatformGatewayAccount", objectId: `stripe:${role}`, after: { accountId: created.accountId } },
+    });
+    const { getAppOrigin } = await import("@/lib/billing");
+    const back = `${getAppOrigin()}/admin/payment-settings?section=roles`;
+    const link = await openConnectLink({ accountId: created.accountId, refreshUrl: back, returnUrl: `${back}&saved=stripe-${role.toLowerCase()}` });
+    if (!link.ok) throw new Error(`The account was created (${created.accountId}); open Finish setup to give Stripe the details. ${link.error}`);
+    url = link.url;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not create the account.";
+    redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(message)}`);
+  }
+  redirect(url);
+}
+
+/** Reopen Stripe's onboarding for a saved role account that cannot receive transfers yet. */
+export async function actionFinishStripeRoleAccount(formData: FormData) {
+  await requireAdminAction("collab_finance.manage");
+  const role = String(formData.get("role") ?? "");
+  let url = "";
+  try {
+    if (role !== "COLLECTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Collection, Tax or Operations.");
+    const { platformAccountId } = await import("@/lib/platform-accounts");
+    const accountId = await platformAccountId("stripe", role);
+    if (!accountId) throw new Error("No account is saved for that role.");
+    const { openConnectLink } = await import("@/lib/stripe-admin");
+    const { getAppOrigin } = await import("@/lib/billing");
+    const back = `${getAppOrigin()}/admin/payment-settings?section=roles`;
+    const link = await openConnectLink({ accountId, refreshUrl: back, returnUrl: `${back}&saved=stripe-${role.toLowerCase()}` });
+    if (!link.ok) throw new Error(link.error);
+    url = link.url;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not open Stripe.";
+    redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(message)}`);
+  }
+  redirect(url);
+}
+
+/** Move tax (and subscription amounts) that waited in Holding while a role account was missing. */
+export async function actionMoveWaitingTax() {
+  const session = await requireAdminAction("collab_finance.manage");
+  const result = await catchUpHeldTax();
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "tax.catch_up", objectType: "PlatformGatewayAccount", objectId: "stripe:TAX", after: { owing: result?.owing ?? null, moved: result?.moved ?? null } } })
+    .catch(() => undefined);
+  revalidatePath("/admin/payment-settings");
+  redirect(`/admin/payment-settings?section=roles&saved=tax-moved&moved=${result?.moved ?? 0}`);
 }
