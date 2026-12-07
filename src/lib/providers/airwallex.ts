@@ -630,12 +630,14 @@ export async function refundAirwallexPayment(input: {
   requestId: string;
   amountCents?: number;
   currency?: string;
+  metadata?: Record<string, string>;
   fetchImpl?: typeof fetch;
-}): Promise<{ ok: true; refundId: string; booked: false } | { ok: false; error: string }> {
-  const body: { request_id: string; payment_intent_id: string; reason: string; amount?: number } = {
-    request_id: input.requestId,
+}): Promise<{ ok: true; refundId: string; booked: false; status: string } | { ok: false; error: string }> {
+  const body: { request_id: string; payment_intent_id: string; reason: string; amount?: number; metadata?: Record<string, string> } = {
+    request_id: input.requestId.slice(0, 64),
     payment_intent_id: input.paymentId,
     reason: "requested_by_customer",
+    ...(input.metadata ? { metadata: input.metadata } : {}),
   };
   if (input.amountCents != null) body.amount = toAirwallexAmount(input.amountCents, input.currency ?? "USD");
   const read = await airwallexRequest({
@@ -648,7 +650,7 @@ export async function refundAirwallexPayment(input: {
   });
   if (!read.ok) return read;
   const refundId = typeof read.payload.id === "string" ? read.payload.id : input.requestId;
-  return { ok: true, refundId, booked: false };
+  return { ok: true, refundId, booked: false, status: String(read.payload.status ?? "").toUpperCase() };
 }
 
 export async function getAirwallexPayoutStatus(input: {
@@ -1183,12 +1185,13 @@ export async function getAirwallexCheckoutSession(input: AuthInput & { sessionId
 
 /** Wallet to wallet: from the platform (Holding) to another account, e.g. Tax, Operations or an influencer's full account. */
 export async function createAirwallexWalletTransfer(
-  input: AuthInput & { requestId: string; destination: string; amountMinor: number; currency: string; reason: string; reference: string },
+  input: AuthInput & { requestId: string; destination: string; amountMinor: number; currency: string; reason: string; reference: string; onBehalfOf?: string },
 ) {
   const read = await airwallexRequest({
     ...input,
     path: "/api/v1/connected_account_transfers/create",
     method: "POST",
+    headers: input.onBehalfOf ? { "x-on-behalf-of": input.onBehalfOf } : undefined,
     body: {
       request_id: input.requestId.slice(0, 50),
       destination: input.destination,
@@ -1478,4 +1481,108 @@ export function parseAirwallexBillingEvent(body: string): AirwallexBillingEvent 
     };
   }
   return null;
+}
+
+// ---------- refunds, account, balance history ----------
+
+export type AirwallexRefundEvent = {
+  eventId: string;
+  outcome: "done" | "failed" | "in_progress";
+  refundId: string;
+  requestId: string;
+  paymentIntentId: string;
+  amountCents: number;
+  currency: string;
+  metadata: Record<string, string>;
+  reason: string;
+};
+
+/**
+ * refund.received / accepted / settled / failed. ACCEPTED is complete for the payer (the money is on
+ * its way back), so the ledger moves then; SETTLED only confirms it.
+ */
+export function parseAirwallexRefundEvent(body: string): AirwallexRefundEvent | null {
+  let parsed: { id?: unknown; name?: unknown; data?: { object?: Record<string, unknown> } };
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const name = text(parsed.name);
+  if (!name.startsWith("refund.")) return null;
+  const object = parsed.data?.object ?? {};
+  const currency = text(object.currency).toUpperCase();
+  const metadata = object.metadata && typeof object.metadata === "object" ? (object.metadata as Record<string, unknown>) : {};
+  const failure = object.failure_details && typeof object.failure_details === "object" ? (object.failure_details as Record<string, unknown>) : {};
+  const status = name.slice("refund.".length);
+  return {
+    eventId: text(parsed.id),
+    outcome: status === "accepted" || status === "settled" ? "done" : status === "failed" ? "failed" : "in_progress",
+    refundId: text(object.id),
+    requestId: text(object.request_id),
+    paymentIntentId: text(object.payment_intent_id),
+    amountCents: currency ? fromAirwallexAmount(object.amount ?? 0, currency) : 0,
+    currency,
+    metadata: Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, String(value ?? "")])),
+    reason: text(failure.message) || text(failure.details) || text(failure.code),
+  };
+}
+
+/** The main Influrios account's own id (the Holding wallet). */
+export async function getAirwallexMainAccountId(input: AuthInput) {
+  const read = await airwallexRequest({ ...input, path: "/api/v1/account", method: "GET" });
+  if (!read.ok) return read;
+  const id = text(read.payload.id);
+  if (!id) return { ok: false as const, error: "Airwallex did not return the account id." };
+  return { ok: true as const, accountId: id };
+}
+
+export type AirwallexBalanceEntry = {
+  id: string;
+  amountCents: number;
+  feeCents: number;
+  balanceCents: number;
+  currency: string;
+  source: string;
+  sourceType: string;
+  transactionType: string;
+  description: string;
+  postedAt: Date | null;
+};
+
+/** Every change to one wallet's balance in [from, to). Pages through Airwallex's bookmarks. */
+export async function listAirwallexBalanceHistory(input: AuthInput & { from: Date; to: Date; onBehalfOf?: string; maxPages?: number }) {
+  const entries: AirwallexBalanceEntry[] = [];
+  let page = "";
+  for (let index = 0; index < (input.maxPages ?? 20); index += 1) {
+    const query = new URLSearchParams({ from_post_at: input.from.toISOString(), to_post_at: input.to.toISOString(), page_size: "500" });
+    if (page) query.set("page", page);
+    const read = await airwallexRequest({
+      ...input,
+      path: `/api/v1/balances/history?${query.toString()}`,
+      method: "GET",
+      headers: input.onBehalfOf ? { "x-on-behalf-of": input.onBehalfOf } : undefined,
+    });
+    if (!read.ok) return read;
+    const items = Array.isArray(read.payload.items) ? (read.payload.items as Record<string, unknown>[]) : [];
+    for (const item of items) {
+      const currency = text(item.currency).toUpperCase();
+      if (!currency) continue;
+      entries.push({
+        id: text(item.id),
+        amountCents: fromAirwallexAmount(item.amount ?? 0, currency),
+        feeCents: fromAirwallexAmount(item.fee ?? 0, currency),
+        balanceCents: fromAirwallexAmount(item.balance ?? 0, currency),
+        currency,
+        source: text(item.source),
+        sourceType: text(item.source_type).toUpperCase(),
+        transactionType: text(item.transaction_type).toUpperCase(),
+        description: text(item.description),
+        postedAt: when(item.posted_at),
+      });
+    }
+    page = read.payload.has_more === true ? text(read.payload.page_after) : "";
+    if (!page) break;
+  }
+  return { ok: true as const, entries };
 }

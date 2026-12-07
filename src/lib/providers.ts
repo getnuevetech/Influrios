@@ -988,3 +988,8 @@ export async function setGatewayModeRenewal(gateway: string, input: { externalId
 export async function sweepGatewaySubscriptionMoney() {
   await (await import("@/lib/providers/airwallex-subscriptions")).sweepAirwallexSubscriptionMoney();
 }
+
+/** Daily wallet reconciliation on gateways that support it (Stripe has its own on the Contract ledger). */
+export async function runDailyGatewayReconciliation(now = new Date()) {
+  await (await import("@/lib/providers/airwallex-reconciliation")).runDailyAirwallexReconciliation(now);
+}

@@ -4,6 +4,7 @@ import { AdminCorridorsPanel } from "@/app/admin/corridors/corridors-panel";
 import { AdminFeesPanel } from "@/app/admin/fees/fees-panel";
 import { AdminGatewaysPanel } from "@/app/admin/gateways/gateways-panel";
 import { AccountRolesPanel } from "@/app/admin/payment-settings/account-roles-panel";
+import { AirwallexGoLivePanel } from "@/app/admin/payment-settings/airwallex-go-live-panel";
 import { CountryRoutesPanel } from "@/app/admin/payment-settings/country-routes-panel";
 import {
   PAYMENT_SETTINGS_TABS,
@@ -92,7 +93,13 @@ export default async function PaymentSettingsPage({
               {params.saved === "operations-account" ? "Operations" : "Collection"} account saved.
             </p>
           ) : null}
+          {params.saved === "reconciliation" || params.saved === "explained" ? (
+            <p className="mx-auto max-w-5xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+              {params.saved === "reconciliation" ? "Balance check done." : "Explanation saved."}
+            </p>
+          ) : null}
           <AccountRolesPanel />
+          <AirwallexGoLivePanel />
         </>
       ) : null}
       {section === "routes" ? (
