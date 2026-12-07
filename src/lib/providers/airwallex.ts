@@ -115,7 +115,8 @@ export function parseAirwallexWebhook(body: string):
           : name === "funds_split.returned"
             ? "split.returned"
             : null;
-  const fundingId = record.data?.object?.metadata?.fundingId;
+  // Checkout Session payments carry the funding id as the merchant order id.
+  const fundingId = record.data?.object?.metadata?.fundingId ?? (record.data?.object as { merchant_order_id?: unknown } | undefined)?.merchant_order_id;
   const amount = record.data?.object?.amount;
   if (!eventType || typeof fundingId !== "string" || typeof record.id !== "string") {
     return { ok: false, error: "Airwallex event is missing a funding id." };
@@ -1110,4 +1111,169 @@ export async function createAirwallexBeneficiary(input: AuthInput & { beneficiar
   const beneficiaryId = typeof read.payload.beneficiary_id === "string" ? read.payload.beneficiary_id : typeof read.payload.id === "string" ? read.payload.id : "";
   if (!beneficiaryId) return { ok: false as const, error: "Airwallex did not return a beneficiary id. Nothing was stored." };
   return { ok: true as const, beneficiaryId };
+}
+
+// ---------- payments in, money moved between wallets, payouts out ----------
+
+/** Request amounts are strings in major units ("250.00"). */
+function amountString(minorUnits: number, currency: string) {
+  return toAirwallexAmount(minorUnits, currency).toFixed(currencyMinorDigits(currency));
+}
+
+/**
+ * Hosted checkout for one contract payment into the Holding wallet: a one-off inline price, so no
+ * catalog product is needed and no Airwallex script runs on Influrios pages.
+ */
+export function checkoutSessionBody(input: {
+  /** A connected account to collect into; "" collects into the main Influrios wallet (Holding). */
+  holdingAccountId: string;
+  requestId: string;
+  fundingId: string;
+  amountMinor: number;
+  currency: string;
+  title: string;
+  successUrl: string;
+  backUrl: string;
+  customerEmail?: string;
+}) {
+  return {
+    ...(input.holdingAccountId ? { account_id: input.holdingAccountId } : {}),
+    mode: "PAYMENT",
+    request_id: input.requestId,
+    currency: input.currency,
+    success_url: input.successUrl,
+    back_url: input.backUrl,
+    line_items: [
+      {
+        quantity: 1,
+        price: {
+          currency: input.currency,
+          pricing_model: "FLAT",
+          flat_amount: toAirwallexAmount(input.amountMinor, input.currency),
+          product: { name: input.title.slice(0, 200) || "Collaboration payment" },
+        },
+      },
+    ],
+    metadata: { fundingId: input.fundingId },
+    payment_intent_data: { merchant_order_id: input.fundingId, descriptor: "INFLURIOS" },
+    ...(input.customerEmail ? { customer_data: { email: input.customerEmail } } : {}),
+  };
+}
+
+export async function createAirwallexCheckoutSession(input: AuthInput & { body: ReturnType<typeof checkoutSessionBody> }) {
+  const read = await airwallexRequest({ ...input, path: "/api/v1/checkout/checkout_sessions/create", method: "POST", body: input.body });
+  if (!read.ok) return read;
+  const id = typeof read.payload.id === "string" ? read.payload.id : "";
+  const url = typeof read.payload.url === "string" ? read.payload.url : "";
+  if (!id || !url.startsWith("https://")) return { ok: false as const, error: "Airwallex did not open a payment page. Nothing was charged." };
+  return { ok: true as const, sessionId: id, url, expiresAt: String(read.payload.expires_at ?? "") };
+}
+
+export async function getAirwallexCheckoutSession(input: AuthInput & { sessionId: string }) {
+  const read = await airwallexRequest({ ...input, path: `/api/v1/checkout/checkout_sessions/${encodeURIComponent(input.sessionId)}`, method: "GET" });
+  if (!read.ok) return read;
+  return {
+    ok: true as const,
+    status: String(read.payload.status ?? ""),
+    url: typeof read.payload.url === "string" ? read.payload.url : "",
+    paymentIntentId: typeof read.payload.payment_intent_id === "string" ? read.payload.payment_intent_id : "",
+  };
+}
+
+/** Wallet to wallet: from the platform (Holding) to another account, e.g. Tax, Operations or an influencer's full account. */
+export async function createAirwallexWalletTransfer(
+  input: AuthInput & { requestId: string; destination: string; amountMinor: number; currency: string; reason: string; reference: string },
+) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/connected_account_transfers/create",
+    method: "POST",
+    body: {
+      request_id: input.requestId.slice(0, 50),
+      destination: input.destination,
+      amount: amountString(input.amountMinor, input.currency),
+      currency: input.currency,
+      reason: input.reason,
+      reference: input.reference.slice(0, 140),
+    },
+  });
+  if (!read.ok) return read;
+  const id = typeof read.payload.id === "string" ? read.payload.id : "";
+  if (!id) return { ok: false as const, error: "Airwallex did not return a transfer id." };
+  return { ok: true as const, transferId: id, status: String(read.payload.status ?? "") };
+}
+
+/** A payout to a saved beneficiary; with onBehalfOf it is paid from that account's own wallet. */
+export async function createAirwallexPayout(
+  input: AuthInput & {
+    requestId: string;
+    beneficiaryId: string;
+    amountMinor: number;
+    currency: string;
+    reference: string;
+    reason: string;
+    onBehalfOf?: string;
+    metadata?: Record<string, string>;
+  },
+) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/transfers/create",
+    method: "POST",
+    headers: input.onBehalfOf ? { "x-on-behalf-of": input.onBehalfOf } : undefined,
+    body: {
+      request_id: input.requestId,
+      beneficiary_id: input.beneficiaryId,
+      transfer_currency: input.currency,
+      transfer_amount: amountString(input.amountMinor, input.currency),
+      source_currency: input.currency,
+      transfer_method: "LOCAL",
+      reason: input.reason,
+      reference: input.reference.slice(0, 140),
+      metadata: input.metadata ?? {},
+    },
+  });
+  if (!read.ok) return read;
+  const id = typeof read.payload.id === "string" ? read.payload.id : "";
+  if (!id) return { ok: false as const, error: "Airwallex did not return a payout id." };
+  return { ok: true as const, transferId: id, status: String(read.payload.status ?? "") };
+}
+
+export type AirwallexMovementEvent = {
+  eventId: string;
+  kind: "payout" | "wallet_transfer";
+  objectId: string;
+  requestId: string;
+  outcome: "settled" | "failed" | "in_progress";
+  reason: string;
+};
+
+/** Payout (payout.transfer.*) and wallet transfer (connected_account_transfer.*) status events. */
+export function parseAirwallexMovementEvent(body: string): AirwallexMovementEvent | null {
+  let parsed: { id?: unknown; name?: unknown; data?: Record<string, unknown> & { object?: Record<string, unknown> } };
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const name = String(parsed.name ?? "");
+  const object = (parsed.data?.object ?? parsed.data ?? {}) as Record<string, unknown>;
+  const base = {
+    eventId: String(parsed.id ?? ""),
+    objectId: String(object.id ?? ""),
+    requestId: String(object.request_id ?? ""),
+    reason: String(object.failure_reason ?? object.reason_for_failure ?? object.status_reason ?? ""),
+  };
+  if (!base.eventId || (!base.objectId && !base.requestId)) return null;
+  if (name.startsWith("payout.transfer.") && !name.startsWith("payout.transfer.funding.") && !name.includes("approval")) {
+    const status = name.slice("payout.transfer.".length);
+    const outcome = status === "paid" ? "settled" : status === "failed" || status === "cancelled" ? "failed" : "in_progress";
+    return { ...base, kind: "payout", outcome };
+  }
+  if (name.startsWith("connected_account_transfer.")) {
+    const status = name.slice("connected_account_transfer.".length);
+    const outcome = status === "settled" ? "settled" : status === "failed" || status === "suspended" ? "failed" : "in_progress";
+    return { ...base, kind: "wallet_transfer", outcome };
+  }
+  return null;
 }

@@ -118,8 +118,11 @@ describe("payment route decision", () => {
     assert.match(ledger, /freezeRouteAccounts/);
     // Reference-only payment country groups were removed; only Country routes choose a gateway.
     assert.equal(existsSync("src/lib/payment-country-groups.ts"), false);
-    assert.match(readFileSync("src/lib/providers/airwallex-runtime.ts", "utf8"), /holdingAccountForCollection/);
-    assert.match(readFileSync("src/lib/providers/airwallex-runtime.ts", "utf8"), /payoutAccountForCollection/);
+    // Airwallex collects into the main Influrios wallet (Holding) and pays the influencer's saved,
+    // name-checked bank account at release.
+    const airwallexMoney = readFileSync("src/lib/providers/airwallex-money.ts", "utf8");
+    assert.match(airwallexMoney, /holdingAccountId: ""/);
+    assert.match(airwallexMoney, /beneficiaryId: link\.beneficiaryId/);
     const storedPayout = payoutAccountForCollection({
       frozenPayoutAccountId: "acct-at-checkout",
       livePayoutAccountId: "acct-changed-later",

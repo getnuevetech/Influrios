@@ -123,7 +123,8 @@ describe("provider command outbox", () => {
     assert.ok(checkoutClaim > 0);
     assert.ok(checkout.indexOf("createFlutterwaveCharge({") > checkoutClaim);
     assert.ok(checkout.indexOf("createMpesaCharge({") > checkoutClaim);
-    assert.ok(checkout.indexOf("openAirwallexFundingCollection({") > checkoutClaim);
+    // Airwallex reuses or replaces its own hosted page per deposit instead of a one-shot claim.
+    assert.ok(checkout.indexOf("openAirwallexFundingCollection({") > 0);
     assert.equal(checkout.includes("recordProviderCommandResult"), true);
   });
 });

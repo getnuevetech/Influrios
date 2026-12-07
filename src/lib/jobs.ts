@@ -1403,6 +1403,8 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
   // Hourly: move tax still sitting in Holding for funded Stripe deals to the Tax account.
   if (!onlyMilestoneId && now.getUTCMinutes() < 5) {
     await sweepUnmovedDealTax().catch(() => undefined);
+    const { sweepGatewayFees } = await import("@/lib/providers");
+    await sweepGatewayFees().catch(() => undefined);
     // Paid plan invoices: amount before tax to Collection, tax to Tax (backs up the invoice.paid webhook).
     const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");
     await sweepSubscriptionInvoices().catch(() => undefined);
@@ -1547,6 +1549,14 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
       continue;
     }
     if (!instruction.ok) {
+      if (instruction.waiting) {
+        // Nothing was sent: hand the attempt back so waiting for the money never uses up retries.
+        await prisma.providerCommand.updateMany({
+          where: { id: claim.commandId, status: "pending" },
+          data: { status: "failed", attemptCount: { decrement: 1 } },
+        });
+        continue;
+      }
       await recordProviderCommandResult({ commandId: claim.commandId, ok: false });
       await logReleaseFailure(milestone.id, milestone.fundingId, instruction.error);
       continue;
@@ -1679,9 +1689,10 @@ export async function enqueueMarketplaceApplicationExpireSweep() {
 /** Funded deals whose signed tax has not reached the Tax account yet. Each is retried until it moves. */
 export async function sweepUnmovedDealTax(limit = 10) {
   const { dealTaxTransfers, moveDealTaxToTaxAccount } = await import("@/lib/tax-transfers");
+  const { TAX_TRANSFER_GATEWAYS } = await import("@/lib/providers");
   const candidates = await prisma.collaborationFunding.findMany({
     where: {
-      providerCode: { startsWith: "stripe" },
+      OR: [{ providerCode: { startsWith: "stripe" } }, { providerCode: { in: [...TAX_TRANSFER_GATEWAYS] } }],
       status: { in: ["held", "completed"] },
     },
     select: {

@@ -2,16 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyMarketplaceSignature } from "@/lib/ledger";
 import { applyIntroFeeFromWebhook } from "@/lib/managed-matching";
 import { applyAirwallexMentorshipWebhook } from "@/lib/mentorship";
-import { airwallexEnvironment, loadAirwallexConfig } from "@/lib/providers/airwallex-config";
-import { prisma } from "@/lib/db";
-import { releasableCents } from "@/lib/ledger";
+import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
 import {
   parseAirwallexIntroFeeWebhook,
-  parseAirwallexWebhook,
   verifyAirwallexWebhook,
 } from "@/lib/providers/airwallex";
 import { applyMarketplaceEvent, marketplaceWebhookSecret } from "@/lib/marketplace-ledger";
-import { providerLedgerAdvance } from "@/lib/payment-engine";
 import { createMarketplaceSignedWebhookAdapter } from "@/lib/payment-provider-adapter";
 import { applyRegionalCharge, gatewayWebhookSecret, readRegionalWebhook } from "@/lib/providers/regional-charge";
 
@@ -88,48 +84,14 @@ export async function POST(request: NextRequest) {
     if (introEvent.error !== "not_intro_fee") {
       return NextResponse.json({ error: introEvent.error }, { status: 400 });
     }
-    const fundingEvent = parseAirwallexWebhook(body);
-    if (!fundingEvent.ok) return NextResponse.json({ error: fundingEvent.error }, { status: 400 });
-    const funding = await prisma.collaborationFunding.findUnique({
-      where: { id: fundingEvent.fundingId },
-      select: {
-        id: true,
-        currency: true,
-        grossCents: true,
-        milestones: { select: { id: true, amountCents: true, refundedCents: true } },
-      },
-    });
-    const milestone = fundingEvent.milestoneId
-      ? funding?.milestones.find((row) => row.id === fundingEvent.milestoneId)
-      : null;
-    const payoutEvent = fundingEvent.eventType !== "funding.held";
-    const expectedAmount = !funding
-      ? -1
-      : payoutEvent
-        ? milestone
-          ? releasableCents(milestone.amountCents, milestone.refundedCents)
-          : -1
-        : funding.grossCents;
-    const advance = providerLedgerAdvance(body, {
-      amountCents: expectedAmount,
-      currency: funding?.currency || "",
-      accountId: settings.holdingAccountId,
-      environment: airwallexEnvironment(settings.baseUrl),
-      fundingId: funding?.id || "",
-    });
-    if (!advance.advance) {
-      return NextResponse.json({ ok: true, parked: true, reason: advance.reason });
-    }
-    const result = await applyMarketplaceEvent({
-      provider: "airwallex",
-      eventId: fundingEvent.eventId,
-      eventType: fundingEvent.eventType,
-      fundingId: fundingEvent.fundingId,
-      amountCents: fundingEvent.amountCents,
-      currency: fundingEvent.currency,
-      milestoneId: fundingEvent.milestoneId,
-    });
-    return NextResponse.json(result);
+    // Payouts and wallet transfers settle (or fail) the money movements they belong to.
+    const { applyAirwallexMovementEvent, applyAirwallexPayment } = await import("@/lib/providers/airwallex-money");
+    const movement = await applyAirwallexMovementEvent(body);
+    if (movement.handled) return NextResponse.json({ ok: true, result: movement.result });
+    // A deal payment on the hosted page: checked against the open deposit, then held.
+    const payment = await applyAirwallexPayment(body);
+    if (payment.handled) return NextResponse.json({ ok: true, result: payment.result });
+    return NextResponse.json({ ok: true, ignored: true });
   }
   const parsed = adapter.parseWebhook(body, headerProvider);
   if ("error" in parsed) {
