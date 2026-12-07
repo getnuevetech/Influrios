@@ -626,11 +626,8 @@ export async function actionOpenConnectedAccount() {
         : "Connected-account payout setup is not available for this corridor. Nothing was opened.",
     );
   }
-  const { openCreatorConnectedAccount } = await import("@/lib/providers/airwallex-runtime");
-  const result = await openCreatorConnectedAccount({ userId: account.id, email: account.email });
-  if (!result.ok) payoutSetupErrorRedirect(result.error);
-  if (result.url && result.url.startsWith("https://")) redirect(result.url);
-  redirect(`${PAYOUT_SETUP_PATH}?connected=1#payouts`);
+  // Terms, account and bank details are set up step by step on the Airwallex payout page.
+  redirect("/creator/earnings/airwallex");
 }
 
 export async function actionOpenConnect() {

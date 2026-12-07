@@ -12,6 +12,10 @@ export type AirwallexSettings = {
   operationsAccountId: string;
   /** Hosted KYC/onboarding template open id from Airwallex Account Manager. */
   hostedFlowTemplate: string;
+  legalEntityId: string;
+  industryCategoryCode: string;
+  /** Admin confirmed the hosted identity check works; only then does Airwallex do KYC. */
+  identityCheckOn: boolean;
 };
 
 type AirwallexSource = {
@@ -23,6 +27,9 @@ type AirwallexSource = {
   holdingAccountId?: string | null;
   operationsAccountId?: string | null;
   hostedFlowTemplate?: string | null;
+  legalEntityId?: string | null;
+  industryCategoryCode?: string | null;
+  identityCheckOn?: string | null;
 };
 
 /** Sandbox and production are different saved accounts. The event cannot choose this. */
@@ -53,6 +60,9 @@ export function airwallexSettingsFromSources(input: {
           holdingAccountId: filled(row.holdingAccountId),
           operationsAccountId: filled(row.operationsAccountId),
           hostedFlowTemplate: filled(row.hostedFlowTemplate),
+          legalEntityId: filled(row.legalEntityId),
+          industryCategoryCode: filled(row.industryCategoryCode),
+          identityCheckOn: filled(row.identityCheckOn) === "on",
         }
       : null;
   if (fromRow) {
@@ -76,6 +86,9 @@ export function airwallexSettingsFromSources(input: {
     holdingAccountId: filled(env.AIRWALLEX_HOLDING_ACCOUNT_ID),
     operationsAccountId: filled(env.AIRWALLEX_OPERATIONS_ACCOUNT_ID),
     hostedFlowTemplate: filled(env.AIRWALLEX_HOSTED_FLOW_TEMPLATE),
+    legalEntityId: filled(env.AIRWALLEX_LEGAL_ENTITY_ID),
+    industryCategoryCode: filled(env.AIRWALLEX_INDUSTRY_CATEGORY_CODE),
+    identityCheckOn: false,
   };
 }
 
@@ -98,6 +111,9 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
             holdingAccountId: extra.holdingAccountId,
             operationsAccountId: extra.operationsAccountId,
             hostedFlowTemplate: extra.hostedFlowTemplate,
+            legalEntityId: extra.legalEntityId,
+            industryCategoryCode: extra.industryCategoryCode,
+            identityCheckOn: extra.identityCheckOn,
           }
         : null,
     });

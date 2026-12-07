@@ -94,6 +94,12 @@ export type ProviderExtra = {
   holdingAccountId?: string;
   operationsAccountId?: string;
   hostedFlowTemplate?: string;
+  /** Airwallex: the Influrios legal entity id, for further accounts (Collection, Tax, Operations). */
+  legalEntityId?: string;
+  /** Airwallex: industry category code sent when an influencer's ledger account is opened. */
+  industryCategoryCode?: string;
+  /** Airwallex: "on" once the hosted identity check is set up and tested; until then KYC is document upload. */
+  identityCheckOn?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -113,6 +119,9 @@ export function readProviderExtra(extraJson: unknown): ProviderExtra {
     holdingAccountId: extraString(raw, "holdingAccountId"),
     operationsAccountId: extraString(raw, "operationsAccountId"),
     hostedFlowTemplate: extraString(raw, "hostedFlowTemplate"),
+    legalEntityId: extraString(raw, "legalEntityId"),
+    industryCategoryCode: extraString(raw, "industryCategoryCode"),
+    identityCheckOn: extraString(raw, "identityCheckOn"),
     integrationKey: extraString(raw, "integrationKey"),
     userId: extraString(raw, "userId"),
     oauthBaseUrl: extraString(raw, "oauthBaseUrl"),
@@ -138,6 +147,9 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
   if (patch.holdingAccountId !== undefined) putExtraString(next, "holdingAccountId", patch.holdingAccountId);
   if (patch.operationsAccountId !== undefined) putExtraString(next, "operationsAccountId", patch.operationsAccountId);
   if (patch.hostedFlowTemplate !== undefined) putExtraString(next, "hostedFlowTemplate", patch.hostedFlowTemplate);
+  if (patch.legalEntityId !== undefined) putExtraString(next, "legalEntityId", patch.legalEntityId);
+  if (patch.industryCategoryCode !== undefined) putExtraString(next, "industryCategoryCode", patch.industryCategoryCode);
+  if (patch.identityCheckOn !== undefined) putExtraString(next, "identityCheckOn", patch.identityCheckOn);
   if (patch.integrationKey !== undefined) putExtraString(next, "integrationKey", patch.integrationKey);
   if (patch.userId !== undefined) putExtraString(next, "userId", patch.userId);
   if (patch.oauthBaseUrl !== undefined) putExtraString(next, "oauthBaseUrl", patch.oauthBaseUrl);
@@ -148,6 +160,9 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
     !next.holdingAccountId &&
     !next.operationsAccountId &&
     !next.hostedFlowTemplate &&
+    !next.legalEntityId &&
+    !next.industryCategoryCode &&
+    !next.identityCheckOn &&
     !next.integrationKey &&
     !next.userId &&
     !next.oauthBaseUrl
@@ -279,6 +294,19 @@ export function gatewayKycCoverage(code: string | null | undefined): GatewayKycC
   return null;
 }
 
+/** Read gateway payout accounts still in review (Stripe has its own refresh in the sweep). */
+export async function refreshPendingGatewayAccounts() {
+  const { refreshPendingAirwallexAccounts } = await import("@/lib/providers/airwallex-onboarding");
+  return refreshPendingAirwallexAccounts();
+}
+
+/** Gateways whose identity check an admin switched on and fully set up (beyond the built-in connected flag). */
+export async function connectedIdentityGateways(): Promise<string[]> {
+  const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
+  const airwallex = await loadAirwallexConfig().catch(() => null);
+  return airwallex?.identityCheckOn && airwallex.hostedFlowTemplate ? ["airwallex"] : [];
+}
+
 /**
  * Why collection payout is not ready for this influencer.
  * Distinguishes a missing country route from a missing creator connected account —
@@ -345,7 +373,7 @@ export function gatewayCredentialLabels(code: string): { publicKey: string; secr
       return {
         publicKey: "Client id",
         secret: "API key",
-        note: "Save holding + operations account ids and the hosted flow template id (from your Airwallex Account Manager). Milestone splits pay the creator connected account. Pair credentials with the host: sandbox client id/API key → https://api-demo.airwallex.com ; live → https://api.airwallex.com. Mixed pairs return UNAUTHORIZED / credentials_invalid.",
+        note: "Pair credentials with the host: sandbox client id/API key → https://api.sandbox.airwallex.com ; live → https://api.airwallex.com. Mixed pairs return UNAUTHORIZED. Save the Influrios legal entity id to create the Collection, Tax and Operations accounts on Account roles, and the industry category code used for influencer payout accounts. Turn on the identity check only after the hosted flow template is saved and tested.",
       };
     case "mpesa":
       return {
@@ -446,6 +474,9 @@ export async function listProviders(kind: "ai" | "payment" | "signing" | "connec
       holdingAccountId: extra.holdingAccountId ?? "",
       operationsAccountId: extra.operationsAccountId ?? "",
       hostedFlowTemplate: extra.hostedFlowTemplate ?? "",
+      legalEntityId: extra.legalEntityId ?? "",
+      industryCategoryCode: extra.industryCategoryCode ?? "",
+      identityCheckOn: extra.identityCheckOn === "on",
       integrationKey: extra.integrationKey ?? "",
       userId: extra.userId ?? "",
       oauthBaseUrl: extra.oauthBaseUrl ?? "",
@@ -469,6 +500,9 @@ export async function saveProvider(input: {
   holdingAccountId?: string;
   operationsAccountId?: string;
   hostedFlowTemplate?: string;
+  legalEntityId?: string;
+  industryCategoryCode?: string;
+  identityCheckOn?: boolean;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -515,6 +549,9 @@ export async function saveProvider(input: {
     ...(input.holdingAccountId !== undefined ? { holdingAccountId: input.holdingAccountId.slice(0, 120) } : {}),
     ...(input.operationsAccountId !== undefined ? { operationsAccountId: input.operationsAccountId.slice(0, 120) } : {}),
     ...(input.hostedFlowTemplate !== undefined ? { hostedFlowTemplate: input.hostedFlowTemplate.slice(0, 120) } : {}),
+    ...(input.legalEntityId !== undefined ? { legalEntityId: input.legalEntityId.slice(0, 120) } : {}),
+    ...(input.industryCategoryCode !== undefined ? { industryCategoryCode: input.industryCategoryCode.slice(0, 60) } : {}),
+    ...(input.identityCheckOn !== undefined ? { identityCheckOn: input.identityCheckOn ? "on" : "" } : {}),
     ...(input.integrationKey !== undefined ? { integrationKey: input.integrationKey.slice(0, 120) } : {}),
     ...(input.userId !== undefined ? { userId: input.userId.slice(0, 120) } : {}),
     ...(input.oauthBaseUrl !== undefined ? { oauthBaseUrl: input.oauthBaseUrl.slice(0, 200) } : {}),

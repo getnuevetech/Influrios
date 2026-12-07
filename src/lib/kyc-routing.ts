@@ -6,7 +6,7 @@
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import type { KycTypeCode } from "@/lib/kyc-types";
-import { gatewayKycCoverage, paymentRoutes } from "@/lib/providers";
+import { connectedIdentityGateways, gatewayKycCoverage, paymentRoutes } from "@/lib/providers";
 
 export type KycRoute = {
   type: KycTypeCode;
@@ -23,7 +23,13 @@ function countryName(code: string) {
 }
 
 /** Pure rule: the country's gateway and what it covers decide the KYC type. */
-export function chooseKycRoute(input: { countryCode: string | null; gatewayCode: string | null; gatewayName?: string | null }): KycRoute {
+export function chooseKycRoute(input: {
+  countryCode: string | null;
+  gatewayCode: string | null;
+  gatewayName?: string | null;
+  /** Gateways whose identity check admin has switched on (overrides the built-in connected flag). */
+  connectedGateways?: readonly string[];
+}): KycRoute {
   const country = (input.countryCode ?? "").trim().toUpperCase();
   const gateway = (input.gatewayCode ?? "").trim().toLowerCase() || null;
   const coverage = gatewayKycCoverage(gateway);
@@ -34,7 +40,7 @@ export function chooseKycRoute(input: { countryCode: string | null; gatewayCode:
   if (!coverage || !coverage.countries.includes(country)) {
     return upload(`${name} does not verify identity in ${countryName(country)}, so KYC is by document upload.`);
   }
-  if (!coverage.connected) {
+  if (!coverage.connected && !(input.connectedGateways ?? []).includes(gateway)) {
     return upload(`${name} verifies identity in ${countryName(country)}, but Influrios is not connected to that check yet, so KYC is by document upload.`);
   }
   return {
@@ -50,16 +56,19 @@ export function chooseKycRoute(input: { countryCode: string | null; gatewayCode:
 export async function resolveKycRoute(countryCode: string | null | undefined): Promise<KycRoute> {
   const code = (countryCode ?? "").trim().toUpperCase() || null;
   if (!code) return chooseKycRoute({ countryCode: null, gatewayCode: null });
-  const routes = await paymentRoutes().catch(() => []);
+  const [routes, connected] = await Promise.all([paymentRoutes().catch(() => []), connectedIdentityGateways().catch(() => [] as string[])]);
   const route = routes.find((row) => row.countryCode === code) ?? null;
-  return chooseKycRoute({ countryCode: code, gatewayCode: route?.providerCode ?? null, gatewayName: route?.providerName ?? null });
+  return chooseKycRoute({ countryCode: code, gatewayCode: route?.providerCode ?? null, gatewayName: route?.providerName ?? null, connectedGateways: connected });
 }
 
 /** KYC routes for every routed country at once (admin lists). */
 export async function kycRoutesByCountry(): Promise<Map<string, KycRoute>> {
-  const routes = await paymentRoutes().catch(() => []);
+  const [routes, connected] = await Promise.all([paymentRoutes().catch(() => []), connectedIdentityGateways().catch(() => [] as string[])]);
   return new Map(
-    routes.map((row) => [row.countryCode, chooseKycRoute({ countryCode: row.countryCode, gatewayCode: row.providerCode, gatewayName: row.providerName })]),
+    routes.map((row) => [
+      row.countryCode,
+      chooseKycRoute({ countryCode: row.countryCode, gatewayCode: row.providerCode, gatewayName: row.providerName, connectedGateways: connected }),
+    ]),
   );
 }
 

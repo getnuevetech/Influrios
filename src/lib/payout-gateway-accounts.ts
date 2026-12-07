@@ -5,9 +5,15 @@
 import { prisma } from "@/lib/db";
 import { isConnectedAccountCollectionProvider } from "@/lib/provider-collection";
 
-export type GatewayAccountRow = { gateway: string; externalAccountId: string; status: string };
+export type GatewayAccountRow = {
+  gateway: string;
+  externalAccountId: string;
+  status: string;
+  /** The saved bank account the gateway pays. Loaded rows always carry it; "" means none yet. */
+  beneficiaryId?: string;
+};
 
-export const GATEWAY_ACCOUNT_SELECT = { gateway: true, externalAccountId: true, status: true } as const;
+export const GATEWAY_ACCOUNT_SELECT = { gateway: true, externalAccountId: true, status: true, beneficiaryId: true } as const;
 
 export const GATEWAY_ACCOUNT_STATUSES = ["UNVERIFIED", "PENDING", "VERIFIED", "RESTRICTED"] as const;
 export type GatewayAccountStatus = (typeof GATEWAY_ACCOUNT_STATUSES)[number];
@@ -61,6 +67,8 @@ export function gatewayAccountReady(rows: readonly GatewayAccountRow[] | null | 
   const row = gatewayAccount(rows, gateway);
   if (!row) return false;
   if (normalizeGateway(gateway) === "stripe") return row.status === "VERIFIED";
+  // Other gateways pay a bank account saved with them; an account without one cannot be paid yet.
+  if (row.beneficiaryId !== undefined && !row.beneficiaryId) return false;
   return row.status !== "UNVERIFIED" && row.status !== "RESTRICTED";
 }
 

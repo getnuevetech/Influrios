@@ -14,6 +14,12 @@ export async function runSweepTick(): Promise<SweepTickResult> {
   const result = await runLockedSweeps();
   // KYC housekeeping runs outside the sweep lock: list downloads are large and must not hold it.
   if (result.ran) await runKycHousekeeping().catch((error) => console.error("kyc housekeeping", error));
+  // Gateway payout accounts still in review (outside the lock: these are gateway calls).
+  if (result.ran) {
+    await import("@/lib/providers")
+      .then((mod) => mod.refreshPendingGatewayAccounts())
+      .catch((error) => console.error("gateway account refresh", error));
+  }
   return result;
 }
 
