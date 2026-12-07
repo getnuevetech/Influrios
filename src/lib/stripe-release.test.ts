@@ -53,10 +53,10 @@ describe("milestone release on Stripe", () => {
     const creator = await prisma.creator.create({ data: { slug: `rel-${stamp}`, displayName: "Release Test" } as never });
     await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, primaryStatus: "VERIFIED" } });
     await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_influencerTest", status: "VERIFIED" } });
-    await prisma.marketplaceSettings.upsert({
-      where: { id: "default" },
-      update: { operationsStripeAccountId: "acct_operationsTest" },
-      create: { id: "default", reviewWindowHours: 72, operationsStripeAccountId: "acct_operationsTest" },
+    await prisma.platformGatewayAccount.upsert({
+      where: { gateway_role: { gateway: "stripe", role: "OPERATIONS" } },
+      update: { externalAccountId: "acct_operationsTest" },
+      create: { gateway: "stripe", role: "OPERATIONS", externalAccountId: "acct_operationsTest" },
     });
     const signedQuote = {
       businessPaysCents: 100_000,
@@ -115,6 +115,12 @@ describe("milestone release on Stripe", () => {
       assert.equal(entries.filter((row) => row.kind === "fee_settled").every((row) => row.accountPurpose === "OPERATIONS"), true);
       const milestone = await prisma.fundingMilestone.findUnique({ where: { id: first.id } });
       assert.equal(milestone?.status, "released");
+      // Each transfer is its own tracked movement.
+      const movements = await prisma.moneyMovement.findMany({ where: { fundingId: funding.id }, orderBy: { createdAt: "asc" } });
+      assert.deepEqual(movements.map((row) => [row.kind, row.toRole, row.amountCents, row.status]), [
+        ["influencer_payout", "INFLUENCER", 32_000, "settled"],
+        ["fee_transfer", "OPERATIONS", 8_000, "settled"],
+      ]);
 
       // Nothing more is due, so a retry sends nothing.
       const again = await settleFeesToOperations({ fundingId: funding.id, milestoneId: first.id });
@@ -124,7 +130,8 @@ describe("milestone release on Stripe", () => {
       setStripeTransportForTests(null);
       if (previousKey === undefined) delete process.env.STRIPE_SECRET_KEY;
       else process.env.STRIPE_SECRET_KEY = previousKey;
-      await prisma.marketplaceSettings.update({ where: { id: "default" }, data: { operationsStripeAccountId: "" } }).catch(() => undefined);
+      await prisma.platformGatewayAccount.deleteMany({ where: { gateway: "stripe", role: "OPERATIONS" } }).catch(() => undefined);
+      await prisma.moneyMovement.deleteMany({ where: { fundingId: funding.id } }).catch(() => undefined);
       await prisma.collaborationFunding.delete({ where: { id: funding.id } }).catch(() => undefined);
       await prisma.creator.delete({ where: { id: creator.id } }).catch(() => undefined);
     }
@@ -154,10 +161,10 @@ describe("milestone release on Stripe", () => {
     const creator = await prisma.creator.create({ data: { slug: `rel-${stamp}`, displayName: "Release Test" } as never });
     await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, primaryStatus: "VERIFIED" } });
     await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_influencerTest", status: "VERIFIED" } });
-    await prisma.marketplaceSettings.upsert({
-      where: { id: "default" },
-      update: { operationsStripeAccountId: "acct_operationsTest" },
-      create: { id: "default", reviewWindowHours: 72, operationsStripeAccountId: "acct_operationsTest" },
+    await prisma.platformGatewayAccount.upsert({
+      where: { gateway_role: { gateway: "stripe", role: "OPERATIONS" } },
+      update: { externalAccountId: "acct_operationsTest" },
+      create: { gateway: "stripe", role: "OPERATIONS", externalAccountId: "acct_operationsTest" },
     });
     const signedQuote = {
       businessPaysCents: 100_000,
@@ -261,7 +268,8 @@ describe("milestone release on Stripe", () => {
       setStripeTransportForTests(null);
       if (previousKey === undefined) delete process.env.STRIPE_SECRET_KEY;
       else process.env.STRIPE_SECRET_KEY = previousKey;
-      await prisma.marketplaceSettings.update({ where: { id: "default" }, data: { operationsStripeAccountId: "" } }).catch(() => undefined);
+      await prisma.platformGatewayAccount.deleteMany({ where: { gateway: "stripe", role: "OPERATIONS" } }).catch(() => undefined);
+      await prisma.moneyMovement.deleteMany({ where: { fundingId: funding.id } }).catch(() => undefined);
       await prisma.collaborationFunding.delete({ where: { id: funding.id } }).catch(() => undefined);
       await prisma.creator.delete({ where: { id: creator.id } }).catch(() => undefined);
     }

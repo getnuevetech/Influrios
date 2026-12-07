@@ -1,7 +1,19 @@
-import { actionSaveCollectionAccount, actionSaveOperationsAccount } from "@/app/admin/payment-settings/actions";
+import { actionSavePlatformAccount } from "@/app/admin/payment-settings/actions";
 import { verifyCollaborationCollectionAccess } from "@/lib/collaboration-collection-access";
 import { prisma } from "@/lib/db";
 import { maskAccountId, resolveSandboxDeploymentHost, stripeCapabilityStatus } from "@/lib/payment-account-routing";
+import { listPlatformAccounts, PLATFORM_ROLE_LABELS, type PlatformRole } from "@/lib/platform-accounts";
+
+const GATEWAYS = [
+  { code: "stripe", name: "Stripe", placeholder: "acct_…", holding: "The Stripe platform balance (the Collaborations account)." },
+  { code: "airwallex", name: "Airwallex", placeholder: "Airwallex account id", holding: "The main Airwallex wallet." },
+] as const;
+
+const ROLE_HELP: Record<Exclude<PlatformRole, "HOLDING">, string> = {
+  COLLECTION: "Receives subscription payments.",
+  TAX: "Receives the tax on every transaction, moved as its own transfer.",
+  OPERATIONS: "Receives each released milestone's platform fees.",
+};
 
 const PROOF_LABEL = {
   draft: "Draft",
@@ -25,11 +37,9 @@ export async function AccountRolesPanel() {
     collectionDecision: access,
     checkedAt: access.checkedAt,
   });
-  const settings = await prisma.marketplaceSettings
-    .findUnique({ where: { id: "default" }, select: { operationsStripeAccountId: true, collectionStripeAccountId: true } })
-    .catch(() => null);
-  const operationsAccount = settings?.operationsStripeAccountId ?? "";
-  const collectionAccount = settings?.collectionStripeAccountId ?? "";
+  const platformAccounts = await listPlatformAccounts().catch(() => []);
+  const savedAccount = (gateway: string, role: PlatformRole) =>
+    platformAccounts.find((row) => row.gateway === gateway && row.role === role)?.externalAccountId ?? "";
   const [connections, accounts, routes] = await Promise.all([
     prisma.providerConnection.findMany({ orderBy: { updatedAt: "desc" }, take: 40 }).catch(() => []),
     prisma.providerAccount.findMany({ orderBy: { updatedAt: "desc" }, take: 40, include: { connection: true } }).catch(() => []),
@@ -47,53 +57,63 @@ export async function AccountRolesPanel() {
       <div className="rounded-2xl border border-border bg-white p-5 text-sm">
         <h3 className="font-display text-lg font-bold text-indigo">How money moves</h3>
         <p className="mt-1 text-muted">
-          One Stripe account (the Collaborations account) with two Influrios-owned sub-accounts: Collection for subscriptions and
-          Operations for earned fees.
+          The same structure on every gateway: Holding takes contract payments, Collection takes subscriptions, Tax takes the tax on
+          every transaction, and Operations takes earned fees.
         </p>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">
-          <li>The business pays the full collaboration amount into the Influrios Stripe account (the Collaborations account).</li>
+          <li>The business pays the full collaboration amount into Holding.</li>
+          <li>Once the payment is confirmed, the deal&apos;s tax moves to the Tax account as its own transfer, with its details on the ledger.</li>
           <li>
             When a milestone is released, Stripe transfers the influencer&apos;s net amount for that milestone to their Stripe account,
             and transfers that milestone&apos;s platform fees to the Operations account below.
           </li>
           <li>Each transfer is tied to the original charge and is posted to the Contract ledger only after Stripe returns it.</li>
         </ol>
-        <p className="mt-3 font-semibold text-indigo">
-          Operations account: {operationsAccount ? maskAccountId(operationsAccount) || operationsAccount : "not set — releases stay recorded only"}
-        </p>
-        <form action={actionSaveOperationsAccount} className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            name="operationsStripeAccountId"
-            defaultValue={operationsAccount}
-            placeholder="acct_…"
-            aria-label="Operations Stripe account id"
-            className="w-64 rounded-lg border border-border px-3 py-2 text-sm"
-          />
-          <button type="submit" className="rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">
-            Save Operations account
-          </button>
-        </form>
-        <p className="mt-1 text-xs text-muted">
-          An Influrios-owned connected account in this Stripe platform. Saving checks with Stripe that the account exists.
-        </p>
-        <p className="mt-4 font-semibold text-indigo">
-          Collection account (subscriptions): {collectionAccount ? maskAccountId(collectionAccount) || collectionAccount : "not set — subscriptions stay in the main account"}
-        </p>
-        <form action={actionSaveCollectionAccount} className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            name="collectionStripeAccountId"
-            defaultValue={collectionAccount}
-            placeholder="acct_…"
-            aria-label="Collection Stripe account id"
-            className="w-64 rounded-lg border border-border px-3 py-2 text-sm"
-          />
-          <button type="submit" className="rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">
-            Save Collection account
-          </button>
-        </form>
-        <p className="mt-1 text-xs text-muted">
-          New plan checkouts send every invoice, renewals included, to this sub-account. Subscriptions started before it was set stay where they are.
-        </p>
+        <div className="mt-4 space-y-5">
+          {GATEWAYS.map((gateway) => (
+            <div key={gateway.code} className="rounded-xl border border-border p-4">
+              <p className="font-display text-base font-bold text-indigo">{gateway.name}</p>
+              <p className="mt-1 text-xs text-muted">Holding: {gateway.holding}</p>
+              <ul className="mt-3 space-y-3">
+                {(["COLLECTION", "TAX", "OPERATIONS"] as const).map((role) => {
+                  const current = savedAccount(gateway.code, role);
+                  return (
+                    <li key={role}>
+                      <p className="font-semibold text-indigo">
+                        {PLATFORM_ROLE_LABELS[role]} account: {current ? maskAccountId(current) || current : "not set"}
+                      </p>
+                      <p className="text-xs text-muted">{ROLE_HELP[role]}</p>
+                      <form action={actionSavePlatformAccount} className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="gateway" value={gateway.code} />
+                        <input type="hidden" name="role" value={role} />
+                        <input
+                          name="accountId"
+                          defaultValue={current}
+                          placeholder={gateway.placeholder}
+                          aria-label={`${gateway.name} ${PLATFORM_ROLE_LABELS[role]} account id`}
+                          className="w-64 rounded-lg border border-border px-3 py-2 text-sm"
+                        />
+                        <button type="submit" className="rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">
+                          Save {PLATFORM_ROLE_LABELS[role]} account
+                        </button>
+                      </form>
+                    </li>
+                  );
+                })}
+              </ul>
+              {gateway.code === "stripe" ? (
+                <p className="mt-3 text-xs text-muted">
+                  Each must be an Influrios-owned connected account in this Stripe platform; saving checks with Stripe that it exists. Without a
+                  Tax account, tax stays in Holding and is retried every hour. Each paid plan invoice is split: the amount before tax goes to
+                  Collection and the tax to Tax. Subscriptions that already sent whole invoices to Collection have only their tax pulled back to Tax.
+                  The Stripe webhook needs the invoice.paid event; an hourly check covers the last three days either way.
+                </p>
+              ) : (
+                <p className="mt-3 text-xs text-muted">Saved for the Airwallex build. Airwallex does not move money with these yet.</p>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
       <div className="rounded-2xl border border-border bg-white p-5 text-sm">
         <p className="font-semibold text-indigo">Stripe capability check · {status.checkedAt}</p>

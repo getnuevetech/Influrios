@@ -1923,10 +1923,6 @@ model MarketplaceSettings {
   staleFundingHours          Int      @default(48)
   reviewDeadlineLeadHours    Int      @default(12)
   teamProposalLifeDays       Int      @default(14)
-  /// Influrios-owned Stripe connected account (acct_) that receives each milestone's fees.
-  operationsStripeAccountId  String   @default("")
-  /// Influrios-owned Stripe connected account (acct_) that receives subscription payments.
-  collectionStripeAccountId  String   @default("")
   updatedAt                  DateTime @updatedAt
 }
 
@@ -2257,10 +2253,12 @@ model LedgerEntry {
   kind           String
   amountCents    Int
   party          String               @default("")
-  /// Collab OS P4 logical domain: OPERATIONS | COLLABORATION_HOLDING | …
+  /// Collab OS P4 logical domain: OPERATIONS | COLLABORATION_HOLDING | TAX | …
   accountPurpose String               @default("")
   provider       String
   eventId        String
+  /// Facts behind the entry, for example tax type, liable party, jurisdiction, rate and taxable base.
+  detailsJson    Json?
   createdAt      DateTime             @default(now())
 
   @@unique([provider, eventId, kind, party])
@@ -3059,4 +3057,54 @@ model InfluencerPairing {
   @@index([status, score])
   @@index([aSlug])
   @@index([bSlug])
+}
+
+/// An Influrios-owned account on one gateway, by role. The main platform account is Holding and needs no
+/// row on gateways where the platform balance is the holding wallet.
+model PlatformGatewayAccount {
+  id                String   @id @default(cuid())
+  /// Gateway code, for example stripe or airwallex.
+  gateway           String
+  /// COLLECTION | HOLDING | TAX | OPERATIONS
+  role              String
+  externalAccountId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([gateway, role])
+}
+
+/// One movement of money on a gateway: a tax transfer, an influencer payout, a fee transfer, a refund.
+/// Each has its own status because movements for the same milestone settle separately.
+model MoneyMovement {
+  id              String    @id @default(cuid())
+  gateway         String
+  /// tax_transfer | influencer_payout | fee_transfer | subscription_transfer | refund | tax_reversal
+  kind            String
+  /// Account role or party the money leaves: HOLDING | COLLECTION | TAX | OPERATIONS | INFLUENCER | BUSINESS
+  fromRole        String
+  toRole          String
+  /// Gateway account id the money went to.
+  toAccountId     String    @default("")
+  fundingId       String    @default("")
+  milestoneId     String    @default("")
+  /// Subscription payment reference for subscription movements.
+  subscriptionRef String    @default("")
+  amountCents     Int
+  currency        String
+  /// pending | sent | settled | failed | reversed
+  status          String    @default("pending")
+  /// The same key on a retry returns this row instead of moving money twice.
+  idempotencyKey  String    @unique
+  /// The gateway's own id for the movement, for example a Stripe transfer id.
+  externalRef     String    @default("")
+  failureReason   String    @default("")
+  detailsJson     Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  settledAt       DateTime?
+
+  @@index([fundingId])
+  @@index([kind, status])
+  @@index([subscriptionRef])
 }

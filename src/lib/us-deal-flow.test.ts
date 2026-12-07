@@ -53,10 +53,10 @@ describe("US signed deal: fund, hold, release to influencer and Operations", () 
     const creator = await prisma.creator.create({ data: { slug: `us-${stamp}`, displayName: "US Influencer", locationCountry: "United States" } as never });
     await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, primaryStatus: "VERIFIED" } });
     await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_usInfluencer", status: "VERIFIED" } });
-    await prisma.marketplaceSettings.upsert({
-      where: { id: "default" },
-      update: { operationsStripeAccountId: "acct_usOperations" },
-      create: { id: "default", reviewWindowHours: 72, operationsStripeAccountId: "acct_usOperations" },
+    await prisma.platformGatewayAccount.upsert({
+      where: { gateway_role: { gateway: "stripe", role: "OPERATIONS" } },
+      update: { externalAccountId: "acct_usOperations" },
+      create: { gateway: "stripe", role: "OPERATIONS", externalAccountId: "acct_usOperations" },
     });
     // Local copy only: a US jurisdiction with protected payments and a ready marketplace provider, as on live.
     const { encryptSecret } = await import("./provider-secrets");
@@ -140,7 +140,7 @@ describe("US signed deal: fund, hold, release to influencer and Operations", () 
       setStripeTransportForTests(null);
       if (previousKey === undefined) delete process.env.STRIPE_SECRET_KEY;
       else process.env.STRIPE_SECRET_KEY = previousKey;
-      await prisma.marketplaceSettings.update({ where: { id: "default" }, data: { operationsStripeAccountId: "" } }).catch(() => undefined);
+      await prisma.platformGatewayAccount.deleteMany({ where: { gateway: "stripe", role: "OPERATIONS" } }).catch(() => undefined);
       if (fundingId) await prisma.collaborationFunding.delete({ where: { id: fundingId } }).catch(() => undefined);
       await prisma.creator.delete({ where: { id: creator.id } }).catch(() => undefined);
     }

@@ -290,8 +290,6 @@ export async function openStripeCheckout(input: {
   automaticTax?: boolean;
   taxRateId?: string;
   couponId?: string;
-  /** Influrios Collection sub-account (acct_). Every invoice of this subscription is transferred there. */
-  collectionAccountId?: string | null;
 }) {
   const interval = input.interval === "year" ? "year" : "month";
   if (interval === "year" && !input.priceId) {
@@ -305,9 +303,7 @@ export async function openStripeCheckout(input: {
   });
   body.set("metadata[billingInterval]", interval);
   body.set("subscription_data[metadata][billingInterval]", interval);
-  if (input.collectionAccountId && /^acct_[A-Za-z0-9]+$/.test(input.collectionAccountId)) {
-    body.set("subscription_data[transfer_data][destination]", input.collectionAccountId);
-  }
+  // Each paid invoice is split afterwards: the amount before tax to Collection, the tax to Tax.
   if (input.priceId) {
     body.set("line_items[0][price]", input.priceId);
   } else {

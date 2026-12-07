@@ -122,6 +122,9 @@ export function buildContractLedgerRow(input: {
       if (taxes > 0) {
         push(row, { movement: "Tax allocation", from: "Contract funds", to: "Tax payable", amountCents: taxes, status: "Posted", reference: refFor(`TAX-${ref}`) }, ":tax");
       }
+    } else if (row.kind === "tax_transferred") {
+      const party = (side(row) || row.party) === "influencer" ? "Influencer" : "Business";
+      push(row, { movement: `${party} tax transfer`, from: "Holding", to: "Tax account", amountCents: row.amountCents, status: "Settled", reference: refFor(`TAXT-${ref}`) });
     } else if (row.kind === "fee_eligible" && side(row) === "business") {
       push(row, { movement: "Business fee allocation", from: "Contract funds", to: "Platform", amountCents: row.amountCents, status: "Posted", reference: refFor(`FEE-${ref}B`) });
     } else if (row.kind === "fee_eligible" && side(row) === "influencer") {

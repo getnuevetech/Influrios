@@ -15,6 +15,7 @@ export function webhookDisposition(input: {
     input.eventType === "checkout.session.async_payment_failed" ||
     input.eventType === "customer.subscription.deleted" ||
     input.eventType === "invoice.payment_failed" ||
+    input.eventType === "invoice.paid" ||
     input.eventType === "identity.verification_session.verified" ||
     input.eventType === "identity.verification_session.requires_input" ||
     input.eventType === "identity.verification_session.canceled"
