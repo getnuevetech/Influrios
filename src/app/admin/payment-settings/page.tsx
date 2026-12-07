@@ -17,6 +17,7 @@ import { PaymentSwitchesPanel } from "@/app/admin/payment-switches/switches-pane
 import { RouteVersionPanel } from "@/app/admin/payment-settings/route-version-panel";
 import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-panel";
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
+import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
 import { canAccessModule, getAdminSession } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
@@ -115,7 +116,12 @@ export default async function PaymentSettingsPage({
           {canSwitches ? <PaymentSwitchesPanel searchParams={panelParams} /> : null}
         </>
       ) : null}
-      {section === "tax" ? <TaxPoliciesPanel /> : null}
+      {section === "tax" ? (
+        <>
+          <TaxPoliciesPanel />
+          <TaxCollectedPanel />
+        </>
+      ) : null}
       {section === "discounts" ? <DiscountCodesPanel /> : null}
       {section === "audit" ? (
         <p className="mx-auto max-w-5xl text-sm text-muted">
