@@ -143,6 +143,8 @@ export function billingViewFromStored(input: {
   cancelAtPeriodEnd: boolean;
   provider: string;
   externalId: string;
+  /** gateway | pay_link when the subscription was made on a gateway other than Stripe's checkout. */
+  billingMode?: string;
   stripe: { periodStart: string | null; periodEnd: string | null } | null;
 }): BillingPlanView {
   const dates = subscriptionPeriodDates({
@@ -160,7 +162,9 @@ export function billingViewFromStored(input: {
     renewsAt: dates.renewsAt,
     cancelAtPeriodEnd: input.cancelAtPeriodEnd,
     hasSubscription,
-    canToggle: input.provider === "stripe" && /^sub_[A-Za-z0-9]+$/.test(input.externalId),
+    canToggle:
+      (input.provider === "stripe" && /^sub_[A-Za-z0-9]+$/.test(input.externalId)) ||
+      (input.provider !== "stripe" && (input.billingMode === "pay_link" || input.billingMode === "gateway") && Boolean(input.externalId)),
   });
 }
 

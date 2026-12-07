@@ -84,6 +84,10 @@ export async function POST(request: NextRequest) {
     if (introEvent.error !== "not_intro_fee") {
       return NextResponse.json({ error: introEvent.error }, { status: 400 });
     }
+    // Subscriptions: pay-link payments, Airwallex subscription changes and paid invoices.
+    const { applyAirwallexSubscriptionEvent } = await import("@/lib/providers/airwallex-subscriptions");
+    const subscription = await applyAirwallexSubscriptionEvent(body);
+    if (subscription.handled) return NextResponse.json({ ok: true, result: subscription.result });
     // Payouts and wallet transfers settle (or fail) the money movements they belong to.
     const { applyAirwallexMovementEvent, applyAirwallexPayment } = await import("@/lib/providers/airwallex-money");
     const movement = await applyAirwallexMovementEvent(body);

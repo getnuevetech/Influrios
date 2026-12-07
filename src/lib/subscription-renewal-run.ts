@@ -160,6 +160,7 @@ export async function loadAccountBillingView(input: { userId: string; planCode: 
       cancelAtPeriodEnd: subscription ? cancelAtPeriodEnd : false,
       provider: subscription?.provider ?? "",
       externalId: subscription?.externalId ?? "",
+      billingMode: subscription?.billingMode ?? "",
       stripe,
     });
   } catch {
@@ -181,6 +182,18 @@ export async function setSubscriptionAutoRenew(input: { userId: string; turnOn: 
     where: { userId: input.userId },
     orderBy: { updatedAt: "desc" },
   });
+  if (subscription && (subscription.billingMode === "pay_link" || (subscription.billingMode === "gateway" && subscription.provider !== "stripe"))) {
+    const renewsAt = subscription.currentPeriodEnd?.toISOString() ?? null;
+    const changed =
+      subscription.billingMode === "pay_link"
+        ? await (await import("@/lib/subscription-charges")).setPayLinkRenewal({ subscriptionId: subscription.id, renew: input.turnOn })
+        : await (await import("@/lib/providers")).setGatewayModeRenewal(subscription.provider, { externalId: subscription.externalId, renew: input.turnOn });
+    if (!changed.ok) return { ok: false as const, error: changed.error };
+    return {
+      ok: true as const,
+      decision: applyAutoRenew({ turnOn: input.turnOn, renewsAt, previousCancelAtPeriodEnd: subscription.cancelAtPeriodEnd, providerConfirmed: true }),
+    };
+  }
   if (!subscription || subscription.provider !== "stripe" || !/^sub_[A-Za-z0-9]+$/.test(subscription.externalId)) {
     return { ok: false as const, error: "Resolve the subscription reference before changing it. Nothing was changed." };
   }
@@ -283,8 +296,9 @@ async function renewalTarget(
 }
 
 export async function runSubscriptionRenewalSweep(now = new Date()) {
+  // Pay-link subscriptions get their own payment-link reminders (subscription-charges).
   const rows = await prisma.subscriptionState.findMany({
-    where: { status: "active" },
+    where: { status: "active", billingMode: { not: "pay_link" } },
     include: { user: { select: { email: true, planTier: true } } },
   });
   const subscriptions: RenewalSubscription[] = [];

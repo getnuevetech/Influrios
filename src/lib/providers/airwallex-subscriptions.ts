@@ -1,0 +1,387 @@
+/**
+ * Subscriptions on Airwallex, in the mode admin chose for Airwallex:
+ *   - pay_link (default): a hosted payment page per period; no card or payment consent is saved;
+ *   - gateway: Airwallex Billing keeps the payment method and renews by itself.
+ * Every paid period (a pay-link charge or an Airwallex invoice) is split from the main wallet: the amount
+ * before tax to the Collection account and the tax to the Tax account.
+ */
+import { prisma } from "@/lib/db";
+import { getAppOrigin } from "@/lib/billing";
+import { platformAccountId } from "@/lib/platform-accounts";
+import type { PaidChargeSplit, SubscriptionGatewayOps } from "@/lib/subscription-charges";
+import {
+  airwallexToken,
+  checkoutSessionBody,
+  createAirwallexBillingCustomer,
+  createAirwallexCheckoutSession,
+  createAirwallexProduct,
+  createAirwallexRecurringPrice,
+  fromAirwallexAmount,
+  getAirwallexCheckoutSession,
+  getAirwallexInvoice,
+  getAirwallexSubscription,
+  listPaidAirwallexInvoices,
+  parseAirwallexBillingEvent,
+  recurringPriceBody,
+  setAirwallexSubscriptionRenewal,
+  subscriptionCheckoutBody,
+  type AirwallexSubscription,
+} from "@/lib/providers/airwallex";
+import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
+import { walletTransfer } from "@/lib/providers/airwallex-money";
+
+async function auth() {
+  const settings = await loadAirwallexConfig();
+  if (!settings) return { ok: false as const, error: "Airwallex is not connected. Nothing was charged." };
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  if (!login.ok) return login;
+  return { ok: true as const, baseUrl: settings.baseUrl, token: login.token, mode: settings.subscriptionMode };
+}
+
+export async function airwallexSubscriptionMode() {
+  return (await loadAirwallexConfig())?.subscriptionMode ?? "pay_link";
+}
+
+// ---------- money ----------
+
+/** Amount before tax to Collection, tax to Tax, wallet to wallet from the main wallet. Safe to repeat. */
+export async function splitAirwallexSubscriptionPayment(split: PaidChargeSplit): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [collection, tax] = await Promise.all([platformAccountId("airwallex", "COLLECTION"), platformAccountId("airwallex", "TAX")]);
+  const problems: string[] = [];
+  const key = split.ref.replace(/[^A-Za-z0-9_-]/g, "_");
+  if (split.netCents > 0) {
+    if (!collection) problems.push("The Airwallex Collection account is not set.");
+    else {
+      const sent = await walletTransfer({
+        kind: "subscription_transfer",
+        fromRole: "PLATFORM",
+        toRole: "COLLECTION",
+        destination: collection,
+        amountCents: split.netCents,
+        currency: split.currency,
+        subscriptionRef: split.ref,
+        key: `subnet_${key}`.slice(0, 50),
+        reason: "subscription",
+        reference: `Subscription ${split.ref}`.slice(0, 140),
+        details: { chargeId: split.details.chargeId, paymentId: split.details.paymentId, invoiceId: split.details.invoiceId },
+      });
+      if (!sent.ok) problems.push(sent.error);
+    }
+  }
+  if (split.taxCents > 0) {
+    if (!tax) problems.push("The Airwallex Tax account is not set.");
+    else {
+      const sent = await walletTransfer({
+        kind: "tax_transfer",
+        fromRole: "PLATFORM",
+        toRole: "TAX",
+        destination: tax,
+        amountCents: split.taxCents,
+        currency: split.currency,
+        subscriptionRef: split.ref,
+        key: `subtax_${key}`.slice(0, 50),
+        reason: "tax",
+        reference: `Subscription tax ${split.ref}`.slice(0, 140),
+        details: split.details,
+      });
+      if (!sent.ok) problems.push(sent.error);
+    }
+  }
+  if (problems.length) {
+    await prisma.auditLog
+      .create({ data: { actor: "system", action: "subscription_split_incomplete", objectType: "SubscriptionPayment", objectId: split.ref, after: { problems } as never } })
+      .catch(() => undefined);
+    return { ok: false, error: problems.join(" ") };
+  }
+  return { ok: true };
+}
+
+// ---------- pay link ----------
+
+export const airwallexSubscriptionOps: SubscriptionGatewayOps = {
+  async openChargePage(charge) {
+    const session = await auth();
+    if (!session.ok) return session;
+    if (charge.checkoutRef) {
+      const read = await getAirwallexCheckoutSession({ ...session, sessionId: charge.checkoutRef });
+      if (read.ok && read.status === "ACTIVE" && read.url.startsWith("https://")) return { ok: true, ref: charge.checkoutRef, url: read.url };
+    }
+    const attempt = await prisma.auditLog.count({ where: { action: "subscription_page_opened", objectId: charge.id } }).catch(() => 0);
+    const origin = getAppOrigin();
+    const base = checkoutSessionBody({
+      holdingAccountId: "",
+      requestId: `subpay_${charge.id}_${attempt + 1}`.slice(0, 64),
+      fundingId: charge.id,
+      amountMinor: charge.totalCents,
+      currency: charge.currency,
+      title: charge.title,
+      successUrl: `${origin}/account?tab=billing&paid=1`,
+      backUrl: `${origin}/account?tab=billing`,
+      customerEmail: charge.email || undefined,
+    });
+    const created = await createAirwallexCheckoutSession({
+      ...session,
+      body: {
+        ...base,
+        metadata: { subscriptionChargeId: charge.id },
+        payment_intent_data: { merchant_order_id: `sub_${charge.id}`, descriptor: "INFLURIOS" },
+      } as unknown as typeof base,
+    });
+    if (!created.ok) return created;
+    await prisma.auditLog
+      .create({ data: { actor: "system", action: "subscription_page_opened", objectType: "SubscriptionCharge", objectId: charge.id, after: { sessionId: created.sessionId } } })
+      .catch(() => undefined);
+    return { ok: true, ref: created.sessionId, url: created.url };
+  },
+  splitPaid: splitAirwallexSubscriptionPayment,
+};
+
+// ---------- Airwallex subscriptions (gateway mode) ----------
+
+async function billingCustomer(session: { baseUrl: string; token: string }, input: { userId: string; email: string; name: string; countryCode: string; business: boolean }) {
+  const saved = await prisma.gatewayCustomer.findUnique({ where: { gateway_userId: { gateway: "airwallex", userId: input.userId } } });
+  if (saved) return { ok: true as const, customerId: saved.customerId };
+  const created = await createAirwallexBillingCustomer({ ...session, requestId: `bcus_${input.userId}`.slice(0, 64), ...input });
+  if (!created.ok) return created;
+  await prisma.gatewayCustomer
+    .create({ data: { gateway: "airwallex", userId: input.userId, customerId: created.customerId } })
+    .catch(() => undefined);
+  return created;
+}
+
+async function recurringPrice(session: { baseUrl: string; token: string }, input: { planCode: string; planName: string; interval: "month" | "year"; currency: string; amountCents: number }) {
+  const where = {
+    gateway_planCode_billingInterval_currency_amountCents: {
+      gateway: "airwallex",
+      planCode: input.planCode,
+      billingInterval: input.interval,
+      currency: input.currency,
+      amountCents: input.amountCents,
+    },
+  };
+  const saved = await prisma.gatewayPlanPrice.findUnique({ where });
+  if (saved) return { ok: true as const, priceId: saved.priceId };
+  const earlier = await prisma.gatewayPlanPrice.findFirst({ where: { gateway: "airwallex", planCode: input.planCode, productId: { not: "" } } });
+  let productId = earlier?.productId ?? "";
+  if (!productId) {
+    const product = await createAirwallexProduct({ ...session, requestId: `prd_${input.planCode}`.slice(0, 64), name: `Influrios ${input.planName}`, planCode: input.planCode });
+    if (!product.ok) return product;
+    productId = product.productId;
+  }
+  const price = await createAirwallexRecurringPrice({
+    ...session,
+    body: recurringPriceBody({
+      requestId: `price_${input.planCode}_${input.interval}_${input.currency}_${input.amountCents}`.slice(0, 64),
+      productId,
+      currency: input.currency,
+      amountMinor: input.amountCents,
+      interval: input.interval,
+      planCode: input.planCode,
+    }),
+  });
+  if (!price.ok) return price;
+  await prisma.gatewayPlanPrice.create({ data: { ...where.gateway_planCode_billingInterval_currency_amountCents, productId, priceId: price.priceId } }).catch(() => undefined);
+  return { ok: true as const, priceId: price.priceId };
+}
+
+/** Airwallex's hosted subscription page. The plan starts when Airwallex reports the subscription active. */
+export async function startAirwallexGatewaySubscription(input: {
+  userId: string;
+  email: string;
+  name: string;
+  countryCode: string;
+  business: boolean;
+  creatorSlug?: string;
+  sku: string;
+  planName: string;
+  interval: "month" | "year";
+  amountCents: number;
+  taxPercent: number;
+  currency: string;
+}) {
+  const session = await auth();
+  if (!session.ok) return session;
+  const customer = await billingCustomer(session, input);
+  if (!customer.ok) return customer;
+  const price = await recurringPrice(session, { planCode: input.sku, planName: input.planName, interval: input.interval, currency: input.currency, amountCents: input.amountCents });
+  if (!price.ok) return price;
+  const origin = getAppOrigin();
+  const metadata = { userId: input.userId, sku: input.sku, interval: input.interval, creatorSlug: input.creatorSlug ?? "" };
+  const created = await createAirwallexCheckoutSession({
+    ...session,
+    body: subscriptionCheckoutBody({
+      requestId: `subchk_${input.userId}_${Date.now().toString(36)}`.slice(0, 64),
+      billingCustomerId: customer.customerId,
+      priceId: price.priceId,
+      taxPercent: input.taxPercent,
+      successUrl: `${origin}/account?tab=billing&paid=1`,
+      backUrl: `${origin}/account?tab=billing`,
+      metadata,
+    }) as never,
+  });
+  if (!created.ok) return created;
+  return { ok: true as const, url: created.url };
+}
+
+function statusEvent(subscription: AirwallexSubscription) {
+  if (subscription.status === "ACTIVE" || subscription.status === "IN_TRIAL") return "subscription.active";
+  if (subscription.status === "UNPAID") return "subscription.unpaid";
+  if (subscription.status === "CANCELLED") return "subscription.cancelled";
+  return null;
+}
+
+async function applySubscription(eventId: string, subscription: AirwallexSubscription, fallback?: Record<string, string>) {
+  const { applyPlanOnce } = await import("@/lib/webhook-idempotency");
+  const existing = await prisma.subscriptionState.findUnique({ where: { provider_externalId: { provider: "airwallex", externalId: subscription.id } } });
+  const meta = { ...(fallback ?? {}), ...subscription.metadata };
+  const userId = existing?.userId ?? meta.userId ?? "";
+  const sku = existing?.sku ?? meta.sku ?? "";
+  if (!userId || !sku) return { handled: true as const, result: "unknown_subscription" };
+  const eventType = statusEvent(subscription);
+  if (eventType) {
+    await applyPlanOnce({
+      provider: "airwallex",
+      eventId,
+      eventType,
+      sku,
+      userId,
+      creatorSlug: existing?.creatorSlug ?? (meta.creatorSlug || null),
+      externalId: subscription.id,
+      billingInterval: (existing?.billingInterval ?? meta.interval) === "year" ? "year" : "month",
+      currentPeriodStart: subscription.currentPeriodStart,
+      currentPeriodEnd: subscription.currentPeriodEnd,
+      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+    });
+  }
+  await prisma.subscriptionState
+    .update({
+      where: { provider_externalId: { provider: "airwallex", externalId: subscription.id } },
+      data: {
+        billingMode: "gateway",
+        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        ...(subscription.currentPeriodStart ? { currentPeriodStart: subscription.currentPeriodStart } : {}),
+        ...(subscription.currentPeriodEnd ? { currentPeriodEnd: subscription.currentPeriodEnd } : {}),
+      },
+    })
+    .catch(() => undefined);
+  if (eventType === "subscription.active") {
+    const { getProduct } = await import("@/lib/billing");
+    const product = getProduct(sku);
+    const plan = product ? null : await prisma.entitlementPlan.findUnique({ where: { code: sku }, select: { audience: true } });
+    const businessPlan = product?.businessPlan ?? (plan?.audience === "business" ? sku : undefined);
+    if (businessPlan) {
+      const { getWorkspace, setBusinessPlan } = await import("@/lib/business");
+      await setBusinessPlan(businessPlan, (await getWorkspace(userId)).businessId).catch(() => undefined);
+    }
+  }
+  return { handled: true as const, result: eventType ?? "noted" };
+}
+
+/** One paid Airwallex invoice: amount before tax to Collection, tax to Tax. */
+export async function splitAirwallexInvoice(invoiceId: string) {
+  const session = await auth();
+  if (!session.ok) return session;
+  const read = await getAirwallexInvoice({ ...session, invoiceId });
+  if (!read.ok) return read;
+  const invoice = read.invoice;
+  if (!invoice.paid || !invoice.subscriptionId) return { ok: true as const };
+  return splitAirwallexSubscriptionPayment({
+    ref: `inv_${invoice.id}`,
+    netCents: Math.max(0, invoice.totalCents - invoice.taxCents),
+    taxCents: invoice.taxCents,
+    currency: invoice.currency,
+    details: {
+      taxType: "subscription_tax",
+      liableParty: "subscriber",
+      invoiceId: invoice.id,
+      subscriptionId: invoice.subscriptionId,
+      taxableBaseCents: Math.max(0, invoice.totalCents - invoice.taxCents),
+      taxCents: invoice.taxCents,
+      taxPercent: invoice.taxPercent,
+    },
+  });
+}
+
+/**
+ * Subscription webhooks: a pay-link payment, Airwallex subscription status changes, a completed
+ * subscription checkout and paid invoices. Returns handled: false for anything else.
+ */
+export async function applyAirwallexSubscriptionEvent(body: string) {
+  let parsed: { id?: unknown; name?: unknown; data?: { object?: Record<string, unknown> } };
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { handled: false as const };
+  }
+  const object = parsed.data?.object ?? {};
+  const metadata = (object.metadata ?? {}) as Record<string, unknown>;
+  const order = String(object.merchant_order_id ?? "");
+  const chargeId = String(metadata.subscriptionChargeId ?? (order.startsWith("sub_") ? order.slice(4) : ""));
+  if (String(parsed.name ?? "").startsWith("payment_intent.") && chargeId) {
+    if (parsed.name !== "payment_intent.succeeded") return { handled: true as const, result: "ignored" };
+    const currency = String(object.currency ?? "").toUpperCase();
+    const { chargePaid } = await import("@/lib/subscription-charges");
+    const paid = await chargePaid({
+      chargeId,
+      eventId: String(parsed.id ?? ""),
+      paymentId: String(object.id ?? ""),
+      totalCents: fromAirwallexAmount(object.amount, currency),
+      currency,
+    });
+    return { handled: true as const, result: paid.result };
+  }
+  const event = parseAirwallexBillingEvent(body);
+  if (!event) return { handled: false as const };
+  if (event.kind === "invoice_paid") {
+    const split = await splitAirwallexInvoice(event.invoice.id);
+    // The paid invoice also moves the period on.
+    const session = await auth();
+    if (session.ok && event.invoice.subscriptionId) {
+      const read = await getAirwallexSubscription({ ...session, subscriptionId: event.invoice.subscriptionId });
+      if (read.ok) await applySubscription(`${event.eventId}_period`, read.subscription);
+    }
+    return { handled: true as const, result: split.ok ? "split" : "split_retry" };
+  }
+  if (event.kind === "checkout_completed") {
+    const session = await auth();
+    if (!session.ok) return { handled: true as const, result: "not_connected" };
+    const read = await getAirwallexSubscription({ ...session, subscriptionId: event.subscriptionId });
+    if (!read.ok) return { handled: true as const, result: "unreadable" };
+    return applySubscription(event.eventId, read.subscription, event.metadata);
+  }
+  return applySubscription(event.eventId, event.subscription);
+}
+
+/** Renewal on or off for an Airwallex-renewed subscription; Airwallex must confirm before it is stored. */
+export async function setAirwallexGatewayRenewal(input: { externalId: string; renew: boolean }) {
+  const session = await auth();
+  if (!session.ok) return session;
+  const updated = await setAirwallexSubscriptionRenewal({
+    ...session,
+    subscriptionId: input.externalId,
+    renew: input.renew,
+    requestId: `renew_${input.externalId}_${input.renew ? "on" : "off"}_${Date.now().toString(36)}`.slice(0, 64),
+  });
+  if (!updated.ok) return updated;
+  if (updated.subscription.cancelAtPeriodEnd === input.renew) {
+    return { ok: false as const, error: "Airwallex did not change the renewal. Nothing was changed." };
+  }
+  await prisma.subscriptionState.update({
+    where: { provider_externalId: { provider: "airwallex", externalId: input.externalId } },
+    data: { cancelAtPeriodEnd: updated.subscription.cancelAtPeriodEnd },
+  });
+  return { ok: true as const };
+}
+
+/** Hourly: split recent paid invoices and paid pay-link charges whose transfers did not complete. */
+export async function sweepAirwallexSubscriptionMoney(now = new Date()) {
+  const since = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const session = await auth();
+  if (session.ok) {
+    const paid = await listPaidAirwallexInvoices({ ...session, fromCreatedAt: since });
+    if (paid.ok) for (const invoice of paid.invoices) await splitAirwallexInvoice(invoice.id).catch(() => undefined);
+  }
+  const charges = await prisma.subscriptionCharge.findMany({ where: { gateway: "airwallex", status: "paid", paidAt: { gte: since } }, select: { id: true } });
+  const { splitCharge } = await import("@/lib/subscription-charges");
+  for (const charge of charges) await splitCharge(charge.id).catch(() => undefined);
+}

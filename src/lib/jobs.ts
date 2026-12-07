@@ -1403,8 +1403,12 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
   // Hourly: move tax still sitting in Holding for funded Stripe deals to the Tax account.
   if (!onlyMilestoneId && now.getUTCMinutes() < 5) {
     await sweepUnmovedDealTax().catch(() => undefined);
-    const { sweepGatewayFees } = await import("@/lib/providers");
+    const { sweepGatewayFees, sweepGatewaySubscriptionMoney } = await import("@/lib/providers");
     await sweepGatewayFees().catch(() => undefined);
+    // Pay-link subscriptions: renewal links a week ahead, payment due at the period end, then the plan ends.
+    const { runPayLinkRenewals } = await import("@/lib/subscription-charges");
+    await runPayLinkRenewals(now).catch(() => undefined);
+    await sweepGatewaySubscriptionMoney().catch(() => undefined);
     // Paid plan invoices: amount before tax to Collection, tax to Tax (backs up the invoice.paid webhook).
     const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");
     await sweepSubscriptionInvoices().catch(() => undefined);
