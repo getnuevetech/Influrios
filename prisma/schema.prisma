@@ -1940,6 +1940,8 @@ model MarketplaceSettings {
   teamProposalLifeDays       Int      @default(14)
   /// Uploaded KYC documents are deleted this many days after the decision; the decision record stays.
   kycDocumentRetentionDays   Int      @default(90)
+  /// A sanctions clearance needs a second admin to approve it before payouts resume.
+  sanctionsSecondApproval    Boolean  @default(true)
   updatedAt                  DateTime @updatedAt
 }
 
@@ -3183,4 +3185,37 @@ model SanctionsListRefresh {
   fetchedAt  DateTime
   lastOkAt   DateTime?
   error      String    @default("")
+}
+
+/// An admin opened one KYC document. A sanctions review requires every stored document to be opened.
+model KycDocumentView {
+  id         String   @id @default(cuid())
+  documentId String
+  actor      String
+  viewedAt   DateTime @default(now())
+
+  @@index([documentId, actor])
+}
+
+/// A manual sanctions review of one influencer's possible matches, against their uploaded documents.
+model SanctionsReview {
+  id                  String    @id @default(cuid())
+  creatorSlug         String
+  submissionId        String
+  /// pending_approval | approved | returned | confirmed_match | revoked
+  status              String
+  /// One finding per possible match: source, sourceId, listed name, "different" or "unsure", the details
+  /// that differ (date_of_birth, nationality, place_of_birth, photo, id_number, other) and a note.
+  findingsJson        Json
+  /// Documents the reviewer opened: id, label, when.
+  documentsViewedJson Json
+  summary             String
+  reviewer            String
+  reviewedAt          DateTime  @default(now())
+  approver            String    @default("")
+  approvedAt          DateTime?
+  /// Why the approver returned it, or why it was revoked.
+  note                String    @default("")
+
+  @@index([creatorSlug, status])
 }
