@@ -18,6 +18,7 @@ describe("Airwallex contract money building blocks", () => {
       backUrl: "https://influrios.com/payments",
     });
     assert.equal(body.account_id, "acct_main", "Airwallex requires the receiving account");
+    assert.equal("customer_data" in body, false, "no customer, so Airwallex never offers to save the card");
     assert.equal(body.line_items[0]!.price.flat_amount, 1005);
     assert.equal(body.metadata.fundingId, "f1");
     assert.equal(body.payment_intent_data.merchant_order_id, "f1");

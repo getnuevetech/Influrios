@@ -103,6 +103,7 @@ describe("pay-link subscriptions on Airwallex", () => {
       assert.equal((page.line_items as { price: { flat_amount: number } }[])[0]!.price.flat_amount, 20.33);
       assert.equal((page.metadata as Record<string, string>).subscriptionChargeId, started.chargeId);
       assert.equal(page.account_id, "acct_main");
+      assert.equal("customer_data" in page, false, "pay link: no customer, no saved card");
       assert.equal("payment_consent" in page || "payment_consent_data" in page, false, "no card is saved");
       assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).planTier, "STARTER");
 
