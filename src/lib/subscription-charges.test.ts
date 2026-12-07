@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { prisma } from "./db";
 import { setPlatformAccountsForTests } from "./platform-accounts";
-import { clearAirwallexTokenCache, parseAirwallexBillingEvent, recurringPriceBody, subscriptionCheckoutBody } from "./providers/airwallex";
+import { clearAirwallexMainAccountCache, clearAirwallexTokenCache, parseAirwallexBillingEvent, recurringPriceBody, subscriptionCheckoutBody } from "./providers/airwallex";
 import { applyAirwallexSubscriptionEvent } from "./providers/airwallex-subscriptions";
 import { addInterval, renewalTaxCents, runPayLinkRenewals, setPayLinkRenewal, startPayLinkSubscription } from "./subscription-charges";
 import { subscriptionStatusForEvent, webhookDisposition } from "./webhook-idempotency";
@@ -34,6 +34,7 @@ describe("subscription periods and prices", () => {
     assert.deepEqual(price.recurring, { period: 1, period_unit: "YEAR" });
     assert.equal(price.flat_amount, 19);
     const checkout = subscriptionCheckoutBody({
+      accountId: "acct_main",
       requestId: "c1",
       billingCustomerId: "bcus_1",
       priceId: "pri_1",
@@ -43,6 +44,7 @@ describe("subscription periods and prices", () => {
       metadata: { userId: "u1", sku: "creator_plus" },
     });
     assert.equal(checkout.mode, "SUBSCRIPTION");
+    assert.equal(checkout.account_id, "acct_main", "Airwallex requires the receiving account");
     assert.equal(checkout.subscription_data.default_tax_percent, 7.5);
     assert.equal(checkout.line_items[0]!.price_id, "pri_1");
     const paid = parseAirwallexBillingEvent(JSON.stringify({ id: "evt_1", name: "invoice.payment.paid", data: { object: { id: "inv_1", subscription_id: "sub_1", currency: "USD", total_amount: 20.43, total_tax_amount: 1.43, payment_status: "PAID" } } }));
@@ -62,6 +64,7 @@ describe("pay-link subscriptions on Airwallex", () => {
     process.env.AIRWALLEX_CLIENT_ID = "client_test";
     process.env.AIRWALLEX_API_KEY = "key_test";
     clearAirwallexTokenCache();
+    clearAirwallexMainAccountCache();
     setPlatformAccountsForTests({ "airwallex:COLLECTION": "acct_collect", "airwallex:TAX": "acct_tax" });
     let sessions = 0;
     const calls: { path: string; body: Record<string, unknown> }[] = [];
@@ -72,6 +75,7 @@ describe("pay-link subscriptions on Airwallex", () => {
       calls.push({ path, body });
       const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
       if (path.endsWith("/authentication/login")) return json({ token: "tok" });
+      if (path === "/api/v1/account") return json({ id: "acct_main" });
       if (path.endsWith("/checkout_sessions/create")) {
         sessions += 1;
         return json({ id: `cs_${stamp}_${sessions}`, url: `https://checkout.airwallex.com/s/${sessions}` }, 201);
@@ -98,6 +102,7 @@ describe("pay-link subscriptions on Airwallex", () => {
       const page = calls.find((call) => call.path.endsWith("/checkout_sessions/create"))!.body;
       assert.equal((page.line_items as { price: { flat_amount: number } }[])[0]!.price.flat_amount, 20.33);
       assert.equal((page.metadata as Record<string, string>).subscriptionChargeId, started.chargeId);
+      assert.equal(page.account_id, "acct_main");
       assert.equal("payment_consent" in page || "payment_consent_data" in page, false, "no card is saved");
       assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).planTier, "STARTER");
 

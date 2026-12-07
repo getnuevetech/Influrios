@@ -1127,7 +1127,7 @@ function amountString(minorUnits: number, currency: string) {
  * catalog product is needed and no Airwallex script runs on Influrios pages.
  */
 export function checkoutSessionBody(input: {
-  /** A connected account to collect into; "" collects into the main Influrios wallet (Holding). */
+  /** The account the payment lands in: the main Influrios account (Holding). Airwallex requires it. */
   holdingAccountId: string;
   requestId: string;
   fundingId: string;
@@ -1139,7 +1139,7 @@ export function checkoutSessionBody(input: {
   customerEmail?: string;
 }) {
   return {
-    ...(input.holdingAccountId ? { account_id: input.holdingAccountId } : {}),
+    account_id: input.holdingAccountId,
     mode: "PAYMENT",
     request_id: input.requestId,
     currency: input.currency,
@@ -1350,6 +1350,8 @@ export async function createAirwallexRecurringPrice(input: AuthInput & { body: R
 
 /** Hosted page that starts an Airwallex subscription; Airwallex keeps the payment method, Influrios does not. */
 export function subscriptionCheckoutBody(input: {
+  /** The main Influrios account the subscription is collected into. Airwallex requires it. */
+  accountId: string;
   requestId: string;
   billingCustomerId: string;
   priceId: string;
@@ -1359,6 +1361,7 @@ export function subscriptionCheckoutBody(input: {
   metadata: Record<string, string>;
 }) {
   return {
+    account_id: input.accountId,
     mode: "SUBSCRIPTION",
     request_id: input.requestId,
     billing_customer_id: input.billingCustomerId,
@@ -1528,13 +1531,23 @@ export function parseAirwallexRefundEvent(body: string): AirwallexRefundEvent | 
   };
 }
 
-/** The main Influrios account's own id (the Holding wallet). */
+const mainAccountCache = new Map<string, string>();
+
+/** The main Influrios account's own id (the Holding wallet). Read once per base URL. */
 export async function getAirwallexMainAccountId(input: AuthInput) {
+  const cached = mainAccountCache.get(input.baseUrl);
+  if (cached) return { ok: true as const, accountId: cached };
   const read = await airwallexRequest({ ...input, path: "/api/v1/account", method: "GET" });
   if (!read.ok) return read;
   const id = text(read.payload.id);
   if (!id) return { ok: false as const, error: "Airwallex did not return the account id." };
+  mainAccountCache.set(input.baseUrl, id);
   return { ok: true as const, accountId: id };
+}
+
+/** Tests only. */
+export function clearAirwallexMainAccountCache() {
+  mainAccountCache.clear();
 }
 
 export type AirwallexBalanceEntry = {
