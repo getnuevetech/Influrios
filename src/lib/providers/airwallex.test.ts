@@ -316,6 +316,7 @@ describe("Airwallex adapter", () => {
       "src/lib/providers/airwallex-runtime.ts",
       "src/lib/providers/airwallex-onboarding.ts",
       "src/lib/providers/airwallex-money.ts",
+      "src/lib/providers/airwallex-subscriptions.ts",
       "src/lib/providers.ts",
       "src/lib/provider-collection.ts",
       "src/lib/mentorship.ts",

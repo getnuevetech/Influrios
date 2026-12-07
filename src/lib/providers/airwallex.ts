@@ -1177,6 +1177,7 @@ export async function getAirwallexCheckoutSession(input: AuthInput & { sessionId
     status: String(read.payload.status ?? ""),
     url: typeof read.payload.url === "string" ? read.payload.url : "",
     paymentIntentId: typeof read.payload.payment_intent_id === "string" ? read.payload.payment_intent_id : "",
+    subscriptionId: typeof read.payload.subscription_id === "string" ? read.payload.subscription_id : "",
   };
 }
 
@@ -1274,6 +1275,207 @@ export function parseAirwallexMovementEvent(body: string): AirwallexMovementEven
     const status = name.slice("connected_account_transfer.".length);
     const outcome = status === "settled" ? "settled" : status === "failed" || status === "suspended" ? "failed" : "in_progress";
     return { ...base, kind: "wallet_transfer", outcome };
+  }
+  return null;
+}
+
+// ---------- Billing (subscriptions) ----------
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const when = (value: unknown) => {
+  const date = typeof value === "string" && value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+/** A subscriber's billing customer: name, email and country only (no card details). */
+export async function createAirwallexBillingCustomer(
+  input: AuthInput & { requestId: string; email: string; name: string; countryCode?: string; business?: boolean; userId: string },
+) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/billing/billing_customers/create",
+    method: "POST",
+    body: {
+      request_id: input.requestId,
+      email: input.email,
+      name: input.name || input.email,
+      type: input.business ? "BUSINESS" : "INDIVIDUAL",
+      ...(input.countryCode ? { address: { country_code: input.countryCode } } : {}),
+      metadata: { userId: input.userId },
+    },
+  });
+  if (!read.ok) return read;
+  const id = text(read.payload.id);
+  if (!id) return { ok: false as const, error: "Airwallex did not return a billing customer id." };
+  return { ok: true as const, customerId: id };
+}
+
+export async function createAirwallexProduct(input: AuthInput & { requestId: string; name: string; planCode: string }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/billing/products/create",
+    method: "POST",
+    body: { request_id: input.requestId, name: input.name.slice(0, 200) || input.planCode, metadata: { planCode: input.planCode } },
+  });
+  if (!read.ok) return read;
+  const id = text(read.payload.id);
+  if (!id) return { ok: false as const, error: "Airwallex did not return a product id." };
+  return { ok: true as const, productId: id };
+}
+
+/** A fixed recurring price, billed at the start of each month or year. */
+export function recurringPriceBody(input: { requestId: string; productId: string; currency: string; amountMinor: number; interval: "month" | "year"; planCode: string }) {
+  return {
+    request_id: input.requestId,
+    product_id: input.productId,
+    currency: input.currency,
+    pricing_model: "FLAT",
+    flat_amount: toAirwallexAmount(input.amountMinor, input.currency),
+    billing_type: "IN_ADVANCE",
+    recurring: { period: 1, period_unit: input.interval === "year" ? "YEAR" : "MONTH" },
+    metadata: { planCode: input.planCode, interval: input.interval },
+  };
+}
+
+export async function createAirwallexRecurringPrice(input: AuthInput & { body: ReturnType<typeof recurringPriceBody> }) {
+  const read = await airwallexRequest({ ...input, path: "/api/v1/billing/prices/create", method: "POST", body: input.body });
+  if (!read.ok) return read;
+  const id = text(read.payload.id);
+  if (!id) return { ok: false as const, error: "Airwallex did not return a price id." };
+  return { ok: true as const, priceId: id };
+}
+
+/** Hosted page that starts an Airwallex subscription; Airwallex keeps the payment method, Influrios does not. */
+export function subscriptionCheckoutBody(input: {
+  requestId: string;
+  billingCustomerId: string;
+  priceId: string;
+  taxPercent: number;
+  successUrl: string;
+  backUrl: string;
+  metadata: Record<string, string>;
+}) {
+  return {
+    mode: "SUBSCRIPTION",
+    request_id: input.requestId,
+    billing_customer_id: input.billingCustomerId,
+    success_url: input.successUrl,
+    back_url: input.backUrl,
+    line_items: [{ price_id: input.priceId, quantity: 1, ...(input.taxPercent > 0 ? { tax_percent: input.taxPercent } : {}) }],
+    subscription_data: { metadata: input.metadata, ...(input.taxPercent > 0 ? { default_tax_percent: input.taxPercent } : {}) },
+    metadata: input.metadata,
+  };
+}
+
+export type AirwallexSubscription = {
+  id: string;
+  status: string;
+  currentPeriodStart: Date | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  latestInvoiceId: string;
+  metadata: Record<string, string>;
+};
+
+export function readAirwallexSubscription(payload: Record<string, unknown>): AirwallexSubscription {
+  const metadata = payload.metadata && typeof payload.metadata === "object" ? (payload.metadata as Record<string, unknown>) : {};
+  return {
+    id: text(payload.id),
+    status: text(payload.status).toUpperCase(),
+    currentPeriodStart: when(payload.current_period_starts_at),
+    currentPeriodEnd: when(payload.current_period_ends_at),
+    cancelAtPeriodEnd: payload.cancel_at_period_end === true,
+    latestInvoiceId: text(payload.latest_invoice_id),
+    metadata: Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, String(value ?? "")])),
+  };
+}
+
+export async function getAirwallexSubscription(input: AuthInput & { subscriptionId: string }) {
+  const read = await airwallexRequest({ ...input, path: `/api/v1/billing/subscriptions/${encodeURIComponent(input.subscriptionId)}`, method: "GET" });
+  if (!read.ok) return read;
+  return { ok: true as const, subscription: readAirwallexSubscription(read.payload) };
+}
+
+/** Turn renewal off (ends at the period end) or back on. */
+export async function setAirwallexSubscriptionRenewal(input: AuthInput & { subscriptionId: string; renew: boolean; requestId: string }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: `/api/v1/billing/subscriptions/${encodeURIComponent(input.subscriptionId)}/update`,
+    method: "POST",
+    body: { request_id: input.requestId, cancel_at_period_end: !input.renew },
+  });
+  if (!read.ok) return read;
+  return { ok: true as const, subscription: readAirwallexSubscription(read.payload) };
+}
+
+export type AirwallexInvoice = {
+  id: string;
+  subscriptionId: string;
+  currency: string;
+  totalCents: number;
+  taxCents: number;
+  paid: boolean;
+  paidAt: Date | null;
+  taxPercent: number | null;
+};
+
+export function readAirwallexInvoice(payload: Record<string, unknown>): AirwallexInvoice {
+  const currency = text(payload.currency).toUpperCase() || "USD";
+  return {
+    id: text(payload.id),
+    subscriptionId: text(payload.subscription_id),
+    currency,
+    totalCents: fromAirwallexAmount(payload.total_amount ?? 0, currency),
+    taxCents: fromAirwallexAmount(payload.total_tax_amount ?? 0, currency),
+    paid: text(payload.payment_status).toUpperCase() === "PAID",
+    paidAt: when(payload.paid_at),
+    taxPercent: typeof payload.default_tax_percent === "number" ? payload.default_tax_percent : null,
+  };
+}
+
+export async function getAirwallexInvoice(input: AuthInput & { invoiceId: string }) {
+  const read = await airwallexRequest({ ...input, path: `/api/v1/billing/invoices/${encodeURIComponent(input.invoiceId)}`, method: "GET" });
+  if (!read.ok) return read;
+  return { ok: true as const, invoice: readAirwallexInvoice(read.payload) };
+}
+
+/** Recent paid invoices, for the hourly catch-up when a webhook was missed. */
+export async function listPaidAirwallexInvoices(input: AuthInput & { fromCreatedAt: Date }) {
+  const query = new URLSearchParams({ payment_status: "PAID", from_created_at: input.fromCreatedAt.toISOString(), page_size: "50" });
+  const read = await airwallexRequest({ ...input, path: `/api/v1/billing/invoices?${query.toString()}`, method: "GET" });
+  if (!read.ok) return read;
+  const items = Array.isArray(read.payload.items) ? (read.payload.items as Record<string, unknown>[]) : [];
+  return { ok: true as const, invoices: items.map(readAirwallexInvoice).filter((row) => row.id && row.subscriptionId) };
+}
+
+export type AirwallexBillingEvent =
+  | { eventId: string; kind: "subscription"; name: string; subscription: AirwallexSubscription }
+  | { eventId: string; kind: "invoice_paid"; invoice: AirwallexInvoice }
+  | { eventId: string; kind: "checkout_completed"; sessionId: string; subscriptionId: string; metadata: Record<string, string> };
+
+/** Billing webhooks: subscription.*, invoice.payment.paid and checkout_session.completed. */
+export function parseAirwallexBillingEvent(body: string): AirwallexBillingEvent | null {
+  let parsed: { id?: unknown; name?: unknown; data?: { object?: Record<string, unknown> } };
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const eventId = text(parsed.id);
+  const name = text(parsed.name);
+  const object = parsed.data?.object ?? {};
+  if (!eventId || !object || typeof object !== "object") return null;
+  if (name.startsWith("subscription.")) return { eventId, kind: "subscription", name, subscription: readAirwallexSubscription(object) };
+  if (name === "invoice.payment.paid") return { eventId, kind: "invoice_paid", invoice: readAirwallexInvoice(object) };
+  if (name === "checkout_session.completed" && text(object.subscription_id)) {
+    const metadata = object.metadata && typeof object.metadata === "object" ? (object.metadata as Record<string, unknown>) : {};
+    return {
+      eventId,
+      kind: "checkout_completed",
+      sessionId: text(object.id),
+      subscriptionId: text(object.subscription_id),
+      metadata: Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, String(value ?? "")])),
+    };
   }
   return null;
 }

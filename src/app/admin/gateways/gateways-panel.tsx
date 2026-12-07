@@ -305,6 +305,16 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                     <input type="checkbox" name="identityCheckOn" value="1" defaultChecked={provider.identityCheckOn} disabled={!canEdit} />
                     Airwallex identity check is set up and tested (countries where Airwallex verifies identity then use it instead of document upload)
                   </label>
+                  <label className="block text-sm font-semibold text-indigo sm:col-span-2">
+                    Subscriptions
+                    <select name="subscriptionMode" defaultValue={provider.subscriptionMode || "pay_link"} disabled={!canEdit} className={inputClass}>
+                      <option value="pay_link">Pay link each period (no card saved; Influrios sends a payment page before each renewal)</option>
+                      <option value="gateway">Airwallex subscriptions (Airwallex saves the card and renews automatically)</option>
+                    </select>
+                    <span className="mt-1 block text-xs font-normal text-ink/70">
+                      Applies to new subscriptions. Existing subscriptions keep the way they renew until they end.
+                    </span>
+                  </label>
                 </>
               ) : null}
               <label className="block text-sm font-semibold text-indigo">

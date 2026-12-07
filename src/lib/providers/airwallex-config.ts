@@ -16,6 +16,8 @@ export type AirwallexSettings = {
   industryCategoryCode: string;
   /** Admin confirmed the hosted identity check works; only then does Airwallex do KYC. */
   identityCheckOn: boolean;
+  /** How new subscriptions renew: Airwallex's subscription service, or a pay link each period (default). */
+  subscriptionMode: "gateway" | "pay_link";
 };
 
 type AirwallexSource = {
@@ -30,6 +32,7 @@ type AirwallexSource = {
   legalEntityId?: string | null;
   industryCategoryCode?: string | null;
   identityCheckOn?: string | null;
+  subscriptionMode?: string | null;
 };
 
 /** Sandbox and production are different saved accounts. The event cannot choose this. */
@@ -63,6 +66,7 @@ export function airwallexSettingsFromSources(input: {
           legalEntityId: filled(row.legalEntityId),
           industryCategoryCode: filled(row.industryCategoryCode),
           identityCheckOn: filled(row.identityCheckOn) === "on",
+          subscriptionMode: filled(row.subscriptionMode) === "gateway" ? ("gateway" as const) : ("pay_link" as const),
         }
       : null;
   if (fromRow) {
@@ -89,6 +93,7 @@ export function airwallexSettingsFromSources(input: {
     legalEntityId: filled(env.AIRWALLEX_LEGAL_ENTITY_ID),
     industryCategoryCode: filled(env.AIRWALLEX_INDUSTRY_CATEGORY_CODE),
     identityCheckOn: false,
+    subscriptionMode: filled(env.AIRWALLEX_SUBSCRIPTION_MODE) === "gateway" ? "gateway" : "pay_link",
   };
 }
 
@@ -114,6 +119,7 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
             legalEntityId: extra.legalEntityId,
             industryCategoryCode: extra.industryCategoryCode,
             identityCheckOn: extra.identityCheckOn,
+            subscriptionMode: extra.subscriptionMode,
           }
         : null,
     });

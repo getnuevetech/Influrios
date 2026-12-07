@@ -1532,7 +1532,15 @@ model SubscriptionState {
   pendingPriceId     String                      @default("")
   pendingEffectiveAt DateTime?
   scheduleId         String                      @default("")
+  /// gateway: the gateway's own subscription service renews it. pay_link: Influrios sends a payment
+  /// page each period and no card is saved. Blank for Stripe subscriptions made before modes existed.
+  billingMode        String                      @default("")
+  /// The price per period before tax, the tax, and their currency, for pay-link renewals.
+  amountCents        Int                         @default(0)
+  taxCents           Int                         @default(0)
+  currency           String                      @default("USD")
   renewalNotices     SubscriptionRenewalNotice[]
+  charges            SubscriptionCharge[]
   updatedAt          DateTime                    @updatedAt
   createdAt          DateTime                    @default(now())
 
@@ -3222,4 +3230,66 @@ model SanctionsReview {
   note                String    @default("")
 
   @@index([creatorSlug, status])
+}
+
+/// One payment page for a subscription period: the first purchase or a pay-link renewal. Nothing about
+/// the payer's card is stored; the gateway's hosted page takes the payment.
+model SubscriptionCharge {
+  id              String             @id @default(cuid())
+  subscriptionId  String?
+  subscription    SubscriptionState? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  userId          String
+  creatorSlug     String             @default("")
+  gateway         String
+  /// first | renewal
+  kind            String
+  sku             String
+  billingInterval String             @default("month")
+  /// Before tax.
+  amountCents     Int
+  taxCents        Int                @default(0)
+  /// The plan price per period before any first-period code; renewals charge this.
+  baseCents       Int                @default(0)
+  currency        String             @default("USD")
+  /// open | paid | expired | cancelled
+  status          String             @default("open")
+  checkoutRef     String             @default("")
+  url             String             @default("")
+  paymentId       String             @default("")
+  periodStart     DateTime
+  periodEnd       DateTime
+  discountCode    String             @default("")
+  paidAt          DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([subscriptionId, kind, periodStart])
+  @@index([userId])
+  @@index([status])
+}
+
+/// A plan's recurring price on a gateway, created on first use. A new amount gets a new row.
+model GatewayPlanPrice {
+  id              String   @id @default(cuid())
+  gateway         String
+  planCode        String
+  billingInterval String
+  currency        String
+  amountCents     Int
+  productId       String   @default("")
+  priceId         String
+  createdAt       DateTime @default(now())
+
+  @@unique([gateway, planCode, billingInterval, currency, amountCents])
+}
+
+/// A subscriber's customer record on a gateway (no card details).
+model GatewayCustomer {
+  id         String   @id @default(cuid())
+  gateway    String
+  userId     String
+  customerId String
+  createdAt  DateTime @default(now())
+
+  @@unique([gateway, userId])
 }

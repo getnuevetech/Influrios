@@ -145,13 +145,15 @@ export async function applyAirwallexPayment(body: string) {
 
 // ---------- wallet transfers (tax, fees) ----------
 
-async function walletTransfer(input: {
+export async function walletTransfer(input: {
   kind: MovementKind;
   toRole: string;
   destination: string;
   amountCents: number;
   currency: string;
-  fundingId: string;
+  fundingId?: string;
+  subscriptionRef?: string;
+  fromRole?: string;
   milestoneId?: string;
   key: string;
   reason: string;
@@ -161,10 +163,11 @@ async function walletTransfer(input: {
   const row = await openMovement({
     gateway: "airwallex",
     kind: input.kind,
-    fromRole: "HOLDING",
+    fromRole: input.fromRole ?? "HOLDING",
     toRole: input.toRole,
     toAccountId: input.destination,
     fundingId: input.fundingId,
+    subscriptionRef: input.subscriptionRef,
     milestoneId: input.milestoneId,
     amountCents: input.amountCents,
     currency: input.currency,

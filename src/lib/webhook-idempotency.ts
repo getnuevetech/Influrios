@@ -1,6 +1,15 @@
 import { prisma } from "@/lib/db";
 import { getProduct } from "@/lib/billing";
 
+/** Gateway-neutral subscription events (any gateway, either mode). */
+export const GATEWAY_SUBSCRIPTION_EVENTS: readonly string[] = [
+  "subscription.active",
+  "subscription.renewed",
+  "subscription.unpaid",
+  "subscription.cancelled",
+  "subscription.lapsed",
+];
+
 export type WebhookDisposition = "skip" | "apply" | "ignore";
 
 /** Duplicate event ids never apply again. Unknown event types are stored and ignored. */
@@ -18,7 +27,8 @@ export function webhookDisposition(input: {
     input.eventType === "invoice.paid" ||
     input.eventType === "identity.verification_session.verified" ||
     input.eventType === "identity.verification_session.requires_input" ||
-    input.eventType === "identity.verification_session.canceled"
+    input.eventType === "identity.verification_session.canceled" ||
+    GATEWAY_SUBSCRIPTION_EVENTS.includes(input.eventType)
   ) {
     return "apply";
   }
@@ -33,6 +43,9 @@ export function subscriptionStatusForEvent(eventType: string, providerStatus?: s
     return null;
   }
   if (eventType === "checkout.session.completed") return "active";
+  if (eventType === "subscription.active" || eventType === "subscription.renewed") return "active";
+  if (eventType === "subscription.unpaid") return "past_due";
+  if (eventType === "subscription.cancelled" || eventType === "subscription.lapsed") return "canceled";
   if (eventType === "customer.subscription.deleted") return "canceled";
   if (eventType === "invoice.payment_failed") return "past_due";
   return null;
@@ -104,6 +117,13 @@ export async function applyPlanOnce(input: {
       });
       if (status === "active" && plan && input.userId) {
         await tx.user.update({ where: { id: input.userId }, data: { planTier: plan } });
+      }
+      if (status === "canceled" && plan && input.userId) {
+        // The plan ends with its subscription, unless the account has since moved to another plan.
+        await tx.user.updateMany({ where: { id: input.userId, planTier: plan }, data: { planTier: "STARTER" } });
+      }
+      if (status === "canceled" && creatorPlan && input.creatorSlug) {
+        await tx.creator.updateMany({ where: { slug: input.creatorSlug, planTier: creatorPlan }, data: { planTier: "STARTER" } });
       }
       if (status === "active" && creatorPlan && input.creatorSlug) {
         await tx.creator.updateMany({

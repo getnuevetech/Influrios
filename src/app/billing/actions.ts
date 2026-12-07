@@ -13,6 +13,8 @@ import { discountCents, ineligibilityReason, normalizeDiscountCode, renewalOn, t
 import { customerUseCount, findDiscountOffer } from "@/lib/discount-store";
 import { countryRegions, notifyTaxGap, previewConfiguredTax, subscriptionCheckoutContext } from "@/lib/tax-settings";
 import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
+import { startGatewayModeSubscription, subscriptionRouteForCountry } from "@/lib/providers";
+import { startPayLinkSubscription } from "@/lib/subscription-charges";
 
 function subscriptionCodeQuote(input: {
   typedCode: string;
@@ -190,6 +192,71 @@ export async function actionStartCheckout(formData: FormData) {
     userRole: "CREATOR",
   });
   const creator = await prisma.creator.findUnique({ where: { userId: account.id }, select: { slug: true } }).catch(() => null);
+  // The payer's country decides the gateway; admin decides how that gateway renews subscriptions.
+  const route = await subscriptionRouteForCountry(address.country);
+  if (route.code !== "stripe") {
+    const subtotalCents = preview.subtotalCents ?? chargeCents;
+    const taxCents = preview.taxCents ?? 0;
+    // The plan price per period before tax and before a first-period code.
+    const baseCents = chargeCents > 0 ? Math.round((offerForInterval.offer.amountCents * subtotalCents) / chargeCents) : subtotalCents;
+    const planName = tax.plan?.name || sku;
+    if (route.mode === "gateway") {
+      if (checkoutDiscount) {
+        redirect(`${returnTo}?error=${encodeURIComponent("Codes cannot be used with automatic renewal on this payment route. Remove the code to continue. Nothing was charged.")}&discount=${encodeURIComponent(typedDiscount)}`);
+      }
+      const started = await startGatewayModeSubscription(route.code, {
+        userId: account.id,
+        email: email || account.email,
+        name: account.name ?? "",
+        countryCode: address.country,
+        business: account.role === "BUSINESS",
+        creatorSlug: creator?.slug,
+        sku,
+        planName,
+        interval,
+        amountCents: baseCents,
+        taxPercent: subtotalCents > 0 ? Math.round((taxCents * 10_000) / subtotalCents) / 100 : 0,
+        currency: "USD",
+      });
+      if (!started.ok) redirect(`${returnTo}?error=${encodeURIComponent(started.error)}`);
+      redirect(started.url);
+    }
+    const discount = checkoutDiscount;
+    const started = await startPayLinkSubscription({
+      gateway: route.code,
+      userId: account.id,
+      email: email || account.email,
+      creatorSlug: creator?.slug,
+      sku,
+      interval,
+      baseCents,
+      amountCents: subtotalCents,
+      taxCents,
+      currency: "USD",
+      discountCode: discount?.code,
+      beforeOpen: discount
+        ? async (chargeId) => {
+            const offer = await findDiscountOffer(discount.code);
+            if (!offer || offer.version !== discount.version) return { ok: false as const, error: "This code is not valid. Nothing was charged." };
+            const { reserveDiscountUse } = await import("@/lib/discount-store");
+            const reserved = await reserveDiscountUse({
+              offer,
+              accountId: account.id,
+              idempotencyKey: `subscription:${chargeId}`,
+              now: new Date().toISOString(),
+              amountCents: discount.discountCents,
+              baseCents: discount.baseCents,
+              subjectKind: "subscription_checkout",
+              subjectId: chargeId,
+              context: { charge: "subscription", countryCode: discount.countryCode, currency: "USD", planCode: discount.planCode, billingInterval: discount.billingInterval },
+            });
+            return reserved.ok ? { ok: true as const } : { ok: false as const, error: reserved.reason };
+          }
+        : undefined,
+    }).catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : "Could not open the payment page. Nothing was charged." }));
+    if (!started.ok) redirect(`${returnTo}?error=${encodeURIComponent(started.error)}&discount=${encodeURIComponent(typedDiscount)}`);
+    redirect(started.url);
+  }
   const result = await startCheckout({
     sku,
     customerEmail: email || account.email,

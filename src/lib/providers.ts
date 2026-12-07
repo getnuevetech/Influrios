@@ -100,6 +100,8 @@ export type ProviderExtra = {
   industryCategoryCode?: string;
   /** Airwallex: "on" once the hosted identity check is set up and tested; until then KYC is document upload. */
   identityCheckOn?: string;
+  /** How subscriptions renew on this gateway: "gateway" (its own subscription service) or "pay_link". */
+  subscriptionMode?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -122,6 +124,7 @@ export function readProviderExtra(extraJson: unknown): ProviderExtra {
     legalEntityId: extraString(raw, "legalEntityId"),
     industryCategoryCode: extraString(raw, "industryCategoryCode"),
     identityCheckOn: extraString(raw, "identityCheckOn"),
+    subscriptionMode: extraString(raw, "subscriptionMode"),
     integrationKey: extraString(raw, "integrationKey"),
     userId: extraString(raw, "userId"),
     oauthBaseUrl: extraString(raw, "oauthBaseUrl"),
@@ -150,6 +153,7 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
   if (patch.legalEntityId !== undefined) putExtraString(next, "legalEntityId", patch.legalEntityId);
   if (patch.industryCategoryCode !== undefined) putExtraString(next, "industryCategoryCode", patch.industryCategoryCode);
   if (patch.identityCheckOn !== undefined) putExtraString(next, "identityCheckOn", patch.identityCheckOn);
+  if (patch.subscriptionMode !== undefined) putExtraString(next, "subscriptionMode", patch.subscriptionMode);
   if (patch.integrationKey !== undefined) putExtraString(next, "integrationKey", patch.integrationKey);
   if (patch.userId !== undefined) putExtraString(next, "userId", patch.userId);
   if (patch.oauthBaseUrl !== undefined) putExtraString(next, "oauthBaseUrl", patch.oauthBaseUrl);
@@ -163,6 +167,7 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
     !next.legalEntityId &&
     !next.industryCategoryCode &&
     !next.identityCheckOn &&
+    !next.subscriptionMode &&
     !next.integrationKey &&
     !next.userId &&
     !next.oauthBaseUrl
@@ -477,6 +482,7 @@ export async function listProviders(kind: "ai" | "payment" | "signing" | "connec
       legalEntityId: extra.legalEntityId ?? "",
       industryCategoryCode: extra.industryCategoryCode ?? "",
       identityCheckOn: extra.identityCheckOn === "on",
+      subscriptionMode: subscriptionModeFor(row.code, extra),
       integrationKey: extra.integrationKey ?? "",
       userId: extra.userId ?? "",
       oauthBaseUrl: extra.oauthBaseUrl ?? "",
@@ -503,6 +509,7 @@ export async function saveProvider(input: {
   legalEntityId?: string;
   industryCategoryCode?: string;
   identityCheckOn?: boolean;
+  subscriptionMode?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -552,6 +559,7 @@ export async function saveProvider(input: {
     ...(input.legalEntityId !== undefined ? { legalEntityId: input.legalEntityId.slice(0, 120) } : {}),
     ...(input.industryCategoryCode !== undefined ? { industryCategoryCode: input.industryCategoryCode.slice(0, 60) } : {}),
     ...(input.identityCheckOn !== undefined ? { identityCheckOn: input.identityCheckOn ? "on" : "" } : {}),
+    ...(input.subscriptionMode !== undefined ? { subscriptionMode: input.subscriptionMode === "gateway" ? "gateway" : "pay_link" } : {}),
     ...(input.integrationKey !== undefined ? { integrationKey: input.integrationKey.slice(0, 120) } : {}),
     ...(input.userId !== undefined ? { userId: input.userId.slice(0, 120) } : {}),
     ...(input.oauthBaseUrl !== undefined ? { oauthBaseUrl: input.oauthBaseUrl.slice(0, 200) } : {}),
@@ -919,4 +927,64 @@ export const TAX_TRANSFER_GATEWAYS = ["stripe", "airwallex"] as const;
 /** Hourly: retry fee transfers to Operations on gateways that settle them asynchronously. */
 export async function sweepGatewayFees() {
   await (await import("@/lib/providers/airwallex-money")).sweepAirwallexFees();
+}
+
+export const SUBSCRIPTION_MODES = ["gateway", "pay_link"] as const;
+export type SubscriptionMode = (typeof SUBSCRIPTION_MODES)[number];
+
+/** Gateways that can take subscriptions, and the modes each one supports. */
+export function subscriptionModesFor(code: string): readonly SubscriptionMode[] {
+  const gateway = code.trim().toLowerCase();
+  if (gateway === "stripe") return ["gateway"];
+  if (gateway === "airwallex") return SUBSCRIPTION_MODES;
+  return [];
+}
+
+/**
+ * How subscriptions renew on a gateway. The gateway's own subscription service saves the payer's card
+ * with the gateway; the pay link saves nothing and sends a payment page each period. Defaults to the pay
+ * link wherever the gateway supports it.
+ */
+export function subscriptionModeFor(code: string, extra: ProviderExtra): SubscriptionMode | "" {
+  const modes = subscriptionModesFor(code);
+  if (modes.length === 0) return "";
+  const chosen = extra.subscriptionMode === "gateway" || extra.subscriptionMode === "pay_link" ? extra.subscriptionMode : "";
+  if (chosen && modes.includes(chosen)) return chosen;
+  return modes.includes("pay_link") ? "pay_link" : modes[0]!;
+}
+
+/** The subscription operations (payment pages and the Collection/Tax split) for a gateway, or null. */
+export async function subscriptionGatewayOps(gateway: string) {
+  const code = gateway.trim().toLowerCase();
+  if (code === "airwallex") return (await import("@/lib/providers/airwallex-subscriptions")).airwallexSubscriptionOps;
+  return null;
+}
+
+/**
+ * The gateway that takes a new subscription for a payer in this country, and its renewal mode. Stripe
+ * (and any country without a ready gateway that takes subscriptions) keeps the existing Stripe checkout.
+ */
+export async function subscriptionRouteForCountry(countryCode: string) {
+  const resolved = await resolvePaymentGatewayForCountry(countryCode).catch(() => null);
+  const code = (resolved?.ready ? resolved.providerCode ?? "" : "").trim().toLowerCase();
+  if (code !== "airwallex") return { code: "stripe" as const, mode: "gateway" as const };
+  const { airwallexSubscriptionMode } = await import("@/lib/providers/airwallex-subscriptions");
+  return { code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
+}
+
+/** Start a subscription in Airwallex's own subscription service (gateway mode). */
+export async function startGatewayModeSubscription(gateway: string, input: Parameters<typeof import("@/lib/providers/airwallex-subscriptions").startAirwallexGatewaySubscription>[0]) {
+  if (gateway !== "airwallex") return { ok: false as const, error: "This gateway does not take subscriptions. Nothing was charged." };
+  return (await import("@/lib/providers/airwallex-subscriptions")).startAirwallexGatewaySubscription(input);
+}
+
+/** Renewal on or off with the gateway's subscription service. */
+export async function setGatewayModeRenewal(gateway: string, input: { externalId: string; renew: boolean }) {
+  if (gateway !== "airwallex") return { ok: false as const, error: "This gateway does not take subscriptions. Nothing was changed." };
+  return (await import("@/lib/providers/airwallex-subscriptions")).setAirwallexGatewayRenewal(input);
+}
+
+/** Hourly subscription money catch-up on gateways other than Stripe. */
+export async function sweepGatewaySubscriptionMoney() {
+  await (await import("@/lib/providers/airwallex-subscriptions")).sweepAirwallexSubscriptionMoney();
 }
