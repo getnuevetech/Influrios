@@ -1403,6 +1403,9 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
   // Hourly: move tax still sitting in Holding for funded Stripe deals to the Tax account.
   if (!onlyMilestoneId && now.getUTCMinutes() < 5) {
     await sweepUnmovedDealTax().catch(() => undefined);
+    // Paid plan invoices: amount before tax to Collection, tax to Tax (backs up the invoice.paid webhook).
+    const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");
+    await sweepSubscriptionInvoices().catch(() => undefined);
   }
   const due = await prisma.fundingMilestone.findMany({
     where: onlyMilestoneId

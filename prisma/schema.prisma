@@ -3079,7 +3079,7 @@ model PlatformGatewayAccount {
 model MoneyMovement {
   id              String    @id @default(cuid())
   gateway         String
-  /// tax_transfer | influencer_payout | fee_transfer | refund | tax_reversal
+  /// tax_transfer | influencer_payout | fee_transfer | subscription_transfer | refund | tax_reversal
   kind            String
   /// Account role or party the money leaves: HOLDING | COLLECTION | TAX | OPERATIONS | INFLUENCER | BUSINESS
   fromRole        String

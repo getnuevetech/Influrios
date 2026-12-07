@@ -5,7 +5,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
-export const MOVEMENT_KINDS = ["tax_transfer", "influencer_payout", "fee_transfer", "refund", "tax_reversal"] as const;
+export const MOVEMENT_KINDS = ["tax_transfer", "influencer_payout", "fee_transfer", "subscription_transfer", "refund", "tax_reversal"] as const;
 export type MovementKind = (typeof MOVEMENT_KINDS)[number];
 export type MovementStatus = "pending" | "sent" | "settled" | "failed" | "reversed";
 

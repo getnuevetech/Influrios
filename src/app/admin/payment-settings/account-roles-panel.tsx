@@ -104,8 +104,9 @@ export async function AccountRolesPanel() {
               {gateway.code === "stripe" ? (
                 <p className="mt-3 text-xs text-muted">
                   Each must be an Influrios-owned connected account in this Stripe platform; saving checks with Stripe that it exists. Without a
-                  Tax account, tax stays in Holding and is retried every hour. New plan checkouts send each invoice to Collection; subscriptions
-                  started before it was set stay where they are.
+                  Tax account, tax stays in Holding and is retried every hour. Each paid plan invoice is split: the amount before tax goes to
+                  Collection and the tax to Tax. Subscriptions that already sent whole invoices to Collection have only their tax pulled back to Tax.
+                  The Stripe webhook needs the invoice.paid event; an hourly check covers the last three days either way.
                 </p>
               ) : (
                 <p className="mt-3 text-xs text-muted">Saved for the Airwallex build. Airwallex does not move money with these yet.</p>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { prisma } from "./db";
+import { setPlatformAccountsForTests } from "./platform-accounts";
 import { setStripeTransportForTests } from "./stripe-admin";
 import { dealTaxKey, dealTaxTransfers, moveDealTaxToTaxAccount } from "./tax-transfers";
 
@@ -107,13 +108,13 @@ describe("tax to the Tax account on Stripe", () => {
     });
     try {
       // No Tax account yet: nothing moves and the reason says why.
-      await prisma.platformGatewayAccount.deleteMany({ where: { gateway: "stripe", role: "TAX" } });
+      setPlatformAccountsForTests({});
       const blocked = await moveDealTaxToTaxAccount(funding.id);
       assert.equal(blocked.ok, false);
       assert.match(String(!blocked.ok && blocked.reason), /Tax Stripe account is not set/);
       assert.equal(transfers.length, 0);
 
-      await prisma.platformGatewayAccount.create({ data: { gateway: "stripe", role: "TAX", externalAccountId: "acct_taxTest" } });
+      setPlatformAccountsForTests({ "stripe:TAX": "acct_taxTest" });
       const moved = await moveDealTaxToTaxAccount(funding.id);
       assert.equal(moved.ok, true, JSON.stringify(moved));
       assert.deepEqual(
@@ -173,7 +174,7 @@ describe("tax to the Tax account on Stripe", () => {
       setStripeTransportForTests(null);
       if (previousKey === undefined) delete process.env.STRIPE_SECRET_KEY;
       else process.env.STRIPE_SECRET_KEY = previousKey;
-      await prisma.platformGatewayAccount.deleteMany({ where: { gateway: "stripe", role: "TAX" } }).catch(() => undefined);
+      setPlatformAccountsForTests(null);
       await prisma.moneyMovement.deleteMany({ where: { fundingId: funding.id } }).catch(() => undefined);
       await prisma.collaborationFunding.delete({ where: { id: funding.id } }).catch(() => undefined);
     }

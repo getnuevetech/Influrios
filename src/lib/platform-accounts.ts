@@ -30,9 +30,17 @@ export function validPlatformAccountId(gateway: string, accountId: string | null
   return /^[A-Za-z0-9_\-]{3,120}$/.test(id) ? id : "";
 }
 
+let testAccounts: Record<string, string> | null = null;
+
+/** Tests only: answer lookups from this map ("stripe:TAX" → id) instead of the shared database. */
+export function setPlatformAccountsForTests(accounts: Record<string, string> | null) {
+  testAccounts = accounts;
+}
+
 /** The account id for a role on a gateway, or "" when none is saved. */
 export async function platformAccountId(gateway: string, role: PlatformRole) {
   const code = gateway.trim().toLowerCase();
+  if (testAccounts) return validPlatformAccountId(code, testAccounts[`${code}:${role}`]);
   const row = await prisma.platformGatewayAccount
     .findUnique({ where: { gateway_role: { gateway: code, role } }, select: { externalAccountId: true } })
     .catch(() => null);

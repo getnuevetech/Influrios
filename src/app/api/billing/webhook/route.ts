@@ -154,6 +154,18 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    if (event.type === "invoice.paid") {
+      // Split the paid subscription invoice: amount before tax to Collection, tax to Tax.
+      const { splitSubscriptionInvoice } = await import("@/lib/stripe-subscription-money");
+      const split = await splitSubscriptionInvoice(String(object.id ?? "")).catch(() => null);
+      await noteWebhook({
+        provider: "stripe",
+        eventId: event.id,
+        eventType: event.type,
+        result: split?.ok ? "subscription_split" : "subscription_split_retry",
+      });
+      return NextResponse.json({ received: true });
+    }
     if (
       event.type === "identity.verification_session.verified" ||
       event.type === "identity.verification_session.requires_input" ||

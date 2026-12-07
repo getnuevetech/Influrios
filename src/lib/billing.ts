@@ -768,7 +768,6 @@ export async function startCheckout(input: {
       if (!reserved.ok) return { ok: false, error: reserved.reason };
       const openedAttempt = await openStripeCheckout({
         secret: creds.secret,
-        collectionAccountId: await subscriptionCollectionAccount(),
         mode: creds.mode,
         priceId,
         interval,
@@ -812,7 +811,6 @@ export async function startCheckout(input: {
     }
     const opened = await openStripeCheckout({
       secret: creds.secret,
-      collectionAccountId: await subscriptionCollectionAccount(),
       mode: creds.mode,
       priceId,
       interval,
@@ -1017,8 +1015,3 @@ export async function markWebhookReceived() {
   });
 }
 
-/** The Collection account subscriptions are routed to on Stripe, when one is saved. */
-async function subscriptionCollectionAccount() {
-  const { platformAccountId } = await import("@/lib/platform-accounts");
-  return (await platformAccountId("stripe", "COLLECTION")) || null;
-}
