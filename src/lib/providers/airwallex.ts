@@ -1136,7 +1136,6 @@ export function checkoutSessionBody(input: {
   title: string;
   successUrl: string;
   backUrl: string;
-  customerEmail?: string;
 }) {
   return {
     account_id: input.holdingAccountId,
@@ -1158,7 +1157,8 @@ export function checkoutSessionBody(input: {
     ],
     metadata: { fundingId: input.fundingId },
     payment_intent_data: { merchant_order_id: input.fundingId, descriptor: "INFLURIOS" },
-    ...(input.customerEmail ? { customer_data: { email: input.customerEmail } } : {}),
+    // No customer is attached: with one, Airwallex offers "Save my card for future payments", and
+    // Influrios one-off and pay-link payments never keep a card.
   };
 }
 

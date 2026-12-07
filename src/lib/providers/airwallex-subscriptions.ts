@@ -120,7 +120,6 @@ export const airwallexSubscriptionOps: SubscriptionGatewayOps = {
       title: charge.title,
       successUrl: `${origin}/account?tab=billing&paid=1`,
       backUrl: `${origin}/account?tab=billing`,
-      customerEmail: charge.email || undefined,
     });
     const created = await createAirwallexCheckoutSession({
       ...session,

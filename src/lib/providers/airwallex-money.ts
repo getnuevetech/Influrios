@@ -71,7 +71,6 @@ export async function openAirwallexDeposit(input: { fundingId: string; amountCen
       title: funding.title,
       successUrl: `${origin}/payments?returned=1&funding=${encodeURIComponent(funding.id)}`,
       backUrl: `${origin}/payments?funding=${encodeURIComponent(funding.id)}`,
-      customerEmail: input.email,
     }),
   });
   if (!created.ok) return created;
