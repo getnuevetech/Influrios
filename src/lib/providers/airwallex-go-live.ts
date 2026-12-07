@@ -75,14 +75,25 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
       ? `Last Airwallex event handled ${lastSeen.toISOString().slice(0, 16).replace("T", " ")} UTC.`
       : "No Airwallex event has been handled yet. Send a test event from Airwallex to confirm the webhook.",
   });
+  let legalEntity = settings.legalEntityId;
+  if (!legalEntity && login.ok) {
+    const { getAirwallexLegalEntityId } = await import("@/lib/providers/airwallex");
+    const read = await getAirwallexLegalEntityId({ baseUrl: settings.baseUrl, token: login.token });
+    if (read.ok) legalEntity = read.legalEntityId;
+  }
   checks.push({
     key: "legal_entity",
-    label: "Influrios legal entity and industry code",
-    state: settings.legalEntityId && settings.industryCategoryCode ? "pass" : "fail",
-    detail:
-      settings.legalEntityId && settings.industryCategoryCode
-        ? "Saved."
-        : "Save the legal entity id (for Collection, Tax and Operations) and the industry category code (for influencer accounts) on Payment gateways.",
+    label: "Influrios legal entity",
+    state: legalEntity ? "pass" : "fail",
+    detail: legalEntity
+      ? `${legalEntity}${settings.legalEntityId ? " (saved)" : " (read from Airwallex)"}. Collection, Tax and Operations are opened under it.`
+      : "Airwallex did not return the legal entity of the main account.",
+  });
+  checks.push({
+    key: "industry_code",
+    label: "Industry code for influencer accounts",
+    state: settings.industryCategoryCode ? "pass" : "fail",
+    detail: settings.industryCategoryCode ? "Saved." : "Save the industry category code on Payment gateways (used when an influencer's account is opened).",
   });
   const roles = await listPlatformAccounts("airwallex").catch(() => []);
   const missing = (["COLLECTION", "TAX", "OPERATIONS"] as const).filter((role) => !roles.some((row) => row.role === role && row.externalAccountId));
