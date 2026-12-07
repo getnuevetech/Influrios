@@ -93,13 +93,11 @@ describe("corridor checkout", () => {
     );
     assert.equal(stripeIdentitySession({ id: "vs_123", url: "" }), null);
     assert.equal(stripeIdentitySession({ id: "seti_123", url: "https://verify.stripe.com/start" }), null);
+    // Gateway KYC runs inside the gateway's payout setup now; no separate identity session is opened from KYC.
     const kyc = readFileSync("src/lib/kyc-document.ts", "utf8");
     const page = readFileSync("src/app/dashboard/kyc/page.tsx", "utf8");
-    const enabledAt = kyc.indexOf("gatewayIdentitySessionAllowed");
-    const openAt = kyc.indexOf("openStripeIdentitySession");
-    assert.equal(enabledAt >= 0 && openAt > enabledAt, true);
-    assert.match(kyc, /No identity session was opened/);
-    assert.match(page, /gateway\?\.enabled/);
-    assert.match(page, /storedIdentitySessionUrl/);
+    assert.equal(kyc.includes("openStripeIdentitySession"), false);
+    assert.match(page, /resolveKycRoute/);
+    assert.match(page, /\/creator\/earnings#payouts/);
   });
 });

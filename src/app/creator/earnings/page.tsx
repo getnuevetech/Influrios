@@ -17,7 +17,7 @@ import { formatStoredMoney } from "@/lib/money";
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { prisma } from "@/lib/db";
 import { resolveCreatorIdentityVerified } from "@/lib/kyc-document";
-import { kycTypeByCode } from "@/lib/kyc-types";
+import { resolveKycRoute } from "@/lib/kyc-routing";
 import { formatMoney } from "@/lib/money";
 import { resolvePayoutOnboardingRail } from "@/lib/payout-readiness";
 import { payoutStateView } from "@/lib/payout-state";
@@ -182,10 +182,8 @@ export default async function CreatorEarningsPage({ searchParams }: Props) {
     return formatStoredMoney(cents, summary.currency);
   };
 
-  const [corridor, kycSubmission] = await Promise.all([
-    countryCode
-      ? prisma.countryActivationCorridor.findUnique({ where: { countryCode } }).catch(() => null)
-      : Promise.resolve(null),
+  const [kycRoute, kycSubmission] = await Promise.all([
+    countryCode ? resolveKycRoute(countryCode).catch(() => null) : Promise.resolve(null),
     creatorSlug
       ? prisma.creatorKycSubmission.findUnique({ where: { creatorSlug }, select: { status: true } }).catch(() => null)
       : Promise.resolve(null),
@@ -223,7 +221,7 @@ export default async function CreatorEarningsPage({ searchParams }: Props) {
   const receiveView = identity?.creator
     ? buildReceivePaymentsView({
         rail: payoutRail,
-        kycType: kycTypeByCode(corridor?.kycModel)?.code ?? null,
+        kycType: kycRoute?.type ?? null,
         identityVerified,
         kycSubmission: asKycSubmissionState(kycSubmission?.status),
         hasStripeConnectAccount: hasConnectAccount,

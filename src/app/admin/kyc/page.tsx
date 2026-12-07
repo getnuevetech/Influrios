@@ -5,15 +5,15 @@ import {
   actionRemoveKycRequirement,
   actionReviewCountryChange,
   actionReviewDocumentKyc,
-  actionSaveKycGateway,
 } from "@/app/admin/kyc/actions";
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { hasPermission } from "@/lib/admin-auth";
-import { kycDetailsRecord, listKycRequirements, loadKycSettings } from "@/lib/kyc-document";
+import { corridorCountryByCode } from "@/lib/corridor-countries";
+import { kycDetailsRecord, listKycRequirements } from "@/lib/kyc-document";
+import { kycRoutesByCountry } from "@/lib/kyc-routing";
 import { listPendingCountryReviews } from "@/lib/country-review";
 import { prisma } from "@/lib/db";
-import { listProviders } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "KYC · Admin" };
@@ -26,10 +26,9 @@ export default async function AdminKycPage({ searchParams }: Props) {
   const session = await requireAdminPage("kyc");
   const canManage = hasPermission(session, "kyc.review");
   const params = await searchParams;
-  const [settings, requirements, providers, submissions, creators, countryReviews] = await Promise.all([
-    loadKycSettings().catch(() => null),
+  const [routes, requirements, submissions, creators, countryReviews] = await Promise.all([
+    kycRoutesByCountry().catch(() => new Map()),
     listKycRequirements().catch(() => []),
-    listProviders("payment").catch(() => []),
     prisma.creatorKycSubmission
       .findMany({ orderBy: { updatedAt: "desc" }, include: { documents: true }, take: 50 })
       .catch(() => []),
@@ -50,8 +49,8 @@ export default async function AdminKycPage({ searchParams }: Props) {
       : submission.status === "rejected"
         ? `Rejected ${submission.updatedAt.toISOString().slice(0, 10)}`
         : `In progress · last update ${submission.updatedAt.toISOString().slice(0, 10)}`;
-  const gatewayId = settings?.gatewayProviderId ?? "";
-  const gateway = providers.find((provider) => provider.id === gatewayId);
+  const routeRows = [...routes.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const gatewayCountries = routeRows.filter(([, route]) => route.type === "gateway").length;
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -61,10 +60,11 @@ export default async function AdminKycPage({ searchParams }: Props) {
         </Link>
         <h1 className="mt-2 font-display text-2xl font-bold text-indigo">KYC</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted">
-          Countries set to KYC by Gateway use the gateway selected here. Countries set to KYC by Document Upload use
-          the details and documents defined here. Choose the country type on{" "}
+          KYC follows each country&apos;s payment gateway. Where that gateway verifies identity and Influrios is connected to
+          it, the gateway does KYC; everywhere else influencers upload the details and documents defined here. Change a
+          country&apos;s gateway on{" "}
           <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
-            Country corridors
+            Country routes
           </Link>
           . Approving KYC here sets the creator account to verified so payout readiness can clear.
         </p>
@@ -73,32 +73,36 @@ export default async function AdminKycPage({ searchParams }: Props) {
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved ({params.saved}).</p> : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
 
-      <AdminCollapse title="KYC by Gateway" subtitle={gateway?.name ?? "No KYC gateway selected"} defaultOpen>
-        <p className="max-w-3xl text-sm text-muted">
-          The creator completes KYC with this payment gateway. The United States can use Stripe Identity. Completed
-          sessions update the creator account as verified for payouts.
-        </p>
-        {canManage ? (
-          <form action={actionSaveKycGateway} className="mt-3 flex flex-wrap items-end gap-3">
-            <label className="text-xs font-semibold text-muted">
-              Gateway used for KYC
-              <select name="gatewayProviderId" required defaultValue={gatewayId} className={selectClass}>
-                <option value="" disabled>
-                  Choose a gateway
-                </option>
-                {providers.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" className="btn-primary !px-4 !py-2 text-xs">
-              Save KYC gateway
-            </button>
-          </form>
+      <AdminCollapse
+        title="KYC by country"
+        subtitle={`${gatewayCountries} by gateway · ${routeRows.length - gatewayCountries} by document upload`}
+        defaultOpen
+      >
+        {routeRows.length === 0 ? (
+          <p className="text-sm text-muted">No country has a payment gateway yet, so every country uses document upload.</p>
         ) : (
-          <p className="mt-3 text-sm font-semibold text-indigo">{gateway?.name ?? "No KYC gateway selected."}</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="py-2 pr-4">Country</th>
+                  <th className="py-2 pr-4">Payment gateway</th>
+                  <th className="py-2 pr-4">KYC</th>
+                  <th className="py-2">Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                {routeRows.map(([code, route]) => (
+                  <tr key={code} className="border-t border-[#f0f3fa] align-top">
+                    <td className="py-2 pr-4 font-semibold text-indigo">{corridorCountryByCode(code)?.name ?? code}</td>
+                    <td className="py-2 pr-4">{route.countryGateway ?? "None"}</td>
+                    <td className="py-2 pr-4">{route.type === "gateway" ? `By ${route.gatewayName}` : "Document upload"}</td>
+                    <td className="py-2 text-muted">{route.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </AdminCollapse>
 

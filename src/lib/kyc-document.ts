@@ -1,9 +1,7 @@
 import { randomBytes } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
-import { gatewayIdentitySessionAllowed } from "@/lib/corridor-checkout";
 import { prisma } from "@/lib/db";
-import { openStripeIdentitySession } from "@/lib/stripe-admin";
 
 const KYC_DIR = path.join(process.cwd(), "data", "kyc");
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -56,22 +54,6 @@ function extensionFor(type: string) {
   if (type === "image/webp") return "webp";
   if (type === "application/pdf") return "pdf";
   return "jpg";
-}
-
-export async function loadKycSettings() {
-  return prisma.kycSettings.findUnique({ where: { id: "default" } });
-}
-
-export async function saveKycGateway(providerId: string) {
-  const id = providerId.trim();
-  const provider = await prisma.integrationProvider.findFirst({ where: { id, kind: "payment" } });
-  if (!provider) throw new Error("Choose a gateway for KYC.");
-  await prisma.kycSettings.upsert({
-    where: { id: "default" },
-    update: { gatewayProviderId: provider.id },
-    create: { id: "default", gatewayProviderId: provider.id },
-  });
-  return provider;
 }
 
 export async function listKycRequirements(): Promise<KycRequirementView[]> {
@@ -216,64 +198,6 @@ export async function submitDocumentKyc(input: {
     });
   }
 
-  if (input.creatorId) {
-    await prisma.creator.update({
-      where: { id: input.creatorId },
-      data: { identityVerified: "PENDING" },
-    });
-  }
-  return submission;
-}
-
-export async function startGatewayKyc(input: {
-  slug: string;
-  countryCode: string;
-  creatorId: string | null;
-  returnUrl: string;
-}) {
-  const settings = await loadKycSettings();
-  const providerId = settings?.gatewayProviderId ?? "";
-  const provider = providerId
-    ? await prisma.integrationProvider.findFirst({ where: { id: providerId, kind: "payment" } })
-    : null;
-  if (!provider) throw new Error("A KYC gateway has not been selected.");
-  if (!gatewayIdentitySessionAllowed(provider)) {
-    throw new Error("That KYC gateway is not enabled. No identity session was opened.");
-  }
-  if (provider.code !== "stripe") {
-    throw new Error(`${provider.name} has no identity session. Nothing was opened.`);
-  }
-  const opened = await openStripeIdentitySession({
-    slug: input.slug,
-    countryCode: input.countryCode,
-    returnUrl: input.returnUrl,
-  });
-  if (!opened.ok) throw new Error(opened.error);
-  const submission = await prisma.creatorKycSubmission.upsert({
-    where: { creatorSlug: input.slug },
-    update: {
-      creatorId: input.creatorId,
-      countryCode: input.countryCode,
-      kycModel: "gateway",
-      gatewayProviderId: provider.id,
-      gatewaySessionId: opened.id,
-      gatewaySessionUrl: opened.url,
-      status: "pending_gateway",
-      detailsJson: {},
-    },
-    create: {
-      creatorSlug: input.slug,
-      creatorId: input.creatorId,
-      countryCode: input.countryCode,
-      kycModel: "gateway",
-      gatewayProviderId: provider.id,
-      gatewaySessionId: opened.id,
-      gatewaySessionUrl: opened.url,
-      status: "pending_gateway",
-      detailsJson: {},
-    },
-  });
-  await prisma.creatorKycDocument.deleteMany({ where: { submissionId: submission.id } });
   if (input.creatorId) {
     await prisma.creator.update({
       where: { id: input.creatorId },

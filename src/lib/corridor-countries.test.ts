@@ -54,9 +54,9 @@ describe("corridor countries", () => {
     assert.equal(/<input[^>]*name="currency"/.test(page), false);
     assert.equal(/<input[^>]*name="collectionProviderCode"/.test(page), false);
     assert.equal(page.includes("corridorCountryLabel"), true);
-    assert.match(page, /<select name="kycModel"/);
-    assert.equal(/<input[^>]*name="kycModel"/.test(page), false);
-    assert.equal(page.includes("KYC_TYPES"), true);
+    // KYC is derived from the country's gateway, never picked here.
+    assert.equal(page.includes('name="kycModel"'), false);
+    assert.equal(page.includes("kycRoutesByCountry"), true);
     const kyc = readFileSync("src/lib/kyc-types.ts", "utf8");
     assert.equal(kyc.includes("KYC by Gateway"), true);
     assert.equal(kyc.includes("KYC by Document Upload"), true);

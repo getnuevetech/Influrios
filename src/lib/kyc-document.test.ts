@@ -39,18 +39,18 @@ describe("document KYC requirements", () => {
     );
   });
 
-  it("defines document requirements in admin and uses the selected gateway", () => {
+  it("defines document requirements in admin and shows each country's KYC from its gateway", () => {
     const page = readFileSync("src/app/admin/kyc/page.tsx", "utf8");
-    assert.match(page, /<select name="gatewayProviderId"/);
+    assert.equal(page.includes('name="gatewayProviderId"'), false);
     assert.match(page, /<select name="kind"/);
     assert.equal(page.includes("KYC by Document Upload"), true);
-    assert.equal(page.includes("KYC by Gateway"), true);
+    assert.equal(page.includes("kycRoutesByCountry"), true);
     const user = readFileSync("src/app/dashboard/kyc/page.tsx", "utf8");
     assert.equal(user.includes("government_id"), true);
-    assert.equal(user.includes("pending_gateway"), true);
+    assert.equal(user.includes("/creator/earnings#payouts"), true);
     assert.equal(user.includes('encType="multipart/form-data"'), true);
     const actions = readFileSync("src/app/admin/kyc/actions.ts", "utf8");
-    assert.equal(actions.includes("saveKycGateway"), true);
+    assert.equal(actions.includes("saveKycGateway"), false);
     assert.equal(actions.includes("addKycRequirement"), true);
   });
 });

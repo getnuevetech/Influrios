@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { actionStartGatewayKyc, actionSubmitDocumentKyc } from "@/app/dashboard/kyc/actions";
+import { actionSubmitDocumentKyc } from "@/app/dashboard/kyc/actions";
 import { getCreatorSessionDraft } from "@/lib/claim";
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { prisma } from "@/lib/db";
-import { storedIdentitySessionUrl } from "@/lib/corridor-checkout";
-import { kycDetailsRecord, listKycRequirements, loadKycSettings } from "@/lib/kyc-document";
+import { kycDetailsRecord, listKycRequirements } from "@/lib/kyc-document";
+import { resolveKycRoute, type KycRoute } from "@/lib/kyc-routing";
 import { kycTypeByCode } from "@/lib/kyc-types";
 import { redirect } from "next/navigation";
 
@@ -38,9 +38,8 @@ export default async function DashboardKycPage({ searchParams }: Props) {
 
   const countryCode = countryCodeFromLocation(draft.locationCountry) ?? "";
   let country = null as ReturnType<typeof corridorCountryByCode>;
-  let corridor = null as { kycModel: string } | null;
+  let route = null as KycRoute | null;
   let requirements = [] as Awaited<ReturnType<typeof listKycRequirements>>;
-  let settings = null as Awaited<ReturnType<typeof loadKycSettings>>;
   let submission = null as {
     kycModel: string;
     status: string;
@@ -49,43 +48,30 @@ export default async function DashboardKycPage({ searchParams }: Props) {
     documents: { requirementId: string }[];
   } | null;
   let creator = null as { id: string } | null;
-  let gateway = null as { name: string; enabled: boolean; code: string } | null;
   let loadError: string | null = null;
 
   try {
     country = corridorCountryByCode(countryCode);
     const loaded = await Promise.all([
-      countryCode
-        ? prisma.countryActivationCorridor.findUnique({ where: { countryCode } }).catch(() => null)
-        : Promise.resolve(null),
+      countryCode ? resolveKycRoute(countryCode).catch(() => null) : Promise.resolve(null),
       listKycRequirements().catch(() => [] as Awaited<ReturnType<typeof listKycRequirements>>),
-      loadKycSettings().catch(() => null),
       prisma.creatorKycSubmission
         .findUnique({ where: { creatorSlug: draft.slug }, include: { documents: true } })
         .catch(() => null),
       prisma.creator.findUnique({ where: { slug: draft.slug }, select: { id: true } }).catch(() => null),
     ]);
-    corridor = loaded[0];
+    route = loaded[0];
     requirements = loaded[1] ?? [];
-    settings = loaded[2];
-    submission = loaded[3]
+    submission = loaded[2]
       ? {
-          kycModel: loaded[3].kycModel,
-          status: loaded[3].status,
-          detailsJson: loaded[3].detailsJson,
-          gatewaySessionUrl: loaded[3].gatewaySessionUrl,
-          documents: loaded[3].documents ?? [],
+          kycModel: loaded[2].kycModel,
+          status: loaded[2].status,
+          detailsJson: loaded[2].detailsJson,
+          gatewaySessionUrl: loaded[2].gatewaySessionUrl,
+          documents: loaded[2].documents ?? [],
         }
       : null;
-    creator = loaded[4];
-    gateway = settings?.gatewayProviderId
-      ? await prisma.integrationProvider
-          .findFirst({
-            where: { id: settings.gatewayProviderId, kind: "payment" },
-            select: { name: true, enabled: true, code: true },
-          })
-          .catch(() => null)
-      : null;
+    creator = loaded[3];
   } catch (error) {
     console.error("dashboard/kyc load", error);
     loadError = error instanceof Error ? error.message : "Could not load KYC.";
@@ -103,9 +89,8 @@ export default async function DashboardKycPage({ searchParams }: Props) {
     );
   }
 
-  const kyc = kycTypeByCode(corridor?.kycModel);
+  const kyc = countryCode ? kycTypeByCode(route?.type) : null;
   const details = kycDetailsRecord(submission?.detailsJson);
-  const identityUrl = storedIdentitySessionUrl(submission?.gatewaySessionUrl);
   const uploaded = new Set(
     submission?.kycModel === "government_id" ? (submission.documents ?? []).map((document) => document.requirementId) : [],
   );
@@ -118,7 +103,7 @@ export default async function DashboardKycPage({ searchParams }: Props) {
         </Link>
         <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Identity KYC</h1>
         <p className="mt-2 text-sm text-muted">
-          {country ? `${country.name} uses the KYC type saved on that country corridor.` : "Set your country on your profile before submitting KYC."}
+          {country ? route?.reason ?? "" : "Set your country on your profile before submitting KYC."}
         </p>
       </div>
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved ({params.saved}).</p> : null}
@@ -132,11 +117,11 @@ export default async function DashboardKycPage({ searchParams }: Props) {
           <p className="mt-1 text-sm text-emerald-900">Your identity check is complete. You do not need to do it again.</p>
         </article>
       ) : !kyc ? (
-        <p className="text-sm text-muted">This country does not have a KYC type yet.</p>
+        <p className="text-sm text-muted">Add your country to your profile, then come back to complete KYC.</p>
       ) : kyc.code === "gateway" ? (
         <article className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
-          <h2 className="font-display text-lg font-bold text-indigo">{kyc.label}</h2>
-          {gateway?.enabled && gateway.code === "stripe" ? (
+          <h2 className="font-display text-lg font-bold text-indigo">KYC by {route?.gatewayName ?? "your payment gateway"}</h2>
+          {route?.gateway === "stripe" ? (
             // Stripe checks identity during payout setup, so there is one check, not two.
             <>
               <p className="mt-2 text-sm text-muted">
@@ -147,33 +132,16 @@ export default async function DashboardKycPage({ searchParams }: Props) {
                 Set up payouts with Stripe
               </Link>
             </>
-          ) : gateway?.enabled ? (
+          ) : (
             <>
               <p className="mt-2 text-sm text-muted">
-                Your KYC is completed with {gateway.name}. Identity stays unverified until {gateway.name} reports KYC
-                complete.
+                {route?.gatewayName ?? "Your payment gateway"} checks your identity when you set up payouts. Your KYC is
+                marked complete when {route?.gatewayName ?? "the gateway"} reports it done.
               </p>
-              {submission?.status === "pending_gateway" ? (
-                <div className="mt-3 space-y-2">
-                  <p className="text-sm font-semibold text-indigo">Waiting on {gateway.name}.</p>
-                  {identityUrl ? (
-                    <a href={identityUrl} className="text-sm font-semibold text-violet hover:underline">
-                      Continue identity check
-                    </a>
-                  ) : null}
-                </div>
-              ) : (
-                <form action={actionStartGatewayKyc} className="mt-4">
-                  <button type="submit" className="btn-primary !px-4 !py-2 text-sm">
-                    Continue with {gateway.name}
-                  </button>
-                </form>
-              )}
+              <Link href="/creator/earnings#payouts" className="btn-primary mt-4 inline-flex !px-4 !py-2 text-sm">
+                Set up payouts
+              </Link>
             </>
-          ) : gateway ? (
-            <p className="mt-2 text-sm text-muted">That KYC gateway is not enabled. No identity session was opened.</p>
-          ) : (
-            <p className="mt-2 text-sm text-muted">A KYC gateway has not been selected.</p>
           )}
         </article>
       ) : kyc.code === "government_id" ? (
