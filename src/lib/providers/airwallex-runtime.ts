@@ -1,5 +1,3 @@
-import { getAppOrigin } from "@/lib/billing";
-import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { prisma } from "@/lib/db";
 import { readShareSnapshot } from "@/lib/fx-share";
 import { parseApprovedProviderIds } from "@/lib/jurisdiction-capabilities";
@@ -7,9 +5,7 @@ import type { PaymentProviderAdapter } from "@/lib/payment-provider-adapter";
 import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
 import {
   cancelAirwallexFunding,
-  createAirwallexConnectedAccount,
   createAirwallexFunding,
-  createAirwallexHostedOnboarding,
   createAirwallexIntroFeeIntent,
   fundingSplitPlan,
   getAirwallexFundingStatus,
@@ -24,7 +20,7 @@ import {
   verifyAirwallexWebhook,
   type AirwallexSplit,
 } from "@/lib/providers/airwallex";
-import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId, loadGatewayAccounts, saveGatewayAccount } from "@/lib/payout-gateway-accounts";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
 
 async function session() {
   const settings = await loadAirwallexConfig();
@@ -186,85 +182,6 @@ export async function openIntroFeeCheckout(introId: string): Promise<
   return opened;
 }
 
-/** Creates a connected account when the jurisdiction lists this rail, or returns the stored id. */
-export async function openCreatorConnectedAccount(input: { userId: string; email?: string }): Promise<
-  { ok: true; accountId: string; linked: boolean; url?: string } | { ok: false; error: string }
-> {
-  const creator = await prisma.creator.findUnique({
-    where: { userId: input.userId },
-    include: { payoutProfile: true },
-  });
-  if (!creator) {
-    return { ok: false, error: "Create your Influencer Card before opening payout setup. Nothing was opened." };
-  }
-  // The payout country is the influencer's profile country.
-  const country = countryCodeFromLocation(creator.locationCountry);
-  const corridor = country
-    ? await prisma.countryActivationCorridor.findUnique({ where: { countryCode: country } })
-    : null;
-  const corridorAllowsAirwallex =
-    Boolean(corridor?.active) && (corridor?.collectionProviderCode ?? "").trim().toLowerCase() === "airwallex";
-  const jurisdiction = country
-    ? await prisma.collaborationJurisdiction.findUnique({ where: { code: country } })
-    : null;
-  const jurisdictionAllowed = jurisdictionAllowsAirwallexIntent(
-    parseApprovedProviderIds(jurisdiction?.approvedProviderIds),
-  );
-  // Country corridor collection route is the admin payout/collection assignment; marketplace
-  // jurisdiction approvedProviderIds remains an alternate allow-list for legacy ops.
-  if (!corridorAllowsAirwallex && !jurisdictionAllowed.ok) {
-    return {
-      ok: false,
-      error: "This corridor is not set to Airwallex and the jurisdiction does not list Airwallex. Nothing was opened.",
-    };
-  }
-  const auth = await session();
-  if (!auth.ok) {
-    return {
-      ok: false,
-      error: auth.error.includes("Nothing was charged")
-        ? auth.error.replace("Nothing was charged.", "Nothing was opened.")
-        : auth.error,
-    };
-  }
-  const email = input.email?.trim() || "";
-  if (!email) return { ok: false, error: "An account email is required. Nothing was opened." };
-  const origin = getAppOrigin();
-  const returnUrl = `${origin}/creator/earnings?connected=1#payouts`;
-  const errorUrl = `${origin}/creator/earnings#payouts`;
-  let accountId = gatewayAccountId(await loadGatewayAccounts(creator.id), "airwallex");
-  let linked = Boolean(accountId);
-  let url: string | undefined;
-  if (!accountId) {
-    const created = await createAirwallexConnectedAccount({
-      baseUrl: auth.settings.baseUrl,
-      token: auth.token,
-      email,
-      requestId: `connect_${creator.id}`,
-    });
-    if (!created.ok) return created;
-    accountId = created.accountId;
-    url = created.url;
-    await saveGatewayAccount({ creatorId: creator.id, gateway: "airwallex", externalAccountId: accountId });
-    linked = false;
-  }
-  // Hosted KYC is optional until a template id is saved. Without it, keep the prior
-  // behavior: persist the connected account id and return to billing (connected=1).
-  if ((!url || !url.startsWith("https://")) && auth.settings.hostedFlowTemplate) {
-    const hosted = await createAirwallexHostedOnboarding({
-      baseUrl: auth.settings.baseUrl,
-      token: auth.token,
-      accountId,
-      template: auth.settings.hostedFlowTemplate,
-      returnUrl,
-      errorUrl,
-    });
-    if (!hosted.ok) return hosted;
-    url = hosted.url;
-  }
-  return { ok: true, accountId, linked, url: url?.startsWith("https://") ? url : undefined };
-}
-
 async function paymentIdForFunding(fundingId: string) {
   const funding = await prisma.collaborationFunding.findUnique({
     where: { id: fundingId },
@@ -410,4 +327,46 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
       return { ok: true };
     },
   };
+}
+
+/**
+ * Create the Influrios account for one role (Collection, Tax or Operations) in Airwallex, under the
+ * Influrios legal entity, and save it as that role's account. Holding is the main platform wallet.
+ */
+export async function createAirwallexRoleAccount(input: { role: "COLLECTION" | "TAX" | "OPERATIONS"; email: string }) {
+  const { platformAccountId, savePlatformAccount, PLATFORM_ROLE_LABELS } = await import("@/lib/platform-accounts");
+  if (await platformAccountId("airwallex", input.role)) return { ok: false as const, error: "That account is already saved." };
+  const auth = await session();
+  if (!auth.ok) return auth;
+  if (!auth.settings.legalEntityId) {
+    return { ok: false as const, error: "Save the Influrios legal entity id on Payment gateways first. Nothing was created." };
+  }
+  const { createAirwallexEntityAccount } = await import("@/lib/providers/airwallex");
+  const created = await createAirwallexEntityAccount({
+    baseUrl: auth.settings.baseUrl,
+    token: auth.token,
+    legalEntityId: auth.settings.legalEntityId,
+    nickname: `Influrios ${PLATFORM_ROLE_LABELS[input.role]}`,
+    email: input.email,
+    requestId: `influrios_${input.role.toLowerCase()}_${auth.settings.legalEntityId}`,
+  });
+  if (!created.ok) return created;
+  await savePlatformAccount({ gateway: "airwallex", role: input.role, accountId: created.accountId });
+  return { ok: true as const, accountId: created.accountId };
+}
+
+/** Balances of the Holding wallet and each saved role account, for admin. A failed read shows as an error. */
+export async function airwallexWalletBalances() {
+  const auth = await session();
+  if (!auth.ok) return { ok: false as const, error: auth.error };
+  const { listPlatformAccounts } = await import("@/lib/platform-accounts");
+  const { getAirwallexBalances } = await import("@/lib/providers/airwallex");
+  const accounts = (await listPlatformAccounts("airwallex")).filter((row) => row.role !== "HOLDING");
+  const wallets = [{ role: "HOLDING", accountId: "" }, ...accounts.map((row) => ({ role: row.role, accountId: row.externalAccountId }))];
+  const rows = [];
+  for (const wallet of wallets) {
+    const read = await getAirwallexBalances({ baseUrl: auth.settings.baseUrl, token: auth.token, onBehalfOf: wallet.accountId || undefined });
+    rows.push({ ...wallet, ...(read.ok ? { balances: read.balances, error: "" } : { balances: [], error: read.error }) });
+  }
+  return { ok: true as const, wallets: rows };
 }

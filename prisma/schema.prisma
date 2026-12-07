@@ -415,6 +415,10 @@ model PayoutGatewayAccount {
   holderName        String    @default("")
   /// unchecked | match | mismatch | gateway_verified | cannot_verify
   nameCheck         String    @default("unchecked")
+  /// The gateway's saved bank account (beneficiary) the payouts go to.
+  beneficiaryId     String    @default("")
+  /// The influencer's own acceptance of the gateway's terms: when, IP address, browser.
+  termsJson         Json?
   verifiedAt        DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt

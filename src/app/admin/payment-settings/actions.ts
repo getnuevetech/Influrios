@@ -234,6 +234,26 @@ export async function actionSavePlatformAccount(formData: FormData) {
   redirect(`/admin/payment-settings?section=roles&saved=${(role ?? "platform").toLowerCase()}-account`);
 }
 
+/** Create the Collection, Tax or Operations account in Airwallex under the Influrios legal entity. */
+export async function actionCreateAirwallexRoleAccount(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const role = String(formData.get("role") ?? "");
+  try {
+    if (role !== "COLLECTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Collection, Tax or Operations.");
+    const { createAirwallexRoleAccount } = await import("@/lib/providers/airwallex-runtime");
+    const created = await createAirwallexRoleAccount({ role, email: session.email });
+    if (!created.ok) throw new Error(created.error);
+    await prisma.auditLog.create({
+      data: { actor: session.email, action: "platform_account.created", objectType: "PlatformGatewayAccount", objectId: `airwallex:${role}`, after: { accountId: created.accountId } },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not create the account.";
+    redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/admin/payment-settings");
+  redirect(`/admin/payment-settings?section=roles&saved=airwallex-${role.toLowerCase()}`);
+}
+
 /** Suspend every enabled country route that cannot complete a deal (Admin review PS1). */
 export async function actionSuspendUnreadyRoutes() {
   const session = await requireAdminAction("collab_finance.manage");

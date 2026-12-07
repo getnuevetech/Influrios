@@ -703,11 +703,13 @@ export async function createAirwallexIntroFeeIntent(input: {
   return { ok: true, paymentId: payload.id, url: typeof payload.next_action?.url === "string" ? payload.next_action.url : undefined };
 }
 
+/** A full connected account; the influencer's own acceptance of Airwallex's full service terms is passed on. */
 export async function createAirwallexConnectedAccount(input: {
   baseUrl: string;
   token: string;
   email: string;
   requestId: string;
+  terms: RecipientTerms;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; accountId: string; url?: string } | { ok: false; error: string }> {
   const read = await airwallexRequest({
@@ -718,7 +720,15 @@ export async function createAirwallexConnectedAccount(input: {
     body: {
       request_id: input.requestId,
       primary_contact: { email: input.email },
-      customer_agreements: { agreed_to_data_usage: true, agreed_to_terms_and_conditions: true },
+      customer_agreements: {
+        agreed_to_data_usage: true,
+        agreed_to_terms_and_conditions: true,
+        terms_and_conditions: {
+          agreed_at: input.terms.agreedAt,
+          service_agreement_type: "FULL",
+          device_data: { ip_address: input.terms.ipAddress, user_agent: input.terms.userAgent.slice(0, 500) },
+        },
+      },
     },
     fetchImpl: input.fetchImpl,
   });
@@ -803,3 +813,301 @@ export const AIRWALLEX_IDENTITY_COUNTRIES = [
   "HU", "IS", "IE", "IM", "IL", "IT", "LV", "LI", "LT", "LU", "MO", "MY", "MT", "MQ", "YT", "NL", "NZ", "NO", "PL", "PT",
   "PR", "RE", "RO", "MF", "SG", "SK", "SI", "ES", "SE", "CH", "GB", "US", "VN", "VG", "VI",
 ] as const;
+
+// ---------- accounts, balances and beneficiaries ----------
+
+type AuthInput = { baseUrl: string; token: string; fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> };
+
+/** Airwallex's Global Recipient agreement, which an influencer accepts before a ledger account is opened. */
+export const AIRWALLEX_RECIPIENT_TERMS_URL = "https://www.airwallex.com/terms/recipient-agreement-global";
+
+export type RecipientTerms = { agreedAt: string; ipAddress: string; userAgent: string };
+
+/**
+ * Body for a ledger (recipient) account for one influencer: a non-registered sole proprietor with the
+ * verified name and date of birth, and the influencer's own acceptance of the Global Recipient terms.
+ */
+export function ledgerAccountBody(input: {
+  identifier: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  countryCode: string;
+  industryCategoryCode: string;
+  profileUrl: string;
+  terms: RecipientTerms;
+}) {
+  return {
+    request_id: `ledger_${input.identifier}`,
+    identifier: input.identifier,
+    nickname: `${input.firstName} ${input.lastName}`.slice(0, 100),
+    account_details: {
+      business_person_details: [
+        {
+          first_name: input.firstName,
+          last_name: input.lastName,
+          date_of_birth: input.dateOfBirth,
+          roles: ["CONTROLLING_PERSON"],
+        },
+      ],
+      business_details: {
+        business_structure: "NON_REGISTERED_SOLE_PROPRIETOR",
+        industry_category_code: input.industryCategoryCode,
+        business_address: { country_code: input.countryCode },
+        url: input.profileUrl,
+      },
+    },
+    customer_agreements: {
+      agreed_to_terms_and_conditions: true,
+      agreed_to_data_usage: true,
+      opt_in_for_marketing: false,
+      terms_and_conditions: {
+        agreed_at: input.terms.agreedAt,
+        service_agreement_type: "RECIPIENT",
+        device_data: { ip_address: input.terms.ipAddress, user_agent: input.terms.userAgent.slice(0, 500) },
+      },
+    },
+    primary_contact: { email: input.email },
+    metadata: { influrios_creator: input.identifier.slice(0, 150) },
+  };
+}
+
+export async function createAirwallexLedgerAccount(input: AuthInput & { body: ReturnType<typeof ledgerAccountBody> }) {
+  const read = await airwallexRequest({ ...input, path: "/api/v1/accounts/create", method: "POST", body: input.body });
+  if (!read.ok) return read;
+  const accountId = typeof read.payload.id === "string" ? read.payload.id : "";
+  if (!accountId) return { ok: false as const, error: "Airwallex did not return an account id. Nothing was stored." };
+  return { ok: true as const, accountId, status: String(read.payload.status ?? "") };
+}
+
+/** A further account (own wallet) under an existing legal entity, for Collection, Tax or Operations. */
+export async function createAirwallexEntityAccount(
+  input: AuthInput & { legalEntityId: string; nickname: string; email: string; requestId: string },
+) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/accounts/create",
+    method: "POST",
+    body: {
+      request_id: input.requestId,
+      nickname: input.nickname,
+      account_details: { legal_entity_id: input.legalEntityId },
+      primary_contact: { email: input.email },
+    },
+  });
+  if (!read.ok) return read;
+  const accountId = typeof read.payload.id === "string" ? read.payload.id : "";
+  if (!accountId) return { ok: false as const, error: "Airwallex did not return an account id. Nothing was stored." };
+  return { ok: true as const, accountId, status: String(read.payload.status ?? "") };
+}
+
+export async function getAirwallexAccount(input: AuthInput & { accountId: string }) {
+  const read = await airwallexRequest({ ...input, path: `/api/v1/accounts/${encodeURIComponent(input.accountId)}`, method: "GET" });
+  if (!read.ok) return read;
+  return { ok: true as const, status: String(read.payload.status ?? ""), payload: read.payload };
+}
+
+/** Airwallex account status to the gateway account status Influrios stores. */
+export function gatewayStatusFromAirwallex(status: string) {
+  const value = status.toUpperCase();
+  if (value === "ACTIVE") return "VERIFIED" as const;
+  if (value === "SUSPENDED" || value === "CLOSED") return "RESTRICTED" as const;
+  if (value === "SUBMITTED" || value === "ACTION_REQUIRED" || value === "CREATED") return "PENDING" as const;
+  return "UNVERIFIED" as const;
+}
+
+export type AirwallexBalance = { currency: string; availableCents: number; pendingCents: number; reservedCents: number; totalCents: number };
+
+/** Current balances of the platform wallet, or of another account with x-on-behalf-of. */
+export async function getAirwallexBalances(input: AuthInput & { onBehalfOf?: string }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/balances/current",
+    method: "GET",
+    headers: input.onBehalfOf ? { "x-on-behalf-of": input.onBehalfOf } : undefined,
+  });
+  if (!read.ok) return read;
+  const rows = Array.isArray(read.payload) ? read.payload : Array.isArray((read.payload as { items?: unknown }).items) ? ((read.payload as { items: unknown[] }).items) : Object.values(read.payload);
+  const balances: AirwallexBalance[] = (rows as Record<string, unknown>[])
+    .filter((row) => row && typeof row === "object" && typeof row.currency === "string")
+    .map((row) => {
+      const currency = String(row.currency).toUpperCase();
+      return {
+        currency,
+        availableCents: fromAirwallexAmount(row.available_amount ?? 0, currency),
+        pendingCents: fromAirwallexAmount(row.pending_amount ?? 0, currency),
+        reservedCents: fromAirwallexAmount(row.reserved_amount ?? 0, currency),
+        totalCents: fromAirwallexAmount(row.total_amount ?? 0, currency),
+      };
+    });
+  return { ok: true as const, balances };
+}
+
+export type BankFormField = {
+  path: string;
+  key: string;
+  label: string;
+  required: boolean;
+  kind: "input" | "select";
+  options: { label: string; value: string }[];
+  pattern: string;
+  placeholder: string;
+  description: string;
+  defaultValue: string;
+};
+
+/** Fields Influrios fills itself: the person, their country and currency, and the same-name account name. */
+const FIXED_PATHS = new Set([
+  "beneficiary.entity_type",
+  "beneficiary.bank_details.bank_country_code",
+  "beneficiary.bank_details.account_currency",
+  "beneficiary.bank_details.account_name",
+  "beneficiary.first_name",
+  "beneficiary.last_name",
+  "beneficiary.date_of_birth",
+  "transfer_method",
+  "transfer_methods",
+]);
+
+/** Airwallex's form schema to the fields the influencer fills in. Dynamic selects become text inputs. */
+export function bankFormFields(payload: unknown): BankFormField[] {
+  const fields = Array.isArray((payload as { fields?: unknown } | null)?.fields) ? ((payload as { fields: unknown[] }).fields) : [];
+  const out: BankFormField[] = [];
+  for (const raw of fields as Record<string, unknown>[]) {
+    if (!raw || raw.enabled === false) continue;
+    const field = (raw.field ?? {}) as Record<string, unknown>;
+    const path = String(raw.path ?? "");
+    if (!path || FIXED_PATHS.has(path)) continue;
+    const type = String(field.type ?? "INPUT").toUpperCase();
+    const options = Array.isArray(field.options)
+      ? (field.options as Record<string, unknown>[]).map((option) => ({ label: String(option.label ?? option.value ?? ""), value: String(option.value ?? "") })).filter((option) => option.value)
+      : [];
+    const rule = (raw.rule ?? {}) as Record<string, unknown>;
+    out.push({
+      path,
+      key: String(field.key ?? path.split(".").pop() ?? path),
+      label: String(field.label ?? field.key ?? path),
+      required: raw.required === true,
+      kind: (type === "SELECT" || type === "RADIO") && options.length > 0 ? "select" : "input",
+      options,
+      pattern: typeof rule.pattern === "string" ? rule.pattern : "",
+      placeholder: String(field.placeholder ?? field.example ?? ""),
+      description: String(field.description ?? field.tip ?? ""),
+      defaultValue: typeof field.default === "string" ? field.default : "",
+    });
+  }
+  return out;
+}
+
+/** Check each value against the schema: required fields present, and the pattern when Airwallex gives one. */
+export function bankFormErrors(fields: BankFormField[], values: Record<string, string>) {
+  const errors: string[] = [];
+  for (const field of fields) {
+    const value = (values[field.path] ?? "").trim();
+    if (!value) {
+      if (field.required) errors.push(`Enter ${field.label}.`);
+      continue;
+    }
+    if (field.kind === "select" && !field.options.some((option) => option.value === value)) errors.push(`Choose ${field.label}.`);
+    else if (field.pattern) {
+      try {
+        if (!new RegExp(`^(?:${field.pattern})$`).test(value)) errors.push(`Check ${field.label}.`);
+      } catch {
+        /* a pattern JavaScript cannot read is left to Airwallex */
+      }
+    }
+  }
+  return errors;
+}
+
+/** Nested request body from "beneficiary.bank_details.account_number" style paths. */
+export function setPath(target: Record<string, unknown>, path: string, value: unknown) {
+  const parts = path.split(".");
+  let node = target;
+  for (const part of parts.slice(0, -1)) {
+    if (!node[part] || typeof node[part] !== "object") node[part] = {};
+    node = node[part] as Record<string, unknown>;
+  }
+  node[parts.at(-1)!] = value;
+}
+
+/** The beneficiary for an influencer's own bank account, paid from Holding through their ledger account. */
+export function influencerBeneficiary(input: {
+  fields: BankFormField[];
+  values: Record<string, string>;
+  legalName: string;
+  firstName: string;
+  lastName: string;
+  countryCode: string;
+  currency: string;
+  ledgerAccountId: string;
+}) {
+  const body: Record<string, unknown> = {};
+  for (const field of input.fields) {
+    const value = (input.values[field.path] ?? "").trim();
+    if (value) setPath(body, field.path, value);
+  }
+  setPath(body, "beneficiary.entity_type", "PERSONAL");
+  setPath(body, "beneficiary.first_name", input.firstName);
+  setPath(body, "beneficiary.last_name", input.lastName);
+  setPath(body, "beneficiary.bank_details.bank_country_code", input.countryCode);
+  setPath(body, "beneficiary.bank_details.account_currency", input.currency);
+  // Airwallex pays a ledger account's bank only when the account name is the person's own name.
+  setPath(body, "beneficiary.bank_details.account_name", input.legalName);
+  setPath(body, "beneficiary.additional_info.recipient_account_id", input.ledgerAccountId);
+  return body as { beneficiary: Record<string, unknown> };
+}
+
+export async function getAirwallexBankForm(input: AuthInput & { countryCode: string; currency: string }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/beneficiary_form_schemas/generate",
+    method: "POST",
+    body: { bank_country_code: input.countryCode, account_currency: input.currency, entity_type: "PERSONAL", transfer_method: "LOCAL" },
+  });
+  if (!read.ok) return read;
+  return { ok: true as const, fields: bankFormFields(read.payload) };
+}
+
+export type BankCheck = { code: string; nameMatch: string; resolvedName: string };
+
+/** What Airwallex's account check means for the name check Influrios stores. */
+export function nameCheckFromVerification(check: BankCheck) {
+  if (check.code === "INVALID") return "invalid" as const;
+  if (check.code === "VERIFIED") return check.nameMatch === "FULL_MATCH" ? ("match" as const) : check.nameMatch ? ("mismatch" as const) : ("cannot_verify" as const);
+  return "cannot_verify" as const;
+}
+
+export async function verifyAirwallexBankAccount(input: AuthInput & { beneficiary: Record<string, unknown> }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/beneficiaries/verify_account",
+    method: "POST",
+    body: { transfer_method: "LOCAL", entity_type: "PERSONAL", bank_details: (input.beneficiary as { bank_details?: unknown }).bank_details ?? {} },
+  });
+  if (!read.ok) return read;
+  const details = (read.payload.details ?? {}) as Record<string, unknown>;
+  return {
+    ok: true as const,
+    check: {
+      code: String(read.payload.code ?? ""),
+      nameMatch: String(details.account_name_match_result ?? ""),
+      resolvedName: String(details.resolved_account_name ?? ""),
+    } satisfies BankCheck,
+  };
+}
+
+/** Creates the beneficiary. The caller stores its id and never creates a second one for the same person. */
+export async function createAirwallexBeneficiary(input: AuthInput & { beneficiary: Record<string, unknown>; nickname: string }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: "/api/v1/beneficiaries/create",
+    method: "POST",
+    body: { beneficiary: input.beneficiary, transfer_methods: ["LOCAL"], nickname: input.nickname.slice(0, 100) },
+  });
+  if (!read.ok) return read;
+  const beneficiaryId = typeof read.payload.beneficiary_id === "string" ? read.payload.beneficiary_id : typeof read.payload.id === "string" ? read.payload.id : "";
+  if (!beneficiaryId) return { ok: false as const, error: "Airwallex did not return a beneficiary id. Nothing was stored." };
+  return { ok: true as const, beneficiaryId };
+}

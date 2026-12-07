@@ -1,4 +1,4 @@
-import { actionSavePlatformAccount } from "@/app/admin/payment-settings/actions";
+import { actionCreateAirwallexRoleAccount, actionSavePlatformAccount } from "@/app/admin/payment-settings/actions";
 import { verifyCollaborationCollectionAccess } from "@/lib/collaboration-collection-access";
 import { prisma } from "@/lib/db";
 import { maskAccountId, resolveSandboxDeploymentHost, stripeCapabilityStatus } from "@/lib/payment-account-routing";
@@ -38,6 +38,13 @@ export async function AccountRolesPanel() {
     checkedAt: access.checkedAt,
   });
   const platformAccounts = await listPlatformAccounts().catch(() => []);
+  const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
+  const airwallex = await loadAirwallexConfig().catch(() => null);
+  const airwallexBalances = airwallex
+    ? await import("@/lib/providers/airwallex-runtime").then((mod) => mod.airwallexWalletBalances()).catch(() => null)
+    : null;
+  const money = (cents: number, currency: string) =>
+    new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 10 ** (new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2));
   const savedAccount = (gateway: string, role: PlatformRole) =>
     platformAccounts.find((row) => row.gateway === gateway && row.role === role)?.externalAccountId ?? "";
   const [connections, accounts, routes] = await Promise.all([
@@ -109,7 +116,68 @@ export async function AccountRolesPanel() {
                   The Stripe webhook needs the invoice.paid event; an hourly check covers the last three days either way.
                 </p>
               ) : (
-                <p className="mt-3 text-xs text-muted">Saved for the Airwallex build. Airwallex does not move money with these yet.</p>
+                <div className="mt-3 space-y-2 text-xs text-muted">
+                  {!airwallex ? (
+                    <p>Connect Airwallex on Providers first.</p>
+                  ) : (
+                    <>
+                      <p>
+                        Create an account for a role here: it is opened under the Influrios legal entity
+                        {airwallex.legalEntityId ? ` (${airwallex.legalEntityId})` : " (save the legal entity id on Providers first)"} with its own wallet.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {(["COLLECTION", "TAX", "OPERATIONS"] as const)
+                          .filter((role) => !savedAccount("airwallex", role))
+                          .map((role) => (
+                            <form key={role} action={actionCreateAirwallexRoleAccount}>
+                              <input type="hidden" name="role" value={role} />
+                              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={!airwallex.legalEntityId}>
+                                Create {PLATFORM_ROLE_LABELS[role]} account in Airwallex
+                              </button>
+                            </form>
+                          ))}
+                      </div>
+                      {airwallexBalances?.ok ? (
+                        <table className="mt-2 w-full text-left">
+                          <thead>
+                            <tr>
+                              <th className="py-1 pr-3">Wallet</th>
+                              <th className="py-1 pr-3">Available</th>
+                              <th className="py-1 pr-3">Pending</th>
+                              <th className="py-1">Reserved</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {airwallexBalances.wallets.map((wallet) =>
+                              wallet.error ? (
+                                <tr key={wallet.role} className="border-t border-border">
+                                  <td className="py-1 pr-3 font-semibold text-indigo">{PLATFORM_ROLE_LABELS[wallet.role as PlatformRole] ?? wallet.role}</td>
+                                  <td colSpan={3} className="py-1 text-amber-800">{wallet.error}</td>
+                                </tr>
+                              ) : wallet.balances.length === 0 ? (
+                                <tr key={wallet.role} className="border-t border-border">
+                                  <td className="py-1 pr-3 font-semibold text-indigo">{PLATFORM_ROLE_LABELS[wallet.role as PlatformRole] ?? wallet.role}</td>
+                                  <td colSpan={3} className="py-1">No balance</td>
+                                </tr>
+                              ) : (
+                                wallet.balances.map((balance) => (
+                                  <tr key={`${wallet.role}-${balance.currency}`} className="border-t border-border">
+                                    <td className="py-1 pr-3 font-semibold text-indigo">{PLATFORM_ROLE_LABELS[wallet.role as PlatformRole] ?? wallet.role}</td>
+                                    <td className="py-1 pr-3">{money(balance.availableCents, balance.currency)}</td>
+                                    <td className="py-1 pr-3">{money(balance.pendingCents, balance.currency)}</td>
+                                    <td className="py-1">{money(balance.reservedCents, balance.currency)}</td>
+                                  </tr>
+                                ))
+                              ),
+                            )}
+                          </tbody>
+                        </table>
+                      ) : airwallexBalances && !airwallexBalances.ok ? (
+                        <p className="text-amber-800">Balances could not be read: {airwallexBalances.error}</p>
+                      ) : null}
+                    </>
+                  )}
+                </div>
               )}
             </div>
           ))}

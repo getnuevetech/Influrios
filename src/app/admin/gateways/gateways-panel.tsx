@@ -280,6 +280,31 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                       className={inputClass}
                     />
                   </label>
+                  <label className="block text-sm font-semibold text-indigo">
+                    Influrios legal entity id
+                    <input
+                      name="legalEntityId"
+                      defaultValue={provider.legalEntityId}
+                      placeholder="le_…"
+                      disabled={!canEdit}
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="block text-sm font-semibold text-indigo">
+                    Industry category code (influencer accounts)
+                    <input
+                      name="industryCategoryCode"
+                      defaultValue={provider.industryCategoryCode}
+                      placeholder="ICCV3_…"
+                      disabled={!canEdit}
+                      className={inputClass}
+                    />
+                  </label>
+                  <input type="hidden" name="identityCheckField" value="1" />
+                  <label className="flex items-center gap-2 text-sm font-semibold text-indigo sm:col-span-2">
+                    <input type="checkbox" name="identityCheckOn" value="1" defaultChecked={provider.identityCheckOn} disabled={!canEdit} />
+                    Airwallex identity check is set up and tested (countries where Airwallex verifies identity then use it instead of document upload)
+                  </label>
                 </>
               ) : null}
               <label className="block text-sm font-semibold text-indigo">
