@@ -16,6 +16,11 @@ export type ConnectReading = {
 };
 
 /** Map a Stripe account object to the payout status the app shows. */
+/** Stripe's rejected account is a restricted gateway account; the other states carry over. */
+export function gatewayStatusFromConnect(status: ConnectStatus) {
+  return status === "REJECTED" ? ("RESTRICTED" as const) : status;
+}
+
 export function connectStatusFromAccount(account: Record<string, unknown>): ConnectReading {
   const requirements = (account.requirements ?? {}) as { currently_due?: unknown; past_due?: unknown; disabled_reason?: unknown };
   const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
@@ -53,18 +58,19 @@ export function requirementLabels(currentlyDue: string[]) {
  * country uses gateway KYC, KYC is recorded as complete once; it is never asked for again.
  */
 export async function refreshCreatorConnectStatus(creatorId: string) {
-  const profile = await prisma.influencerPayoutProfile.findUnique({
-    where: { creatorId },
-    select: { stripeConnectAccountId: true, primaryStatus: true },
-  });
-  const accountId = profile?.stripeConnectAccountId?.trim() ?? "";
-  if (!/^acct_[A-Za-z0-9]+$/.test(accountId)) return { ok: false as const, error: "No Stripe payout account yet." };
+  const { gatewayAccount, loadGatewayAccounts, setGatewayAccountStatus } = await import("@/lib/payout-gateway-accounts");
+  const link = gatewayAccount(await loadGatewayAccounts(creatorId), "stripe");
+  const accountId = link?.externalAccountId.trim() ?? "";
+  if (!link || !accountId) return { ok: false as const, error: "No Stripe payout account yet." };
+  const profile = await prisma.influencerPayoutProfile.findUnique({ where: { creatorId }, select: { primaryStatus: true } });
   const { stripeCredentials, stripeGet } = await import("@/lib/stripe-admin");
   const creds = await stripeCredentials().catch(() => null);
   if (!creds?.ok) return { ok: false as const, error: "Stripe is not connected." };
   const read = await stripeGet(`/v1/accounts/${accountId}`, creds.secret);
   if (!read.ok) return { ok: false as const, error: read.error };
   const reading = connectStatusFromAccount(read.payload);
+  const linkStatus = gatewayStatusFromConnect(reading.status);
+  if (link.status !== linkStatus) await setGatewayAccountStatus({ creatorId, gateway: "stripe", status: linkStatus });
   if (profile?.primaryStatus !== reading.status) {
     const { setInfluencerPayoutMethodStatus } = await import("@/lib/payout-readiness");
     await setInfluencerPayoutMethodStatus({ creatorId, which: "primary", status: reading.status });
@@ -104,8 +110,8 @@ async function recordStripeKyc(creatorId: string, accountId: string) {
 
 /** Background refresh for accounts that are not verified yet. */
 export async function refreshPendingConnectAccounts(limit = 25) {
-  const rows = await prisma.influencerPayoutProfile.findMany({
-    where: { stripeConnectAccountId: { startsWith: "acct_" }, primaryStatus: { not: "VERIFIED" } },
+  const rows = await prisma.payoutGatewayAccount.findMany({
+    where: { gateway: "stripe", externalAccountId: { startsWith: "acct_" }, status: { not: "VERIFIED" } },
     select: { creatorId: true },
     orderBy: { updatedAt: "asc" },
     take: limit,

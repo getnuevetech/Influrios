@@ -253,8 +253,6 @@ export async function loadCreatorHome(userId: string) {
           specialties: { include: { specialty: { select: { name: true, slug: true } } } },
           payoutProfile: {
             select: {
-              stripeConnectAccountId: true,
-              providerConnectedAccountId: true,
               primaryStatus: true,
               secondaryStatus: true,
             },

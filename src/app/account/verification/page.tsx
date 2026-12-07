@@ -5,6 +5,7 @@ import { isBusinessRole } from "@/lib/account-audience";
 import { getAccountSession } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
 import { verificationTasks } from "@/lib/payment-standard-v4";
+import { GATEWAY_ACCOUNT_SELECT, hasAnyGatewayAccount } from "@/lib/payout-gateway-accounts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Verification" };
@@ -22,7 +23,8 @@ export default async function VerificationPage({
     where: { userId: account.id },
     select: {
       identityVerified: true,
-      payoutProfile: { select: { primaryStatus: true, stripeConnectAccountId: true } },
+      payoutProfile: { select: { primaryStatus: true } },
+      payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT },
     },
   }).catch(() => null);
   const stored = await prisma.paymentVerificationTask.findMany({ where: { userId: account.id } }).catch(() => []);
@@ -33,7 +35,7 @@ export default async function VerificationPage({
     entityStatus: "in_review",
     authorityStatus: business ? "not_started" : "verified",
     taxStatus: "not_started",
-    connectStatus: creator?.payoutProfile?.stripeConnectAccountId ? "in_progress" : "not_started",
+    connectStatus: hasAnyGatewayAccount(creator?.payoutGatewayAccounts) ? "in_progress" : "not_started",
     bankStatus: creator?.payoutProfile?.primaryStatus === "VERIFIED" ? "verified" : "not_started",
     connectReturnSeen: query.returned === "1",
   });

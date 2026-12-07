@@ -1,26 +1,21 @@
 import { prisma } from "@/lib/db";
+import { anyGatewayAccountReady, GATEWAY_ACCOUNT_SELECT, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
 
 /**
- * An influencer can be paid when a payout account is connected and its primary check passed.
+ * An influencer can be paid when a gateway payout account is linked and the gateway accepted it.
  * A Stripe account counts only once Stripe reports it verified (payouts enabled, nothing outstanding).
  * Funding and milestone approval both use this, so a deal is never funded for someone who cannot be paid.
  */
-export function payoutProfileReady(profile: {
-  stripeConnectAccountId?: string | null;
-  providerConnectedAccountId?: string | null;
-  primaryStatus?: string | null;
-} | null | undefined): boolean {
-  if (profile?.providerConnectedAccountId) return profile.primaryStatus !== "UNVERIFIED";
-  if (profile?.stripeConnectAccountId) return profile.primaryStatus === "VERIFIED";
-  return false;
+export function payoutAccountsReady(accounts: readonly GatewayAccountRow[] | null | undefined): boolean {
+  return anyGatewayAccountReady(accounts);
 }
 
 export async function influencerPayoutReady(creatorSlug: string): Promise<{ ready: boolean; name: string }> {
   const creator = await prisma.creator.findUnique({
     where: { slug: creatorSlug },
-    select: { displayName: true, payoutProfile: { select: { stripeConnectAccountId: true, providerConnectedAccountId: true, primaryStatus: true } } },
+    select: { displayName: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
   });
-  return { ready: payoutProfileReady(creator?.payoutProfile), name: creator?.displayName || "The influencer" };
+  return { ready: payoutAccountsReady(creator?.payoutGatewayAccounts), name: creator?.displayName || "The influencer" };
 }
 
 /** Tell the influencer a business is waiting on their payout setup (in-app notice; repeats re-surface it). */

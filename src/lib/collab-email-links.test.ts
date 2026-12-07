@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { collabEmailPath, maskedStripeDestination } from "@/lib/collab-email-links";
+import { collabEmailPath, maskedPayoutDestination } from "@/lib/collab-email-links";
 import { catalogTemplateForCollab } from "@/lib/email-live";
 
 const APP = path.join(process.cwd(), "src/app");
@@ -61,8 +61,10 @@ describe("collaboration email links", () => {
   });
 
   it("masks the payout destination", () => {
-    assert.equal(maskedStripeDestination("acct_1ABCDEFwxyz"), "Stripe payout account ••••wxyz");
-    assert.equal(maskedStripeDestination(""), "");
+    assert.equal(maskedPayoutDestination("stripe", "acct_1ABCDEFwxyz"), "Stripe payout account ••••wxyz");
+    assert.equal(maskedPayoutDestination("airwallex", "acct_awx_9876"), "Airwallex payout account ••••9876");
+    assert.equal(maskedPayoutDestination("stripe", "not-an-account"), "");
+    assert.equal(maskedPayoutDestination("stripe", ""), "");
   });
 });
 
@@ -73,7 +75,8 @@ describe("collaboration email figures", () => {
     const { collabMoneyVars, milestonePayoutFacts } = await import("@/lib/collab-email-links");
     const stamp = Date.now().toString(36);
     const creator = await prisma.creator.create({ data: { slug: `mail-${stamp}`, displayName: "Mail Test" } as never });
-    await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, stripeConnectAccountId: "acct_mailtest1234" } as never });
+    await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id } });
+    await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_mailtest1234" } });
     const funding = await prisma.collaborationFunding.create({
       data: {
         jurisdictionCode: "US",

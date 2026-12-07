@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { normalizedBudget } from "./business";
-import { payoutProfileReady } from "./influencer-payout-ready";
+import { payoutAccountsReady } from "./influencer-payout-ready";
 
 const read = (file: string) => readFileSync(file, "utf8");
 
@@ -17,13 +17,15 @@ describe("agreement and money gates (recorded journey breaks)", () => {
     assert.match(read("src/components/account/request-editor.tsx"), /Enter the budget as a number/);
   });
 
-  it("treats an influencer as payable only with a connected, not-unverified payout account", () => {
-    assert.equal(payoutProfileReady(null), false);
-    assert.equal(payoutProfileReady({ providerConnectedAccountId: "acct_1", primaryStatus: "UNVERIFIED" }), false);
-    assert.equal(payoutProfileReady({ providerConnectedAccountId: "acct_1", primaryStatus: "VERIFIED" }), true);
+  it("treats an influencer as payable only with a gateway account the gateway accepted", () => {
+    assert.equal(payoutAccountsReady(null), false);
+    assert.equal(payoutAccountsReady([]), false);
+    assert.equal(payoutAccountsReady([{ gateway: "airwallex", externalAccountId: "acct_1", status: "UNVERIFIED" }]), false);
+    assert.equal(payoutAccountsReady([{ gateway: "airwallex", externalAccountId: "acct_1", status: "PENDING" }]), true);
+    assert.equal(payoutAccountsReady([{ gateway: "airwallex", externalAccountId: "acct_1", status: "RESTRICTED" }]), false);
     // A Stripe account is ready only once Stripe has verified it.
-    assert.equal(payoutProfileReady({ stripeConnectAccountId: "acct_2", primaryStatus: "PENDING" }), false);
-    assert.equal(payoutProfileReady({ stripeConnectAccountId: "acct_2", primaryStatus: "VERIFIED" }), true);
+    assert.equal(payoutAccountsReady([{ gateway: "stripe", externalAccountId: "acct_2", status: "PENDING" }]), false);
+    assert.equal(payoutAccountsReady([{ gateway: "stripe", externalAccountId: "acct_2", status: "VERIFIED" }]), true);
   });
 
   it("refuses to fund a signed agreement for an influencer who cannot be paid, and tells them", () => {

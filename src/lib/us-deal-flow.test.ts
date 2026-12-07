@@ -51,7 +51,8 @@ describe("US signed deal: fund, hold, release to influencer and Operations", () 
       return new Response(JSON.stringify({ error: { message: `unexpected ${href}` } }), { status: 404 });
     });
     const creator = await prisma.creator.create({ data: { slug: `us-${stamp}`, displayName: "US Influencer", locationCountry: "United States" } as never });
-    await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, stripeConnectAccountId: "acct_usInfluencer", primaryStatus: "VERIFIED" } as never });
+    await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, primaryStatus: "VERIFIED" } });
+    await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_usInfluencer", status: "VERIFIED" } });
     await prisma.marketplaceSettings.upsert({
       where: { id: "default" },
       update: { operationsStripeAccountId: "acct_usOperations" },

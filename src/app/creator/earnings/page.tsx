@@ -27,6 +27,7 @@ import {
   type KycSubmissionState,
 } from "@/lib/receive-payments-checklist";
 import { stripeConnectReady } from "@/lib/stripe-admin";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccount, gatewayAccountId } from "@/lib/payout-gateway-accounts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Earnings" };
@@ -107,10 +108,11 @@ export default async function CreatorEarningsPage({ searchParams }: Props) {
   // Stripe decides identity and payout readiness; read it before showing status.
   const stripeNote = await (async () => {
     const own = await prisma.creator
-      .findUnique({ where: { userId: account.id }, select: { id: true, payoutProfile: { select: { stripeConnectAccountId: true, primaryStatus: true } } } })
+      .findUnique({ where: { userId: account.id }, select: { id: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } } })
       .catch(() => null);
-    if (!own?.payoutProfile?.stripeConnectAccountId) return undefined;
-    if (own.payoutProfile.primaryStatus === "VERIFIED" && !params.connected) return undefined;
+    const stripeAccount = gatewayAccount(own?.payoutGatewayAccounts, "stripe");
+    if (!own || !stripeAccount) return undefined;
+    if (stripeAccount.status === "VERIFIED" && !params.connected) return undefined;
     const { refreshCreatorConnectStatus, requirementLabels } = await import("@/lib/stripe-connect-status");
     const reading = await refreshCreatorConnectStatus(own.id).catch(() => null);
     if (!reading?.ok) return undefined;
@@ -136,10 +138,9 @@ export default async function CreatorEarningsPage({ searchParams }: Props) {
               slug: true,
               locationCountry: true,
               identityVerified: true,
+              payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT },
               payoutProfile: {
                 select: {
-                  stripeConnectAccountId: true,
-                  providerConnectedAccountId: true,
                   primaryCountryCode: true,
                   primaryStatus: true,
                   secondaryStatus: true,
@@ -190,8 +191,8 @@ export default async function CreatorEarningsPage({ searchParams }: Props) {
       : Promise.resolve(null),
   ]);
 
-  const hasConnectAccount = Boolean(identity?.creator?.payoutProfile?.stripeConnectAccountId);
-  const hasProviderAccount = Boolean(identity?.creator?.payoutProfile?.providerConnectedAccountId);
+  const hasConnectAccount = Boolean(gatewayAccountId(identity?.creator?.payoutGatewayAccounts, "stripe"));
+  const hasProviderAccount = Boolean(gatewayAccountId(identity?.creator?.payoutGatewayAccounts, "airwallex"));
   const hasVerifiedPayoutMethod =
     identity?.creator?.payoutProfile?.primaryStatus === "VERIFIED" ||
     identity?.creator?.payoutProfile?.primaryStatus === "PENDING" ||

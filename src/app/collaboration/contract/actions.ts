@@ -52,6 +52,7 @@ import {
   teamMemberReadiness,
   wizardParties,
 } from "@/lib/team-proposal";
+import { loadGatewayAccounts } from "@/lib/payout-gateway-accounts";
 
 const BASE = "/collaboration/contract";
 
@@ -258,20 +259,12 @@ export async function actionSubmitContractWizard(formData: FormData) {
     }
   }
 
-  const payoutProfile = dbCreator
-    ? await prisma.influencerPayoutProfile
-        .findUnique({
-          where: { creatorId: dbCreator.id },
-          select: { stripeConnectAccountId: true, providerConnectedAccountId: true },
-        })
-        .catch(() => null)
-    : null;
+  const gatewayAccounts = dbCreator ? await loadGatewayAccounts(dbCreator.id).catch(() => []) : [];
   const routeGateInput = {
     providerCode: route?.providerCode,
     providerName: route?.providerName,
     routeReady: Boolean(route?.ready),
-    stripeConnectAccountId: payoutProfile?.stripeConnectAccountId,
-    providerConnectedAccountId: payoutProfile?.providerConnectedAccountId,
+    accounts: gatewayAccounts,
   };
   let gates = evaluatePreContractGates({
     businessName,

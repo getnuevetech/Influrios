@@ -329,6 +329,7 @@ model Creator {
   shortLinks            ShortLink[]
   campaignLinks         CampaignLink[]
   payoutProfile         InfluencerPayoutProfile?
+  payoutGatewayAccounts PayoutGatewayAccount[]
   mentorshipProfile     MentorshipProfile?
   mentorshipAsMentor    MentorshipRequest[]      @relation("MentorshipMentor")
   mentorshipAsMentee    MentorshipRequest[]      @relation("MentorshipMentee")
@@ -379,26 +380,43 @@ model MentorshipRequest {
 
 /// Collab OS P5 — influencer payout methods + Global Payout Ready.
 model InfluencerPayoutProfile {
-  id                         String   @id @default(cuid())
-  creatorId                  String   @unique
-  creator                    Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  primaryMethod              String   @default("local_bank")
-  primaryLabel               String   @default("Local bank")
-  primaryStatus              String   @default("UNVERIFIED")
-  primaryCountryCode         String?
-  primaryCurrency            String?
-  secondaryMethod            String?
-  secondaryLabel             String?
-  secondaryStatus            String   @default("UNVERIFIED")
-  secondaryCountryCode       String?
-  secondaryCurrency          String?
-  globalPayoutReady          Boolean  @default(false)
-  /// Stripe Connect account id (acct_). Required before a Stripe corridor is ROUTE_READY.
-  stripeConnectAccountId     String?
-  /// Connected-account reference for the collaboration payout rail. Release splits pay this account.
-  providerConnectedAccountId String?
-  updatedAt                  DateTime @updatedAt
-  createdAt                  DateTime @default(now())
+  id                   String   @id @default(cuid())
+  creatorId            String   @unique
+  creator              Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  primaryMethod        String   @default("local_bank")
+  primaryLabel         String   @default("Local bank")
+  primaryStatus        String   @default("UNVERIFIED")
+  primaryCountryCode   String?
+  primaryCurrency      String?
+  secondaryMethod      String?
+  secondaryLabel       String?
+  secondaryStatus      String   @default("UNVERIFIED")
+  secondaryCountryCode String?
+  secondaryCurrency    String?
+  globalPayoutReady    Boolean  @default(false)
+  updatedAt            DateTime @updatedAt
+  createdAt            DateTime @default(now())
+}
+
+/// An influencer's account on one payment gateway. Nothing on the influencer record names a gateway:
+/// a country's gateway decides which link is used, and an influencer can hold links on several gateways.
+model PayoutGatewayAccount {
+  id                String    @id @default(cuid())
+  creatorId         String
+  creator           Creator   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  /// Gateway code, for example stripe or airwallex.
+  gateway           String
+  externalAccountId String
+  /// connected | ledger | withdrawal | full
+  accountType       String    @default("connected")
+  /// UNVERIFIED | PENDING | VERIFIED | RESTRICTED, as the gateway last reported it.
+  status            String    @default("UNVERIFIED")
+  verifiedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([creatorId, gateway])
+  @@index([gateway, externalAccountId])
 }
 
 /// Collab OS P5 — Country Activation Matrix for collaboration corridors.

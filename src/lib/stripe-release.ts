@@ -10,6 +10,7 @@
  * only after Stripe returns the transfer object. Idempotency keys make retries safe.
  */
 import { prisma } from "@/lib/db";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
 
 const ACCOUNT = /^acct_[A-Za-z0-9]+$/;
 const CHECKOUT_SESSION = /^cs_[A-Za-z0-9_]+$/;
@@ -190,9 +191,9 @@ export async function releaseMilestoneOnStripe(input: { fundingId: string; miles
   if (!funding) return { ok: false as const, error: "Funding not found.", configured: true as const };
   const creator = await prisma.creator.findUnique({
     where: { slug: funding.creatorSlug },
-    select: { id: true, payoutProfile: { select: { stripeConnectAccountId: true } } },
+    select: { id: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
   });
-  const influencerAccount = creator?.payoutProfile?.stripeConnectAccountId?.trim() ?? "";
+  const influencerAccount = gatewayAccountId(creator?.payoutGatewayAccounts, "stripe");
   if (!creator || !ACCOUNT.test(influencerAccount)) {
     return { ok: false as const, error: "The influencer has not finished Stripe payout setup.", configured: true as const };
   }

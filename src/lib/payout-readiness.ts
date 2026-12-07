@@ -353,12 +353,16 @@ export async function computePayoutReadiness(input: {
   const gateway = countryCode ? routes.find((row) => row.countryCode === countryCode) ?? null : null;
 
   const collection = (corridor?.collectionProviderCode ?? "").trim().toLowerCase();
-  // A saved Stripe account is not Ready: Stripe must report it verified (mirrored in primaryStatus).
+  const { gatewayAccountReady, gatewayAccountId, hasAnyGatewayAccount, loadGatewayAccounts } = await import(
+    "@/lib/payout-gateway-accounts"
+  );
+  const accounts = await loadGatewayAccounts(input.creatorId);
+  // The country's gateway decides which account counts. A Stripe account must be verified by Stripe.
   const connectedAccountReady =
     collection === "stripe"
-      ? Boolean(profile.stripeConnectAccountId?.trim()) && profile.primaryStatus === "VERIFIED"
+      ? gatewayAccountReady(accounts, "stripe")
       : isConnectedAccountCollectionProvider(collection)
-        ? Boolean(profile.providerConnectedAccountId?.trim())
+        ? Boolean(gatewayAccountId(accounts, collection))
         : false;
   // Stripe / connected-account Global Payout Ready follows Connect — not a Flutterwave withdrawal brand.
   const hasVerifiedMethod =
@@ -367,8 +371,7 @@ export async function computePayoutReadiness(input: {
     connectedAccountReady;
   const submitted = profile.primaryStatus === "PENDING" || profile.secondaryStatus === "PENDING";
   const accountOnFile = Boolean(
-    profile.stripeConnectAccountId?.trim() ||
-      profile.providerConnectedAccountId?.trim() ||
+    hasAnyGatewayAccount(accounts) ||
       hasVerifiedMethod ||
       submitted,
   );

@@ -24,6 +24,7 @@ import {
   verifyAirwallexSignature,
   type AirwallexSplit,
 } from "@/lib/providers/airwallex";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId, loadGatewayAccounts, saveGatewayAccount } from "@/lib/payout-gateway-accounts";
 
 async function session() {
   const settings = await loadAirwallexConfig();
@@ -36,9 +37,9 @@ async function session() {
 async function connectedAccountForSlug(slug: string) {
   const creator = await prisma.creator.findUnique({
     where: { slug },
-    select: { payoutProfile: { select: { providerConnectedAccountId: true } } },
+    select: { payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
   });
-  return creator?.payoutProfile?.providerConnectedAccountId?.trim() || "";
+  return gatewayAccountId(creator?.payoutGatewayAccounts, "airwallex");
 }
 
 function splitMap(splits: AirwallexSplit[], splitIds: string[]) {
@@ -230,7 +231,7 @@ export async function openCreatorConnectedAccount(input: { userId: string; email
   const origin = getAppOrigin();
   const returnUrl = `${origin}/creator/earnings?connected=1#payouts`;
   const errorUrl = `${origin}/creator/earnings#payouts`;
-  let accountId = creator.payoutProfile?.providerConnectedAccountId?.trim() || "";
+  let accountId = gatewayAccountId(await loadGatewayAccounts(creator.id), "airwallex");
   let linked = Boolean(accountId);
   let url: string | undefined;
   if (!accountId) {
@@ -243,11 +244,7 @@ export async function openCreatorConnectedAccount(input: { userId: string; email
     if (!created.ok) return created;
     accountId = created.accountId;
     url = created.url;
-    await prisma.influencerPayoutProfile.upsert({
-      where: { creatorId: creator.id },
-      create: { creatorId: creator.id, providerConnectedAccountId: accountId },
-      update: { providerConnectedAccountId: accountId },
-    });
+    await saveGatewayAccount({ creatorId: creator.id, gateway: "airwallex", externalAccountId: accountId });
     linked = false;
   }
   // Hosted KYC is optional until a template id is saved. Without it, keep the prior

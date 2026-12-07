@@ -5,6 +5,7 @@ import { shareLines } from "@/lib/fx-share";
 import { resolveCreatorIdentityVerified } from "@/lib/kyc-document";
 import { computePayoutReadiness } from "@/lib/payout-readiness";
 import { collectionPayoutBlocker, collectionPayoutReady, paymentRoutes } from "@/lib/providers";
+import { loadGatewayAccounts } from "@/lib/payout-gateway-accounts";
 
 export type MemberDecision = "invited" | "accepted" | "declined";
 export type TeamMatchType = "CREATOR_TEAM" | "BUSINESS_CREATOR_TEAM";
@@ -534,20 +535,12 @@ export async function teamMemberReadiness(input: {
   const country = countryCodeFromLocation(creator.locationCountry);
   const routes = await paymentRoutes().catch(() => []);
   const route = country ? routes.find((row) => row.countryCode === country) : undefined;
-  const profile = dbCreator
-    ? await prisma.influencerPayoutProfile
-        .findUnique({
-          where: { creatorId: dbCreator.id },
-          select: { stripeConnectAccountId: true, providerConnectedAccountId: true },
-        })
-        .catch(() => null)
-    : null;
+  const gatewayAccounts = dbCreator ? await loadGatewayAccounts(dbCreator.id).catch(() => []) : [];
   const routeGateInput = {
     providerCode: route?.providerCode,
     providerName: route?.providerName,
     routeReady: Boolean(route?.ready),
-    stripeConnectAccountId: profile?.stripeConnectAccountId,
-    providerConnectedAccountId: profile?.providerConnectedAccountId,
+    accounts: gatewayAccounts,
   };
   const gates = evaluatePreContractGates({
     businessName: input.businessName,
