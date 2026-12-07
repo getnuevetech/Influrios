@@ -1,12 +1,13 @@
 /**
- * Sanctions screening against the public UN, US (OFAC SDN), UK and EU consolidated lists.
+ * Sanctions screening against the public UN, US (OFAC SDN), UK, EU, Canadian, Swiss and Nigerian lists,
+ * plus OpenSanctions (which aggregates many more national lists) when an API key is configured.
  * Only listed people are kept; companies and vessels are not influencers. Lists refresh daily; a name
  * is a possible match when every word of the shorter name matches a word of the other (spelling
  * variants allowed) with at least two words in common, unless both dates of birth say otherwise.
  */
 import { prisma } from "@/lib/db";
 
-export type SanctionsSource = "un" | "ofac" | "uk" | "eu";
+export type SanctionsSource = "un" | "ofac" | "uk" | "eu" | "ca" | "ch" | "ng";
 
 export const SANCTIONS_SOURCES: { source: SanctionsSource; label: string; urls: string[] }[] = [
   { source: "un", label: "UN Security Council", urls: ["https://scsanctions.un.org/resources/xml/en/consolidated.xml"] },
@@ -24,6 +25,18 @@ export const SANCTIONS_SOURCES: { source: SanctionsSource; label: string; urls: 
     label: "EU Financial Sanctions",
     urls: ["https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw"],
   },
+  {
+    source: "ca",
+    label: "Canada Autonomous Sanctions (SEMA)",
+    urls: ["https://www.international.gc.ca/world-monde/assets/office_docs/international_relations-relations_internationales/sanctions/sema-lmes.xml"],
+  },
+  {
+    source: "ch",
+    label: "Switzerland SECO",
+    urls: ["https://www.sesam.search.admin.ch/sesam-search-web/pages/downloadXmlGesamtliste.xhtml?lang=en&action=downloadXmlGesamtlisteAction"],
+  },
+  // Nigeria publishes its domestic list (beyond the UN list) only as a web page table.
+  { source: "ng", label: "Nigeria Sanctions Committee (domestic)", urls: ["https://nigsac.gov.ng/IndSancList"] },
 ];
 
 export type SanctionsRecord = {
@@ -315,6 +328,118 @@ export function parseUn(xml: string): SanctionsRecord[] {
   return people;
 }
 
+const decodeEntities = (value: string) =>
+  value
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&amp;/g, "&")
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+
+/** Canada SEMA XML: one <record> per listing; people have given and last names, entities and ships do not. */
+export function parseCanada(xml: string): SanctionsRecord[] {
+  const people: SanctionsRecord[] = [];
+  for (const match of xml.matchAll(/<record>([\s\S]*?)<\/record>/g)) {
+    const block = match[1]!;
+    if (xmlText(block, "EntityOrShip-EntiteOuNavire")[0]) continue;
+    const given = xmlText(block, "GivenName-Prenom")[0] ?? "";
+    const last = xmlText(block, "LastName-NomDeFamille")[0] ?? "";
+    const name = `${given} ${last}`.trim();
+    if (!name) continue;
+    const country = xmlText(block, "Country-Pays")[0] ?? "";
+    const schedule = xmlText(block, "Schedule-Annexe")[0] ?? "";
+    const item = xmlText(block, "Item-NumeroDarticle")[0] ?? "";
+    const names = [name];
+    for (const alias of xmlText(block, "Aliases-Alias")) for (const part of alias.split(/[;,]/)) if (part.trim()) pushUnique(names, part.trim());
+    const dobs = xmlText(block, "DateOfBirthOrShipBuildDate-DateDeNaissanceOuDateDeConstructionDuNavire").filter(Boolean);
+    people.push({
+      source: "ca",
+      sourceId: `${country.split("/")[0]!.trim()}-${schedule}-${item}`.replace(/\s+/g, ""),
+      primaryName: name,
+      names,
+      dobs,
+      countries: [],
+      programme: country,
+    });
+  }
+  return people;
+}
+
+const attr = (tag: string, name: string) => tag.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
+
+/** One <name> element: its parts in order, plus the same name with Latin-script spelling variants. */
+function swissNames(nameBlock: string) {
+  const parts = [...nameBlock.matchAll(/<name-part ([^>]*)>([\s\S]*?)<\/name-part>/g)]
+    .map((part) => ({
+      order: Number(attr(part[1]!, "order")) || 0,
+      value: decodeEntities(part[2]!.match(/<value>([^<]*)<\/value>/)?.[1] ?? "").trim(),
+      latin: [...part[2]!.matchAll(/<spelling-variant ([^>]*)>([^<]*)<\/spelling-variant>/g)]
+        .filter((variant) => attr(variant[1]!, "script") === "LATN")
+        .map((variant) => decodeEntities(variant[2]!).trim()),
+    }))
+    .sort((a, b) => a.order - b.order);
+  const main = parts.map((part) => part.value).filter(Boolean).join(" ");
+  const variant = parts.map((part) => part.latin[0] || part.value).filter(Boolean).join(" ");
+  return [main, variant].filter(Boolean);
+}
+
+/** Switzerland SECO XML: <target> per listing; people are <individual>; de-listed targets are dropped. */
+export function parseSwiss(xml: string): SanctionsRecord[] {
+  const people: SanctionsRecord[] = [];
+  for (const match of xml.matchAll(/<target ssid="(\d+)">([\s\S]*?)<\/target>/g)) {
+    const block = match[2]!;
+    if (/modification-type="de-listed"/.test(block)) continue;
+    const individual = block.match(/<individual[^>]*>([\s\S]*?)<\/individual>/)?.[1];
+    if (!individual) continue;
+    const names: string[] = [];
+    let primary = "";
+    for (const nameMatch of individual.matchAll(/<name ([^>]*)>([\s\S]*?)<\/name>/g)) {
+      const found = swissNames(nameMatch[2]!);
+      if (!primary && attr(nameMatch[1]!, "name-type") === "primary-name") primary = found[0] ?? "";
+      for (const name of found) pushUnique(names, name);
+    }
+    primary ||= names[0] ?? "";
+    if (!primary) continue;
+    const dobs: string[] = [];
+    for (const dob of individual.matchAll(/<day-month-year ([^>]*)\/>/g)) {
+      const year = attr(dob[1]!, "year");
+      const month = attr(dob[1]!, "month");
+      const day = attr(dob[1]!, "day");
+      if (year) pushUnique(dobs, month && day ? `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}` : year);
+    }
+    const prior = people.find((row) => row.sourceId === match[1]!);
+    if (prior) {
+      // The same target can appear under more than one programme: one entry, all its names and dates.
+      for (const name of names) pushUnique(prior.names, name);
+      for (const dob of dobs) pushUnique(prior.dobs, dob);
+      continue;
+    }
+    people.push({ source: "ch", sourceId: match[1]!, primaryName: primary, names, dobs, countries: [], programme: "" });
+  }
+  return people;
+}
+
+/** Nigeria Sanctions Committee list page: table rows of name, reference and date; people link to IndSancDetails. */
+export function parseNigeria(html: string): SanctionsRecord[] {
+  const people: SanctionsRecord[] = [];
+  for (const row of html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
+    const block = row[1]!;
+    const link = block.match(/href="\/IndSancDetails\?id=(\d+)"/);
+    if (!link) continue;
+    const cells = [...block.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((cell) => decodeEntities(cell[1]!.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim());
+    const name = cells[1] ?? "";
+    const reference = (cells[2] ?? "").replace(/[\s-]+$/, "");
+    if (!name) continue;
+    // Individual references carry "i." (NLISWi.24); group listings (NLBDG, NLIPB) sit in the same table.
+    if (reference && !/i\.\s*\d+/i.test(reference)) continue;
+    // Reference numbers repeat across listing rounds; the site's own id keeps each row distinct.
+    people.push({ source: "ng", sourceId: `${reference || "IND"}-${link[1]}`, primaryName: name, names: [name], dobs: [], countries: ["NG"], programme: `Nigeria domestic ${reference}`.trim() });
+  }
+  return people;
+}
+
 // ---------- refresh ----------
 
 export type Fetcher = (url: string) => Promise<string>;
@@ -331,6 +456,9 @@ async function parseSource(source: SanctionsSource, fetcher: Fetcher): Promise<S
   if (source === "ofac") return parseOfac(texts[0]!, texts[1] ?? "");
   if (source === "uk") return parseUk(texts[0]!);
   if (source === "eu") return parseEu(texts[0]!);
+  if (source === "ca") return parseCanada(texts[0]!);
+  if (source === "ch") return parseSwiss(texts[0]!);
+  if (source === "ng") return parseNigeria(texts[0]!);
   return parseUn(texts[0]!);
 }
 
@@ -431,10 +559,54 @@ export type SanctionsMatch = {
   programme: string;
 };
 
+/** OpenSanctions is used only with an API key (a commercial licence; free keys are for non-profit use). */
+export function openSanctionsKey() {
+  return (process.env.OPENSANCTIONS_API_KEY ?? "").trim();
+}
+
+/**
+ * OpenSanctions /match against its "sanctions" collection (hundreds of national lists, African ones
+ * included). Its own matcher scores the result; only results it calls a match, or that score 0.7 or more,
+ * are kept. Throws when the service cannot answer, so a screening never passes silently.
+ */
+export async function screenOpenSanctions(
+  input: { name: string; dateOfBirth?: string; nationality?: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<SanctionsMatch[]> {
+  const key = openSanctionsKey();
+  if (!key) return [];
+  const properties: Record<string, string[]> = { name: [input.name] };
+  if (input.dateOfBirth) properties.birthDate = [input.dateOfBirth];
+  if (input.nationality) properties.nationality = [input.nationality];
+  const response = await fetchImpl("https://api.opensanctions.org/match/sanctions?limit=10", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `ApiKey ${key}` },
+    body: JSON.stringify({ queries: { person: { schema: "Person", properties } } }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`OpenSanctions answered ${response.status}.`);
+  const payload = (await response.json()) as {
+    responses?: Record<string, { results?: { id: string; caption: string; score?: number; match?: boolean; datasets?: string[]; properties?: Record<string, string[]> }[] }>;
+  };
+  return (payload.responses?.person?.results ?? [])
+    .filter((row) => row.match === true || (row.score ?? 0) >= 0.7)
+    .map((row) => ({
+      source: "opensanctions",
+      sourceId: row.id,
+      listedName: row.caption,
+      matchedName: row.properties?.name?.[0] ?? row.caption,
+      score: Math.round((row.score ?? 0) * 100) / 100,
+      dobs: row.properties?.birthDate ?? [],
+      countries: row.properties?.nationality ?? row.properties?.country ?? [],
+      programme: (row.datasets ?? []).join(", ").slice(0, 300),
+    }));
+}
+
 /** Screen one person. Returns possible matches, best first. */
 export async function screenPerson(input: { name: string; dateOfBirth?: string }): Promise<SanctionsMatch[]> {
   const tokens = nameTokens(input.name);
   if (tokens.length === 0) return [];
+  const external = await screenOpenSanctions(input);
   const candidates = await prisma.sanctionsName.findMany({
     where: { keys: { hasSome: nameKeys(tokens) } },
     include: { entry: true },
@@ -458,7 +630,7 @@ export async function screenPerson(input: { name: string; dateOfBirth?: string }
       programme: row.entry.programme,
     });
   }
-  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 10);
+  return [...best.values(), ...external].sort((a, b) => b.score - a.score).slice(0, 10);
 }
 
 /** Lists are loaded when at least one source refreshed successfully. */

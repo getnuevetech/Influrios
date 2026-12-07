@@ -101,7 +101,17 @@ export async function screenKycSubmission(submissionId: string, now = new Date()
     await prisma.creatorKycSubmission.update({ where: { id: submission.id }, data: { sanctionsStatus: "not_screened" } });
     return { status: "not_screened" as const, matches: [] };
   }
-  const matches = await screenPerson({ name: submission.legalName, dateOfBirth: submission.dateOfBirth });
+  let matches: Awaited<ReturnType<typeof screenPerson>>;
+  try {
+    matches = await screenPerson({ name: submission.legalName, dateOfBirth: submission.dateOfBirth });
+  } catch (error) {
+    // A screening source that cannot answer never counts as clear.
+    await prisma.creatorKycSubmission.update({ where: { id: submission.id }, data: { sanctionsStatus: "not_screened" } });
+    await prisma.auditLog
+      .create({ data: { actor: "system", action: "kyc.sanctions_screen_failed", objectType: "CreatorKycSubmission", objectId: submission.id, after: { error: error instanceof Error ? error.message : "Screening failed." } } })
+      .catch(() => undefined);
+    return { status: "not_screened" as const, matches: [] };
+  }
   const status = matches.length > 0 ? ("possible_match" as const) : ("clear" as const);
   await prisma.creatorKycSubmission.update({
     where: { id: submission.id },
