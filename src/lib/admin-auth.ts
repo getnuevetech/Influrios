@@ -87,6 +87,7 @@ export const ADMIN_PERMISSIONS = [
   "listings.edit",
   "kyc.view",
   "kyc.review",
+  "kyc.sanctions_override",
   "tax.view",
   "tax.edit",
   "discounts.view",
@@ -483,7 +484,12 @@ export const ADMIN_PERMISSION_GROUPS: {
     description: "Identity verification for influencer payouts",
     permissions: [
       { id: "kyc.view", label: "View KYC", hint: "Open KYC settings and submissions" },
-      { id: "kyc.review", label: "Review KYC", hint: "Approve or reject KYC, set requirements and the KYC gateway" },
+      { id: "kyc.review", label: "Review KYC", hint: "Approve or reject KYC, set requirements, override document and name checks" },
+      {
+        id: "kyc.sanctions_override",
+        label: "Override sanctions matches",
+        hint: "Clear or confirm a possible sanctions match so payouts can go ahead or stay stopped",
+      },
     ],
   },
   {

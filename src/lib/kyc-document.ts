@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
 import { prisma } from "@/lib/db";
+import { decryptKycFile, encryptKycFile, isEncryptedKycFile } from "@/lib/kyc-crypto";
 
 const KYC_DIR = path.join(process.cwd(), "data", "kyc");
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -15,7 +16,47 @@ export type KycRequirementView = {
   label: string;
   required: boolean;
   sortOrder: number;
+  /** Country codes this requirement is for; empty means the default list. */
+  countryCodes: string[];
+  requiresExpiry: boolean;
 };
+
+export function parseCountryCodes(value: string | string[] | null | undefined) {
+  const list = Array.isArray(value) ? value : (value ?? "").split(",");
+  return [...new Set(list.map((code) => code.trim().toUpperCase()).filter((code) => /^[A-Z]{2}$/.test(code)))].sort();
+}
+
+/**
+ * The requirements one country uses: its own list when it has one, otherwise the default list
+ * (requirements without countries). With no country, every requirement (the admin view).
+ */
+export function requirementsForCountry<T extends { countryCodes: string[] }>(rows: T[], countryCode?: string | null) {
+  const code = (countryCode ?? "").trim().toUpperCase();
+  if (!code) return rows;
+  const own = rows.filter((row) => row.countryCodes.includes(code));
+  return own.length > 0 ? own : rows.filter((row) => row.countryCodes.length === 0);
+}
+
+/** YYYY-MM-DD for a real calendar date, or null. */
+export function isoDate(value: string | null | undefined) {
+  const text = (value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const date = new Date(`${text}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text ? null : date;
+}
+
+/** The legal name and date of birth document KYC always asks for. */
+export function identityFieldError(input: { legalName: string; dateOfBirth: string; now?: Date }) {
+  const name = input.legalName.trim().replace(/\s+/g, " ");
+  if (name.split(" ").filter((word) => word.length >= 1).length < 2) return "Enter your full legal name, first and last name.";
+  if (name.length > 120) return "The legal name is too long.";
+  const dob = isoDate(input.dateOfBirth);
+  if (!dob) return "Enter your date of birth.";
+  const now = input.now ?? new Date();
+  const age = (now.getTime() - dob.getTime()) / (365.25 * 86_400_000);
+  if (age < 13 || age > 120) return "Check your date of birth.";
+  return null;
+}
 
 export function kycRequirementKind(value: string | null | undefined): KycRequirementKind | null {
   const kind = (value ?? "").trim();
@@ -56,23 +97,47 @@ function extensionFor(type: string) {
   return "jpg";
 }
 
-export async function listKycRequirements(): Promise<KycRequirementView[]> {
+export async function listKycRequirements(countryCode?: string | null): Promise<KycRequirementView[]> {
   const rows = await prisma.kycDocumentRequirement.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
-  return rows.flatMap((row) => {
+  const views = rows.flatMap((row) => {
     const kind = kycRequirementKind(row.kind);
     if (!kind) return [];
-    return [{ id: row.id, kind, label: row.label, required: row.required, sortOrder: row.sortOrder }];
+    return [
+      {
+        id: row.id,
+        kind,
+        label: row.label,
+        required: row.required,
+        sortOrder: row.sortOrder,
+        countryCodes: parseCountryCodes(row.countryCodes),
+        requiresExpiry: kind === "document" && row.requiresExpiry,
+      },
+    ];
   });
+  return requirementsForCountry(views, countryCode);
 }
 
-export async function addKycRequirement(input: { kind: string; label: string; required: boolean }) {
+export async function addKycRequirement(input: {
+  kind: string;
+  label: string;
+  required: boolean;
+  countryCodes?: string[];
+  requiresExpiry?: boolean;
+}) {
   const kind = kycRequirementKind(input.kind);
   if (!kind) throw new Error("Choose a detail or a document.");
   const label = input.label.trim().slice(0, 80);
   if (!label) throw new Error("Enter a name for this requirement.");
   const count = await prisma.kycDocumentRequirement.count();
   return prisma.kycDocumentRequirement.create({
-    data: { kind, label, required: input.required, sortOrder: count },
+    data: {
+      kind,
+      label,
+      required: input.required,
+      sortOrder: count,
+      countryCodes: parseCountryCodes(input.countryCodes ?? []).join(","),
+      requiresExpiry: kind === "document" && Boolean(input.requiresExpiry),
+    },
   });
 }
 
@@ -104,7 +169,8 @@ async function saveKycFile(slug: string, requirementId: string, file: File) {
   try {
     await fs.mkdir(dir, { recursive: true });
     const name = `${requirementId}-${Date.now()}-${randomBytes(4).toString("hex")}.${extensionFor(type)}`;
-    await fs.writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
+    // Stored encrypted; the file name keeps no personal data.
+    await fs.writeFile(path.join(dir, name), encryptKycFile(Buffer.from(await file.arrayBuffer())));
     return { storagePath: `${safeSlug}/${name}`, fileName: (file.name || name).slice(0, 180) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not store the document.";
@@ -120,21 +186,37 @@ export async function readKycFile(storagePath: string) {
   if (!relative || relative.includes("..")) throw new Error("That document was not found.");
   const full = path.resolve(KYC_DIR, relative);
   if (!full.startsWith(path.resolve(KYC_DIR) + path.sep)) throw new Error("That document was not found.");
-  const bytes = await fs.readFile(full);
+  const bytes = decryptKycFile(await fs.readFile(full));
   const ext = path.extname(full).toLowerCase();
   const type =
     ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".pdf" ? "application/pdf" : "image/jpeg";
   return { bytes, type };
 }
 
+async function deleteStoredFile(storagePath: string) {
+  const relative = storagePath.replace(/\\/g, "/");
+  if (!relative || relative.includes("..")) return;
+  const full = path.resolve(KYC_DIR, relative);
+  if (!full.startsWith(path.resolve(KYC_DIR) + path.sep)) return;
+  await fs.rm(full, { force: true }).catch(() => undefined);
+}
+
 export async function submitDocumentKyc(input: {
   slug: string;
   countryCode: string;
   creatorId: string | null;
+  legalName: string;
+  dateOfBirth: string;
   details: Record<string, string>;
   files: { requirementId: string; file: File }[];
+  /** Expiry date (YYYY-MM-DD) per document requirement that asks for one. */
+  expiries?: Record<string, string>;
+  now?: Date;
 }) {
-  const requirements = await listKycRequirements();
+  const now = input.now ?? new Date();
+  const identityError = identityFieldError({ legalName: input.legalName, dateOfBirth: input.dateOfBirth, now });
+  if (identityError) throw new Error(identityError);
+  const requirements = await listKycRequirements(input.countryCode);
   if (requirements.length === 0) throw new Error("Document KYC has no required details or documents yet.");
   const existing = await prisma.creatorKycSubmission.findUnique({
     where: { creatorSlug: input.slug },
@@ -151,12 +233,30 @@ export async function submitDocumentKyc(input: {
   });
   if (missing) throw new Error(missing);
 
-  const saved: { requirementId: string; label: string; storagePath: string; fileName: string }[] = [];
+  // Documents that carry an expiry date need one in the future, for a new upload or a kept file.
+  const expiries = new Map<string, Date>();
+  for (const requirement of requirements) {
+    if (!requirement.requiresExpiry) continue;
+    const uploaded = uploads.some((item) => item.requirementId === requirement.id);
+    const keptDoc = existing?.documents.find((document) => document.requirementId === requirement.id);
+    const raw = input.expiries?.[requirement.id] ?? "";
+    if (!uploaded && !keptDoc) continue;
+    if (!raw.trim() && keptDoc?.expiresAt && !uploaded) {
+      if (keptDoc.expiresAt <= now) throw new Error(`${requirement.label} has expired. Upload a new one with its expiry date.`);
+      continue;
+    }
+    const date = isoDate(raw);
+    if (!date) throw new Error(`Enter the expiry date of ${requirement.label}.`);
+    if (date <= now) throw new Error(`${requirement.label} has expired. Upload a document that is still valid.`);
+    expiries.set(requirement.id, date);
+  }
+
+  const saved: { requirementId: string; label: string; storagePath: string; fileName: string; encrypted: boolean; expiresAt: Date | null }[] = [];
   for (const item of uploads) {
     const requirement = requirements.find((row) => row.id === item.requirementId && row.kind === "document");
     if (!requirement) continue;
     const stored = await saveKycFile(input.slug, requirement.id, item.file);
-    saved.push({ requirementId: requirement.id, label: requirement.label, ...stored });
+    saved.push({ requirementId: requirement.id, label: requirement.label, ...stored, encrypted: true, expiresAt: expiries.get(requirement.id) ?? null });
   }
 
   const details: Record<string, string> = {};
@@ -176,6 +276,11 @@ export async function submitDocumentKyc(input: {
       gatewaySessionUrl: "",
       status: "submitted",
       detailsJson: details,
+      legalName: input.legalName.trim().replace(/\s+/g, " "),
+      dateOfBirth: input.dateOfBirth.trim(),
+      rejectionReason: "",
+      reviewedBy: "",
+      reviewedAt: null,
     },
     create: {
       creatorSlug: input.slug,
@@ -186,10 +291,17 @@ export async function submitDocumentKyc(input: {
       gatewaySessionUrl: "",
       status: "submitted",
       detailsJson: details,
+      legalName: input.legalName.trim().replace(/\s+/g, " "),
+      dateOfBirth: input.dateOfBirth.trim(),
     },
   });
 
   if (saved.length > 0) {
+    // A replaced document's file is deleted, not kept beside the new one.
+    const replaced = await prisma.creatorKycDocument.findMany({
+      where: { submissionId: submission.id, requirementId: { in: saved.map((item) => item.requirementId) } },
+    });
+    for (const document of replaced) await deleteStoredFile(document.storagePath);
     await prisma.creatorKycDocument.deleteMany({
       where: { submissionId: submission.id, requirementId: { in: saved.map((item) => item.requirementId) } },
     });
@@ -198,12 +310,21 @@ export async function submitDocumentKyc(input: {
     });
   }
 
+  // A kept document with a newly entered expiry date gets it.
+  for (const [requirementId, expiresAt] of expiries) {
+    if (saved.some((item) => item.requirementId === requirementId)) continue;
+    await prisma.creatorKycDocument.updateMany({ where: { submissionId: submission.id, requirementId }, data: { expiresAt } });
+  }
+
   if (input.creatorId) {
     await prisma.creator.update({
       where: { id: input.creatorId },
       data: { identityVerified: "PENDING" },
     });
   }
+  // Screened against the sanctions lists at submission; a possible match waits for admin.
+  const { screenKycSubmission } = await import("@/lib/kyc-compliance");
+  await screenKycSubmission(submission.id).catch((error) => console.error("kyc sanctions screening", error));
   return submission;
 }
 
@@ -241,13 +362,25 @@ async function applyIdentityDecision(input: {
 export async function reviewDocumentKyc(input: {
   submissionId: string;
   decision: "verified" | "rejected";
+  /** Required to reject; shown to the influencer. */
+  reason?: string;
+  actor?: string;
   /** When true, allow verifying gateway submissions manually from admin. */
   allowGateway?: boolean;
 }) {
-  const submission = await prisma.creatorKycSubmission.findUnique({ where: { id: input.submissionId } });
+  const submission = await prisma.creatorKycSubmission.findUnique({ where: { id: input.submissionId }, include: { documents: true } });
   if (!submission) throw new Error("That KYC submission was not found.");
   if (submission.kycModel !== "government_id" && !input.allowGateway) {
     throw new Error("Gateway KYC is completed by the selected gateway.");
+  }
+  const reason = (input.reason ?? "").trim().slice(0, 500);
+  if (input.decision === "rejected" && reason.length < 5) {
+    throw new Error("Give the reason for rejecting. The influencer sees it and can submit again.");
+  }
+  if (input.decision === "verified") {
+    const { kycChecksBlockingApproval } = await import("@/lib/kyc-compliance");
+    const blocking = await kycChecksBlockingApproval(submission);
+    if (blocking) throw new Error(blocking);
   }
   const creator = await applyIdentityDecision({
     creatorId: submission.creatorId,
@@ -256,8 +389,57 @@ export async function reviewDocumentKyc(input: {
   });
   await prisma.creatorKycSubmission.update({
     where: { id: submission.id },
-    data: { status: input.decision, creatorId: creator?.id ?? submission.creatorId },
+    data: {
+      status: input.decision,
+      creatorId: creator?.id ?? submission.creatorId,
+      rejectionReason: input.decision === "rejected" ? reason : "",
+      reviewedBy: (input.actor ?? "").slice(0, 120),
+      reviewedAt: new Date(),
+    },
   });
+}
+
+/**
+ * Delete uploaded files a set number of days after the decision (verified or rejected), keeping the
+ * decision record and each document's label and expiry date.
+ */
+export async function purgeDecidedKycDocuments(input: { now?: Date; retentionDays?: number; limit?: number } = {}) {
+  const now = input.now ?? new Date();
+  const days =
+    input.retentionDays ??
+    (await prisma.marketplaceSettings.findUnique({ where: { id: "default" }, select: { kycDocumentRetentionDays: true } }).catch(() => null))
+      ?.kycDocumentRetentionDays ??
+    90;
+  const cutoff = new Date(now.getTime() - Math.max(1, days) * 86_400_000);
+  const due = await prisma.creatorKycDocument.findMany({
+    where: { purgedAt: null, submission: { status: { in: ["verified", "rejected"] }, reviewedAt: { lte: cutoff } } },
+    take: input.limit ?? 200,
+  });
+  for (const document of due) {
+    await deleteStoredFile(document.storagePath);
+    await prisma.creatorKycDocument.update({ where: { id: document.id }, data: { purgedAt: now, storagePath: "" } });
+  }
+  return { purged: due.length };
+}
+
+/** Encrypt files stored before encryption was added. Safe to run repeatedly. */
+export async function encryptLegacyKycFiles(limit = 100) {
+  const rows = await prisma.creatorKycDocument.findMany({ where: { encrypted: false, purgedAt: null, storagePath: { not: "" } }, take: limit });
+  let encrypted = 0;
+  for (const row of rows) {
+    const relative = row.storagePath.replace(/\\/g, "/");
+    const full = path.resolve(KYC_DIR, relative);
+    if (relative.includes("..") || !full.startsWith(path.resolve(KYC_DIR) + path.sep)) continue;
+    try {
+      const bytes = await fs.readFile(full);
+      if (!isEncryptedKycFile(bytes)) await fs.writeFile(full, encryptKycFile(bytes));
+      await prisma.creatorKycDocument.update({ where: { id: row.id }, data: { encrypted: true } });
+      encrypted += 1;
+    } catch {
+      /* a missing file stays unencrypted and is reported by the admin page */
+    }
+  }
+  return { encrypted };
 }
 
 /** Stripe Identity (or admin) completion for gateway KYC sessions. */

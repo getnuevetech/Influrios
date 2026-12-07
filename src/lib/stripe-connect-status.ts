@@ -71,6 +71,12 @@ export async function refreshCreatorConnectStatus(creatorId: string) {
   const reading = connectStatusFromAccount(read.payload);
   const linkStatus = gatewayStatusFromConnect(reading.status);
   if (link.status !== linkStatus) await setGatewayAccountStatus({ creatorId, gateway: "stripe", status: linkStatus });
+  // Stripe matches the bank account to the verified person itself before it enables payouts.
+  if (linkStatus === "VERIFIED") {
+    await prisma.payoutGatewayAccount
+      .updateMany({ where: { creatorId, gateway: "stripe", nameCheck: { not: "gateway_verified" } }, data: { nameCheck: "gateway_verified" } })
+      .catch(() => undefined);
+  }
   if (profile?.primaryStatus !== reading.status) {
     const { setInfluencerPayoutMethodStatus } = await import("@/lib/payout-readiness");
     await setInfluencerPayoutMethodStatus({ creatorId, which: "primary", status: reading.status });
