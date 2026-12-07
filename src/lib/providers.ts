@@ -1,7 +1,8 @@
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { prisma } from "@/lib/db";
 import { encryptSecret, secretStatus } from "@/lib/provider-secrets";
-import { classifyStripeKey, stripePayoutRouteReady } from "@/lib/stripe-admin";
+import { classifyStripeKey } from "@/lib/stripe-admin";
+import { gatewayAccountId, gatewayNeedsInfluencerAccount, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
 
 export const AI_FUNCTIONS = [
   {
@@ -248,10 +249,6 @@ export function signingEndpointAllowed(baseUrl: string | null | undefined) {
   }
 }
 
-export function providerNeedsConnectedAccount(code: string | null | undefined) {
-  return (code ?? "").trim().toLowerCase() === "airwallex";
-}
-
 /**
  * Why collection payout is not ready for this influencer.
  * Distinguishes a missing country route from a missing creator connected account —
@@ -261,41 +258,28 @@ export function collectionPayoutBlocker(input: {
   providerCode?: string | null;
   providerName?: string | null;
   routeReady: boolean;
-  stripeConnectAccountId?: string | null;
-  providerConnectedAccountId?: string | null;
+  /** The influencer's gateway accounts. The route's gateway decides which one is needed. */
+  accounts?: readonly GatewayAccountRow[] | null;
 }): string | null {
   const code = (input.providerCode ?? "").trim().toLowerCase();
   const label = (input.providerName ?? input.providerCode ?? "payment provider").trim() || "payment provider";
   if (!input.routeReady) {
     return "No ready payment route for the influencer country.";
   }
-  if (code === "stripe") {
-    if (
-      !stripePayoutRouteReady({
-        providerCode: input.providerCode,
-        routeReady: input.routeReady,
-        stripeConnectAccountId: input.stripeConnectAccountId,
-      })
-    ) {
-      return "Influencer has not connected Stripe for payouts.";
-    }
-    return null;
-  }
-  if (providerNeedsConnectedAccount(input.providerCode)) {
-    if (!input.providerConnectedAccountId?.trim()) {
-      return `Influencer has not connected their ${label} payout account.`;
-    }
+  if (gatewayNeedsInfluencerAccount(code) && !gatewayAccountId(input.accounts, code)) {
+    return code === "stripe"
+      ? "Influencer has not connected Stripe for payouts."
+      : `Influencer has not connected their ${label} payout account.`;
   }
   return null;
 }
 
-/** Stripe corridors need acct_. This rail needs the stored connected-account reference. */
+/** The route's gateway has the influencer account it pays into (or needs none). */
 export function collectionPayoutReady(input: {
   providerCode?: string | null;
   providerName?: string | null;
   routeReady: boolean;
-  stripeConnectAccountId?: string | null;
-  providerConnectedAccountId?: string | null;
+  accounts?: readonly GatewayAccountRow[] | null;
 }) {
   return collectionPayoutBlocker(input) === null;
 }

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { airwallexMentorshipIntentBody } from "./providers/airwallex";
-import { stripeOneTimeCheckoutBody, stripePayoutRouteReady } from "./stripe-admin";
+import { stripeOneTimeCheckoutBody } from "./stripe-admin";
+import { collectionPayoutReady } from "./providers";
 import {
   EXPERIENCE_BAND_LABELS,
   experienceBandFromFollowers,
@@ -127,12 +128,16 @@ describe("paid mentorship checkout", () => {
     });
     assert.equal("holdingAccountId" in airwallex, false);
     assert.equal("funds_split" in airwallex, false);
-    assert.equal(stripePayoutRouteReady({ providerCode: "stripe", routeReady: true, stripeConnectAccountId: null }), false);
+    assert.equal(collectionPayoutReady({ providerCode: "stripe", routeReady: true, accounts: [] }), false);
     assert.equal(
-      stripePayoutRouteReady({ providerCode: "stripe", routeReady: true, stripeConnectAccountId: "acct_ready" }),
+      collectionPayoutReady({
+        providerCode: "stripe",
+        routeReady: true,
+        accounts: [{ gateway: "stripe", externalAccountId: "acct_ready", status: "PENDING" }],
+      }),
       true,
     );
-    assert.equal(stripePayoutRouteReady({ providerCode: "flutterwave", routeReady: true, stripeConnectAccountId: null }), true);
+    assert.equal(collectionPayoutReady({ providerCode: "flutterwave", routeReady: true, accounts: [] }), true);
   });
 
   it("does not create collaboration funding when paid mentoring is on", async (t) => {

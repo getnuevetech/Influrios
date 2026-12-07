@@ -44,17 +44,23 @@ describe("admin integration fields", () => {
 
   it("requires a connected account only for the collaboration payout rail", () => {
     assert.equal(
-      collectionPayoutReady({ providerCode: "airwallex", routeReady: true, providerConnectedAccountId: null }),
+      collectionPayoutReady({ providerCode: "airwallex", routeReady: true, accounts: [] }),
       false,
     );
     assert.equal(
-      collectionPayoutReady({ providerCode: "airwallex", routeReady: true, providerConnectedAccountId: "acct_creator" }),
+      collectionPayoutReady({ providerCode: "airwallex", routeReady: true, accounts: [{ gateway: "airwallex", externalAccountId: "acct_creator", status: "PENDING" }] }),
       true,
     );
     assert.equal(
-      collectionPayoutReady({ providerCode: "flutterwave", routeReady: true, providerConnectedAccountId: null }),
+      collectionPayoutReady({ providerCode: "flutterwave", routeReady: true, accounts: [] }),
       true,
     );
+  });
+
+  it("never accepts one gateway's account for another gateway's route", () => {
+    const stripeOnly = [{ gateway: "stripe", externalAccountId: "acct_stripe1", status: "VERIFIED" }];
+    assert.equal(collectionPayoutReady({ providerCode: "airwallex", routeReady: true, accounts: stripeOnly }), false);
+    assert.equal(collectionPayoutReady({ providerCode: "stripe", routeReady: true, accounts: stripeOnly }), true);
   });
 
   it("names a missing Airwallex connected account instead of blaming the country route", async () => {
@@ -64,7 +70,7 @@ describe("admin integration fields", () => {
         providerCode: "airwallex",
         providerName: "Airwallex",
         routeReady: true,
-        providerConnectedAccountId: null,
+        accounts: [],
       }) ?? "",
       /connected their Airwallex/i,
     );
@@ -73,7 +79,7 @@ describe("admin integration fields", () => {
         providerCode: "airwallex",
         providerName: "Airwallex",
         routeReady: true,
-        providerConnectedAccountId: "acct_creator",
+        accounts: [{ gateway: "airwallex", externalAccountId: "acct_creator", status: "PENDING" }],
       }),
       null,
     );
@@ -81,7 +87,7 @@ describe("admin integration fields", () => {
       collectionPayoutBlocker({
         providerCode: "airwallex",
         routeReady: false,
-        providerConnectedAccountId: null,
+        accounts: [],
       }) ?? "",
       /No ready payment route/i,
     );

@@ -1,4 +1,5 @@
-import { payoutProfileReady } from "@/lib/influencer-payout-ready";
+import { payoutAccountsReady } from "@/lib/influencer-payout-ready";
+import { GATEWAY_ACCOUNT_SELECT } from "@/lib/payout-gateway-accounts";
 import { notFound, redirect } from "next/navigation";
 import { WorkspacePanel } from "@/app/collaboration/work/[fundingId]/workspace-panel";
 import { getAccountSession } from "@/lib/accounts";
@@ -60,7 +61,7 @@ export default async function CollaborationWorkPage({ params, searchParams }: Pr
     prisma.creator
       .findUnique({
         where: { slug: funding.creatorSlug },
-        select: { displayName: true, payoutProfile: { select: { stripeConnectAccountId: true, providerConnectedAccountId: true, primaryStatus: true } } },
+        select: { displayName: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
       })
       .catch(() => null),
     prisma.milestoneSettlementV4.findMany({
@@ -136,7 +137,7 @@ export default async function CollaborationWorkPage({ params, searchParams }: Pr
           disputeOpen: Boolean(openDispute),
           payoutConfirmed: funding.entries.some((entry) => entry.milestoneId === milestone.id),
           bankPayoutConfirmed: settlements.some((row) => row.milestoneId === milestone.id && row.payoutState === "paid"),
-          payoutSetupPending: !payoutProfileReady(creator?.payoutProfile),
+          payoutSetupPending: !payoutAccountsReady(creator?.payoutGatewayAccounts),
           submissions: visible.map((row) => ({
             version: row.version,
             status: row.status,

@@ -662,19 +662,6 @@ export async function rememberStripeCustomer(userId: string | null | undefined, 
   await prisma.user.update({ where: { id }, data: { stripeCustomerId: customer } }).catch(() => undefined);
 }
 
-/** A Stripe corridor is ready only when the payout profile stores an acct_ id. */
-export function stripePayoutRouteReady(input: {
-  providerCode?: string | null;
-  routeReady: boolean;
-  stripeConnectAccountId?: string | null;
-}) {
-  if (!input.routeReady) return false;
-  if ((input.providerCode ?? "").toLowerCase() === "stripe") {
-    return Boolean(stripeAccountId(input.stripeConnectAccountId ?? ""));
-  }
-  return true;
-}
-
 /**
  * Connect onboarding uses the platform Stripe secret (Payment gateways / STRIPE_SECRET_KEY).
  * A separate connect IntegrationProvider row is optional and no longer required.
@@ -721,7 +708,8 @@ export async function openCreatorConnectOnboarding(input: {
   if (!creator) {
     return { ok: false as const, error: "Create your Influencer Card before opening payout setup. Nothing was opened." };
   }
-  let accountId = stripeAccountId(creator.payoutProfile?.stripeConnectAccountId ?? "");
+  const { gatewayAccountId, loadGatewayAccounts, saveGatewayAccount } = await import("@/lib/payout-gateway-accounts");
+  let accountId = stripeAccountId(gatewayAccountId(await loadGatewayAccounts(creator.id), "stripe"));
   if (!accountId) {
     const secret = await connectSecret();
     if (!secret) return { ok: false as const, error: "Stripe Connect is not ready. Nothing was opened." };
@@ -733,11 +721,7 @@ export async function openCreatorConnectOnboarding(input: {
     });
     if (!created.ok) return created;
     accountId = created.accountId;
-    await prisma.influencerPayoutProfile.upsert({
-      where: { creatorId: creator.id },
-      create: { creatorId: creator.id, stripeConnectAccountId: accountId },
-      update: { stripeConnectAccountId: accountId },
-    });
+    await saveGatewayAccount({ creatorId: creator.id, gateway: "stripe", externalAccountId: accountId });
   }
   return openConnectLink({ accountId, refreshUrl: input.refreshUrl, returnUrl: input.returnUrl });
 }

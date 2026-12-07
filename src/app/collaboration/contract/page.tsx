@@ -60,7 +60,6 @@ import {
   collectionPayoutBlocker,
   collectionPayoutReady,
   paymentRoutes,
-  providerNeedsConnectedAccount,
 } from "@/lib/providers";
 import {
   creatorAmountsForMilestone,
@@ -68,6 +67,7 @@ import {
   teamMemberReadiness,
   wizardParties,
 } from "@/lib/team-proposal";
+import { gatewayAccountId, gatewayNeedsInfluencerAccount, loadGatewayAccounts } from "@/lib/payout-gateway-accounts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Contract & Milestone Wizard · Influrios" };
@@ -291,27 +291,17 @@ export default async function ContractWizardPage({ searchParams }: Props) {
   const effectiveServiceLevel: ServiceLevel | "" =
     availableServiceLevels.find((level) => level === serviceLevel) ?? "";
 
-  const payoutProfile = dbCreator
-    ? await prisma.influencerPayoutProfile
-        .findUnique({
-          where: { creatorId: dbCreator.id },
-          select: { stripeConnectAccountId: true, providerConnectedAccountId: true },
-        })
-        .catch(() => null)
-    : null;
+  const gatewayAccounts = dbCreator ? await loadGatewayAccounts(dbCreator.id).catch(() => []) : [];
   const routeGateInput = {
     providerCode: route?.providerCode,
     providerName: route?.providerName,
     routeReady: Boolean(route?.ready),
-    stripeConnectAccountId: payoutProfile?.stripeConnectAccountId,
-    providerConnectedAccountId: payoutProfile?.providerConnectedAccountId,
+    accounts: gatewayAccounts,
   };
   const paymentRouteBlocker = collectionPayoutBlocker(routeGateInput);
-  const influencerAccountConnected = providerNeedsConnectedAccount(route?.providerCode)
-    ? Boolean(payoutProfile?.providerConnectedAccountId?.trim())
-    : (route?.providerCode ?? "").toLowerCase() === "stripe"
-      ? Boolean(payoutProfile?.stripeConnectAccountId?.trim())
-      : null;
+  const influencerAccountConnected = gatewayNeedsInfluencerAccount(route?.providerCode)
+    ? Boolean(gatewayAccountId(gatewayAccounts, route?.providerCode))
+    : null;
   let gates = evaluatePreContractGates({
     businessName: ws.name,
     creatorSlug: creatorSlug || "",

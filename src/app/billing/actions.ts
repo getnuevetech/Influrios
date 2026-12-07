@@ -12,6 +12,7 @@ import { annualCodeOnMonthly, displayedPriceBreakdown, formatOfferAmount, format
 import { discountCents, ineligibilityReason, normalizeDiscountCode, renewalOn, type DiscountOffer } from "@/lib/discount-codes";
 import { customerUseCount, findDiscountOffer } from "@/lib/discount-store";
 import { countryRegions, notifyTaxGap, previewConfiguredTax, subscriptionCheckoutContext } from "@/lib/tax-settings";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
 
 function subscriptionCodeQuote(input: {
   typedCode: string;
@@ -595,13 +596,8 @@ async function creatorPayoutRailGuard(userId: string) {
     where: { userId },
     select: {
       locationCountry: true,
-      payoutProfile: {
-        select: {
-          stripeConnectAccountId: true,
-          providerConnectedAccountId: true,
-          primaryCountryCode: true,
-        },
-      },
+      payoutProfile: { select: { primaryCountryCode: true } },
+      payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT },
     },
   });
   if (!creator) {
@@ -612,8 +608,8 @@ async function creatorPayoutRailGuard(userId: string) {
     fallbackCountryCode: creator.payoutProfile?.primaryCountryCode,
     stripeConnectReady: await stripeConnectReady().catch(() => false),
     providerReady: Boolean(await loadAirwallexConfig().catch(() => null)),
-    hasStripeConnectAccount: Boolean(creator.payoutProfile?.stripeConnectAccountId),
-    hasProviderAccount: Boolean(creator.payoutProfile?.providerConnectedAccountId),
+    hasStripeConnectAccount: Boolean(gatewayAccountId(creator.payoutGatewayAccounts, "stripe")),
+    hasProviderAccount: Boolean(gatewayAccountId(creator.payoutGatewayAccounts, "airwallex")),
   });
   return { ok: true as const, rail };
 }

@@ -1,4 +1,5 @@
-import { payoutProfileReady } from "@/lib/influencer-payout-ready";
+import { payoutAccountsReady } from "@/lib/influencer-payout-ready";
+import { GATEWAY_ACCOUNT_SELECT } from "@/lib/payout-gateway-accounts";
 import { notFound, redirect } from "next/navigation";
 import { CheckoutPanel } from "@/app/payments/checkout/[id]/checkout-panel";
 import { isBusinessRole } from "@/lib/account-audience";
@@ -35,7 +36,7 @@ export default async function FundingCheckoutPage({ params, searchParams }: Prop
     prisma.contractDocument.findFirst({ where: { fundingId: funding.id }, select: { status: true } }).catch(() => null),
     prisma.creator.findUnique({
       where: { slug: funding.creatorSlug },
-      select: { payoutProfile: { select: { primaryStatus: true, stripeConnectAccountId: true, providerConnectedAccountId: true } } },
+      select: { payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
     }).catch(() => null),
     prisma.paymentVerificationTask.findMany({
       where: { userId: account.id, role: "paying_business" },
@@ -72,7 +73,7 @@ export default async function FundingCheckoutPage({ params, searchParams }: Prop
       readiness={{
         signatures: contract?.status === "signed",
         businessVerification,
-        recipientReady: payoutProfileReady(recipient?.payoutProfile),
+        recipientReady: payoutAccountsReady(recipient?.payoutGatewayAccounts),
         routeRecorded: Boolean(funding.providerCode || funding.collectionProviderCode),
       }}
     />

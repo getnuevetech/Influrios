@@ -4,6 +4,7 @@
  * funding request), never a generic list. Figures come from the signed allocation and the ledger.
  */
 import { prisma } from "@/lib/db";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccount, validGatewayAccountId, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
 
 export type CollabLinkIds = { fundingId?: string | null; milestoneId?: string | null };
 
@@ -74,11 +75,19 @@ function when(date: Date | null | undefined) {
   return `${new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", dateStyle: "long", timeStyle: "short" }).format(date)} CT`;
 }
 
-/** Last four characters of a Stripe connected account, never the full id. */
-export function maskedStripeDestination(accountId: string | null | undefined) {
-  const id = accountId?.trim() ?? "";
-  if (!/^acct_[A-Za-z0-9]+$/.test(id)) return "";
-  return `Stripe payout account ••••${id.slice(-4)}`;
+/** Last four characters of the influencer's gateway payout account, never the full id. */
+export function maskedPayoutDestination(gateway: string | null | undefined, accountId: string | null | undefined) {
+  const code = (gateway ?? "").trim().toLowerCase();
+  const id = validGatewayAccountId(code, accountId);
+  if (!code || id.length < 4) return "";
+  const name = code.charAt(0).toUpperCase() + code.slice(1);
+  return `${name} payout account ••••${id.slice(-4)}`;
+}
+
+/** The account the deal's gateway pays; falls back to the influencer's only account. */
+function payoutDestinationFor(rows: readonly GatewayAccountRow[] | null | undefined, gateway: string | null | undefined) {
+  const linked = gatewayAccount(rows, gateway) ?? ((rows ?? []).length === 1 ? gatewayAccount(rows, rows?.[0]?.gateway) : null);
+  return linked ? maskedPayoutDestination(linked.gateway, linked.externalAccountId) : "";
 }
 
 export type MilestonePayoutFacts = {
@@ -97,7 +106,7 @@ export type MilestonePayoutFacts = {
 export async function milestonePayoutFacts(milestoneId: string): Promise<(MilestonePayoutFacts & { fundingId: string; creatorSlug: string; title: string; collaboration: string; business: string; status: string; approvedAt: Date | null }) | null> {
   const milestone = await prisma.fundingMilestone.findUnique({
     where: { id: milestoneId },
-    include: { funding: { select: { id: true, title: true, businessName: true, creatorSlug: true, currency: true, feeSnapshotJson: true } } },
+    include: { funding: { select: { id: true, title: true, businessName: true, creatorSlug: true, currency: true, feeSnapshotJson: true, providerCode: true, collectionProviderCode: true } } },
   });
   if (!milestone) return null;
   const funding = milestone.funding;
@@ -109,7 +118,7 @@ export async function milestonePayoutFacts(milestoneId: string): Promise<(Milest
     }),
     prisma.creator.findUnique({
       where: { slug: funding.creatorSlug },
-      select: { payoutProfile: { select: { stripeConnectAccountId: true } } },
+      select: { payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
     }),
   ]);
   const allocation = signedAllocation(funding.feeSnapshotJson, milestoneId);
@@ -138,7 +147,7 @@ export async function milestonePayoutFacts(milestoneId: string): Promise<(Milest
     paidCents,
     transferRef: last?.eventId?.startsWith("tr_") ? last.eventId : "",
     paidAt: last?.createdAt ?? null,
-    destination: maskedStripeDestination(profile?.payoutProfile?.stripeConnectAccountId),
+    destination: payoutDestinationFor(profile?.payoutGatewayAccounts, funding.collectionProviderCode || funding.providerCode),
   };
 }
 

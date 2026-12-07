@@ -49,7 +49,8 @@ describe("Stripe Connect status", () => {
       create: { countryCode: country, active: true, currency: "USD", payoutMethodsJson: ["local_bank"], kycModel: "gateway", notes: "" },
     });
     const creator = await prisma.creator.create({ data: { slug: `kyc-${stamp}`, displayName: "KYC Test", locationCountry: "Zimbabwe" } as never });
-    await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id, stripeConnectAccountId: "acct_kycTest" } as never });
+    await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id } });
+    await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_kycTest" } });
     try {
       const pending = await refreshCreatorConnectStatus(creator.id);
       assert.equal(pending.ok && pending.status, "PENDING");
