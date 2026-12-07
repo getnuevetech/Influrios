@@ -688,6 +688,38 @@ export async function createStripeExpressAccount(input: { secret: string; email?
   }
 }
 
+/**
+ * An Influrios-owned connected account for one platform role (Collection, Tax, Operations). Stripe asks
+ * for the Influrios business details once, in its own onboarding; until then it cannot receive transfers.
+ */
+export async function createStripePlatformRoleAccount(input: { role: string; email: string; country?: string }) {
+  const secret = await connectSecret();
+  if (!secret) return { ok: false as const, error: "Connect Stripe first. Nothing was created." };
+  const body = new URLSearchParams({ type: "express", "capabilities[transfers][requested]": "true", business_type: "company" });
+  body.set("email", input.email);
+  body.set("country", input.country && /^[A-Z]{2}$/.test(input.country) ? input.country : "US");
+  body.set("metadata[influrios_role]", input.role);
+  body.set("business_profile[name]", `Influrios ${input.role.charAt(0)}${input.role.slice(1).toLowerCase()}`);
+  try {
+    const payload = await stripeCall("POST", "/v1/accounts", secret, body);
+    const id = typeof payload?.id === "string" ? stripeAccountId(payload.id) : null;
+    if (!id) return { ok: false as const, error: "Stripe did not create the account. Nothing was stored." };
+    return { ok: true as const, accountId: id };
+  } catch {
+    return { ok: false as const, error: "Stripe did not create the account. Nothing was stored." };
+  }
+}
+
+/** Whether a role account can receive transfers yet: active, setup not finished, or unreadable. */
+export async function stripeRoleAccountState(accountId: string) {
+  const creds = await stripeCredentials();
+  if (!creds.ok) return "unreadable" as const;
+  const read = await stripeGet(`/v1/accounts/${accountId}`, creds.secret);
+  if (!read.ok) return "unreadable" as const;
+  const capabilities = (read.payload.capabilities ?? {}) as Record<string, unknown>;
+  return capabilities.transfers === "active" ? ("active" as const) : ("setup_needed" as const);
+}
+
 /** Opens Connect onboarding for the signed-in creator and stores acct_ on the payout profile. */
 export async function openCreatorConnectOnboarding(input: {
   userId: string;

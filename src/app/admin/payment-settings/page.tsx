@@ -94,6 +94,16 @@ export default async function PaymentSettingsPage({
               {params.saved === "operations-account" ? "Operations" : "Collection"} account saved.
             </p>
           ) : null}
+          {params.saved === "tax-moved" ? (
+            <p className="mx-auto max-w-5xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+              Waiting tax moved for {typeof params.moved === "string" ? params.moved : "0"} deal(s); the hourly check moves any rest.
+            </p>
+          ) : null}
+          {typeof params.saved === "string" && params.saved.startsWith("stripe-") ? (
+            <p className="mx-auto max-w-5xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+              Back from Stripe. The account status is shown below.
+            </p>
+          ) : null}
           {params.saved === "reconciliation" || params.saved === "explained" ? (
             <p className="mx-auto max-w-5xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
               {params.saved === "reconciliation" ? "Balance check done." : "Explanation saved."}

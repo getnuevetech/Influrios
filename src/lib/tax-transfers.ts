@@ -146,3 +146,39 @@ export async function moveDealTaxToTaxAccount(fundingId: string) {
   }
   return { ok: true as const, moved };
 }
+
+/**
+ * Funded deals whose signed tax has not all reached the Tax account, with what is still owed per party.
+ * The hourly sweep moves these; the tax report shows them as waiting in Holding.
+ */
+export async function dealTaxOwing(limit = 1000) {
+  const { TAX_TRANSFER_GATEWAYS } = await import("@/lib/providers");
+  const candidates = await prisma.collaborationFunding.findMany({
+    where: {
+      OR: [{ providerCode: { startsWith: "stripe" } }, { providerCode: { in: [...TAX_TRANSFER_GATEWAYS] } }],
+      status: { in: ["held", "completed"] },
+    },
+    select: {
+      id: true,
+      providerCode: true,
+      currency: true,
+      jurisdictionCode: true,
+      feeSnapshotJson: true,
+      entries: { where: { kind: "tax_transferred" }, select: { party: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+  return candidates
+    .map((row) => {
+      const moved = new Set(row.entries.map((entry) => entry.party));
+      const owed = dealTaxTransfers({
+        financialPlan: (row.feeSnapshotJson as { financialPlan?: unknown } | null)?.financialPlan,
+        currency: row.currency,
+        jurisdictionCode: row.jurisdictionCode,
+      }).filter((transfer) => !moved.has(transfer.party));
+      const gateway = (row.providerCode ?? "").toLowerCase().startsWith("stripe") ? "stripe" : (row.providerCode ?? "").toLowerCase();
+      return { fundingId: row.id, gateway, currency: row.currency, owedCents: owed.reduce((sum, transfer) => sum + transfer.amountCents, 0), parties: owed.map((transfer) => transfer.party) };
+    })
+    .filter((row) => row.owedCents > 0);
+}

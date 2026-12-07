@@ -1,4 +1,10 @@
-import { actionCreateAirwallexRoleAccount, actionSavePlatformAccount } from "@/app/admin/payment-settings/actions";
+import {
+  actionCreateAirwallexRoleAccount,
+  actionCreateStripeRoleAccount,
+  actionFinishStripeRoleAccount,
+  actionMoveWaitingTax,
+  actionSavePlatformAccount,
+} from "@/app/admin/payment-settings/actions";
 import { verifyCollaborationCollectionAccess } from "@/lib/collaboration-collection-access";
 import { prisma } from "@/lib/db";
 import { maskAccountId, resolveSandboxDeploymentHost, stripeCapabilityStatus } from "@/lib/payment-account-routing";
@@ -47,6 +53,17 @@ export async function AccountRolesPanel() {
     new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 10 ** (new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2));
   const savedAccount = (gateway: string, role: PlatformRole) =>
     platformAccounts.find((row) => row.gateway === gateway && row.role === role)?.externalAccountId ?? "";
+  const { stripeRoleAccountState } = await import("@/lib/stripe-admin");
+  const stripeStates = Object.fromEntries(
+    await Promise.all(
+      (["COLLECTION", "TAX", "OPERATIONS"] as const).map(async (role) => {
+        const id = savedAccount("stripe", role);
+        return [role, id ? await stripeRoleAccountState(id).catch(() => "unreadable" as const) : "missing"] as const;
+      }),
+    ),
+  ) as Record<"COLLECTION" | "TAX" | "OPERATIONS", "active" | "setup_needed" | "unreadable" | "missing">;
+  const { dealTaxOwing } = await import("@/lib/tax-transfers");
+  const stripeTaxWaiting = (await dealTaxOwing().catch(() => [])).filter((row) => row.gateway === "stripe");
   const [connections, accounts, routes] = await Promise.all([
     prisma.providerConnection.findMany({ orderBy: { updatedAt: "desc" }, take: 40 }).catch(() => []),
     prisma.providerAccount.findMany({ orderBy: { updatedAt: "desc" }, take: 40, include: { connection: true } }).catch(() => []),
@@ -104,6 +121,50 @@ export async function AccountRolesPanel() {
                           Save {PLATFORM_ROLE_LABELS[role]} account
                         </button>
                       </form>
+                      {gateway.code === "stripe" ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                          {stripeStates[role] === "missing" ? (
+                            <form action={actionCreateStripeRoleAccount}>
+                              <input type="hidden" name="role" value={role} />
+                              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
+                                Create {PLATFORM_ROLE_LABELS[role]} account in Stripe
+                              </button>
+                            </form>
+                          ) : stripeStates[role] === "setup_needed" ? (
+                            <>
+                              <span className="font-semibold text-amber-800">Stripe still needs the Influrios details before this account can receive transfers.</span>
+                              <form action={actionFinishStripeRoleAccount}>
+                                <input type="hidden" name="role" value={role} />
+                                <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">Finish setup in Stripe</button>
+                              </form>
+                            </>
+                          ) : stripeStates[role] === "active" ? (
+                            <span className="font-semibold text-emerald-800">Receives transfers.</span>
+                          ) : (
+                            <span className="text-muted">Stripe status could not be read.</span>
+                          )}
+                        </div>
+                      ) : null}
+                      {gateway.code === "stripe" && role === "TAX" && stripeTaxWaiting.length > 0 ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          <span>
+                            Tax from {stripeTaxWaiting.length} deal{stripeTaxWaiting.length === 1 ? "" : "s"} is waiting in Holding (
+                            {Object.entries(
+                              stripeTaxWaiting.reduce<Record<string, number>>((sum, row) => ({ ...sum, [row.currency]: (sum[row.currency] ?? 0) + row.owedCents }), {}),
+                            )
+                              .map(([currency, cents]) => money(cents, currency))
+                              .join(", ")}
+                            ).
+                          </span>
+                          {stripeStates.TAX === "active" ? (
+                            <form action={actionMoveWaitingTax}>
+                              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">Move waiting tax now</button>
+                            </form>
+                          ) : (
+                            <span>It moves once the Tax account can receive transfers.</span>
+                          )}
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}
