@@ -212,7 +212,6 @@ describe("payout readiness corridors (db)", () => {
         payoutMethodsJson: ["mpesa", "local_bank", "flutterwave_payout"],
         holdingEnabled: true,
         fxEnabled: true,
-        kycModel: "government_id",
         notes: "test corridor",
       },
       create: {
@@ -223,7 +222,6 @@ describe("payout readiness corridors (db)", () => {
         payoutMethodsJson: ["mpesa", "local_bank", "flutterwave_payout"],
         holdingEnabled: true,
         fxEnabled: true,
-        kycModel: "government_id",
         notes: "test corridor",
       },
     });
@@ -236,7 +234,6 @@ describe("payout readiness corridors (db)", () => {
         payoutMethodsJson: ["flutterwave_payout", "usd_bank"],
         holdingEnabled: true,
         fxEnabled: false,
-        kycModel: "government_id",
         notes: "test us corridor with legacy flutterwave method",
       },
       create: {
@@ -247,7 +244,6 @@ describe("payout readiness corridors (db)", () => {
         payoutMethodsJson: ["flutterwave_payout", "usd_bank"],
         holdingEnabled: true,
         fxEnabled: false,
-        kycModel: "government_id",
         notes: "test us corridor with legacy flutterwave method",
       },
     });

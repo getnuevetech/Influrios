@@ -1,6 +1,7 @@
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { prisma } from "@/lib/db";
 import { encryptSecret, secretStatus } from "@/lib/provider-secrets";
+import { AIRWALLEX_IDENTITY_COUNTRIES } from "@/lib/providers/airwallex";
 import { classifyStripeKey } from "@/lib/stripe-admin";
 import { gatewayAccountId, gatewayNeedsInfluencerAccount, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
 
@@ -247,6 +248,35 @@ export function signingEndpointAllowed(baseUrl: string | null | undefined) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Countries where Stripe onboards individuals to Connect accounts and verifies their identity.
+ * Source: Stripe Connect supported countries for Express accounts, December 2026.
+ */
+const STRIPE_IDENTITY_COUNTRIES = [
+  "AE", "AT", "AU", "BE", "BG", "BR", "CA", "CH", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GB", "GI", "GR", "HK",
+  "HR", "HU", "IE", "IT", "JP", "LI", "LT", "LU", "LV", "MT", "MX", "MY", "NL", "NO", "NZ", "PL", "PT", "RO", "SE", "SG",
+  "SI", "SK", "TH", "US",
+] as const;
+
+export type GatewayKycCoverage = {
+  name: string;
+  /** Countries where the gateway runs a full identity check. */
+  countries: readonly string[];
+  /** Influrios can open and read that check today. A gateway that offers KYC but is not connected falls back to document upload. */
+  connected: boolean;
+};
+
+/** Which gateways verify identity, where, and whether Influrios is connected to that check. Unknown gateways offer none. */
+export function gatewayKycCoverage(code: string | null | undefined): GatewayKycCoverage | null {
+  const gateway = (code ?? "").trim().toLowerCase();
+  if (gateway === "stripe") return { name: "Stripe", countries: STRIPE_IDENTITY_COUNTRIES, connected: true };
+  if (gateway === "airwallex") {
+    // Connected in the Airwallex accounts and KYC phase; until then these countries use document upload.
+    return { name: "Airwallex", countries: AIRWALLEX_IDENTITY_COUNTRIES, connected: false };
+  }
+  return null;
 }
 
 /**

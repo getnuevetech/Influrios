@@ -42,13 +42,19 @@ describe("Stripe Connect status", () => {
         { status: 200 },
       ),
     );
-    const country = "ZW";
-    await prisma.countryActivationCorridor.upsert({
+    // Luxembourg routed to Stripe: Stripe verifies identity there, so Stripe's check is the KYC.
+    const country = "LU";
+    const existingStripe = await prisma.integrationProvider.findFirst({ where: { kind: "payment", code: "stripe" } });
+    const stripe =
+      existingStripe ??
+      (await prisma.integrationProvider.create({ data: { kind: "payment", code: "stripe", name: "Stripe", enabled: false } }));
+    const priorRoute = await prisma.paymentCountryRoute.findUnique({ where: { countryCode: country } });
+    await prisma.paymentCountryRoute.upsert({
       where: { countryCode: country },
-      update: { kycModel: "gateway" },
-      create: { countryCode: country, active: true, currency: "USD", payoutMethodsJson: ["local_bank"], kycModel: "gateway", notes: "" },
+      update: { providerId: stripe.id },
+      create: { countryCode: country, providerId: stripe.id },
     });
-    const creator = await prisma.creator.create({ data: { slug: `kyc-${stamp}`, displayName: "KYC Test", locationCountry: "Zimbabwe" } as never });
+    const creator = await prisma.creator.create({ data: { slug: `kyc-${stamp}`, displayName: "KYC Test", locationCountry: "Luxembourg" } as never });
     await prisma.influencerPayoutProfile.create({ data: { creatorId: creator.id } });
     await prisma.payoutGatewayAccount.create({ data: { creatorId: creator.id, gateway: "stripe", externalAccountId: "acct_kycTest" } });
     try {
@@ -75,7 +81,8 @@ describe("Stripe Connect status", () => {
       else process.env.STRIPE_SECRET_KEY = previousKey;
       await prisma.creatorKycSubmission.deleteMany({ where: { creatorSlug: creator.slug } });
       await prisma.creator.delete({ where: { id: creator.id } }).catch(() => undefined);
-      await prisma.countryActivationCorridor.delete({ where: { countryCode: country } }).catch(() => undefined);
+      if (!priorRoute) await prisma.paymentCountryRoute.delete({ where: { countryCode: country } }).catch(() => undefined);
+      if (!existingStripe) await prisma.integrationProvider.delete({ where: { id: stripe.id } }).catch(() => undefined);
     }
   });
 });

@@ -85,10 +85,10 @@ async function recordStripeKyc(creatorId: string, accountId: string) {
   if (!creator) return;
   const { countryCodeFromLocation } = await import("@/lib/contract-wizard");
   const countryCode = countryCodeFromLocation(creator.locationCountry) ?? "";
-  const corridor = countryCode
-    ? await prisma.countryActivationCorridor.findUnique({ where: { countryCode }, select: { kycModel: true } }).catch(() => null)
-    : null;
-  if (corridor?.kycModel !== "gateway") return;
+  // Stripe's check counts as KYC only where Stripe is the country's KYC gateway.
+  const { resolveKycRoute } = await import("@/lib/kyc-routing");
+  const route = await resolveKycRoute(countryCode).catch(() => null);
+  if (route?.type !== "gateway" || route.gateway !== "stripe") return;
   const existing = await prisma.creatorKycSubmission.findUnique({ where: { creatorSlug: creator.slug } });
   if (existing?.status === "verified") return;
   await prisma.creatorKycSubmission.upsert({

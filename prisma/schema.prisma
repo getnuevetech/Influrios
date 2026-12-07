@@ -428,8 +428,6 @@ model CountryActivationCorridor {
   payoutMethodsJson      Json     @default("[]")
   holdingEnabled         Boolean  @default(true)
   fxEnabled              Boolean  @default(false)
-  /// gateway | government_id. Blank until admin chooses a KYC type.
-  kycModel               String   @default("")
   notes                  String   @default("")
   updatedAt              DateTime @updatedAt
 }
@@ -438,8 +436,6 @@ model CountryActivationCorridor {
 model CorridorCountryGroup {
   id        String                       @id @default(cuid())
   name      String
-  /// gateway | government_id. Saving the group writes this onto every member country.
-  kycModel  String                       @default("")
   createdAt DateTime                     @default(now())
   updatedAt DateTime                     @updatedAt
   members   CorridorCountryGroupMember[]
@@ -453,13 +449,6 @@ model CorridorCountryGroupMember {
   @@id([groupId, countryCode])
   @@unique([countryCode])
   @@index([groupId])
-}
-
-/// Gateway chosen for countries that use KYC by Gateway.
-model KycSettings {
-  id                String   @id @default("default")
-  gatewayProviderId String?
-  updatedAt         DateTime @updatedAt
 }
 
 /// Admin-defined detail or document required for KYC by Document Upload.

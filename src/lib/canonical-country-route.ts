@@ -69,7 +69,6 @@ export async function saveCanonicalCountryRoute(input: {
     collectionProviderCode: input.collectionProviderCode.trim() || null,
     holdingEnabled: corridor.holdingEnabled,
     fxEnabled: corridor.fxEnabled,
-    kycModel: corridor.kycModel,
     notes: corridor.notes,
     payoutMethods: methods,
   });

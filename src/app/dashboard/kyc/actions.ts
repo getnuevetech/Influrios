@@ -2,12 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getAppOrigin } from "@/lib/billing";
 import { getCreatorSessionDraft } from "@/lib/claim";
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { prisma } from "@/lib/db";
-import { kycTypeByCode } from "@/lib/kyc-types";
-import { listKycRequirements, startGatewayKyc, submitDocumentKyc } from "@/lib/kyc-document";
+import { listKycRequirements, submitDocumentKyc } from "@/lib/kyc-document";
+import { resolveKycRoute } from "@/lib/kyc-routing";
 
 function isNextRedirect(error: unknown) {
   return (
@@ -24,10 +23,9 @@ async function creatorContext() {
   if (!draft) redirect("/claim");
   const creator = await prisma.creator.findUnique({ where: { slug: draft.slug } });
   const countryCode = countryCodeFromLocation(draft.locationCountry) ?? "";
-  const corridor = countryCode
-    ? await prisma.countryActivationCorridor.findUnique({ where: { countryCode } })
-    : null;
-  return { draft, creator, countryCode, kyc: kycTypeByCode(corridor?.kycModel) };
+  // KYC follows the country's payment gateway, so the type is never picked by hand.
+  const route = await resolveKycRoute(countryCode || null);
+  return { draft, creator, countryCode, route };
 }
 
 function asUploadFile(value: FormDataEntryValue | null): File | null {
@@ -38,8 +36,9 @@ function asUploadFile(value: FormDataEntryValue | null): File | null {
 }
 
 export async function actionSubmitDocumentKyc(formData: FormData) {
-  const { draft, creator, countryCode, kyc } = await creatorContext();
-  if (kyc?.code !== "government_id") {
+  const { draft, creator, countryCode, route } = await creatorContext();
+  if (!countryCode) redirect("/dashboard/kyc?error=Set%20your%20country%20on%20your%20profile%20first.");
+  if (route.type !== "government_id") {
     redirect("/dashboard/kyc?error=Your%20country%20uses%20a%20different%20KYC%20type.");
   }
   const requirements = await listKycRequirements();
@@ -68,26 +67,4 @@ export async function actionSubmitDocumentKyc(formData: FormData) {
   }
   revalidatePath("/dashboard/kyc");
   redirect("/dashboard/kyc?saved=submitted");
-}
-
-export async function actionStartGatewayKyc() {
-  const { draft, creator, countryCode, kyc } = await creatorContext();
-  if (kyc?.code !== "gateway") {
-    redirect("/dashboard/kyc?error=Your%20country%20uses%20a%20different%20KYC%20type.");
-  }
-  const origin = getAppOrigin();
-  try {
-    await startGatewayKyc({
-      slug: draft.slug,
-      countryCode,
-      creatorId: creator?.id ?? null,
-      returnUrl: `${origin}/dashboard/kyc`,
-    });
-  } catch (error) {
-    if (isNextRedirect(error)) throw error;
-    const message = error instanceof Error ? error.message : "Could not start gateway KYC.";
-    redirect(`/dashboard/kyc?error=${encodeURIComponent(message.slice(0, 280))}`);
-  }
-  revalidatePath("/dashboard/kyc");
-  redirect("/dashboard/kyc?saved=gateway");
 }

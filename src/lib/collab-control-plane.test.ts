@@ -114,7 +114,7 @@ describe("collab control plane persistence (db)", () => {
 
     // A fresh database has no corridors; add the one this test suspends.
     if (!(await prisma.countryActivationCorridor.findUnique({ where: { countryCode: "KE" } }))) {
-      await createCorridor({ countryCode: "KE", actor: "p6-test@example.com", payoutMethods: ["local_bank"], kycModel: "gateway" });
+      await createCorridor({ countryCode: "KE", actor: "p6-test@example.com", payoutMethods: ["local_bank"] });
     }
     const corridors = await listCorridorsForAdmin();
     const target = corridors.find((row) => row.countryCode === "KE");

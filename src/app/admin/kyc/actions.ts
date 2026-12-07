@@ -9,7 +9,6 @@ import {
   adminSetCreatorKyc,
   removeKycRequirement,
   reviewDocumentKyc,
-  saveKycGateway,
 } from "@/lib/kyc-document";
 
 function revalidateKycSurfaces() {
@@ -22,18 +21,6 @@ function revalidateKycSurfaces() {
   revalidatePath("/dashboard/details");
   revalidatePath("/collaboration/hub");
   revalidatePath("/collaboration/contract");
-}
-
-export async function actionSaveKycGateway(formData: FormData) {
-  await requireAdminAction("kyc.review");
-  try {
-    await saveKycGateway(String(formData.get("gatewayProviderId") ?? ""));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save the KYC gateway.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
-  }
-  revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=gateway");
 }
 
 export async function actionAddKycRequirement(formData: FormData) {

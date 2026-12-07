@@ -728,3 +728,14 @@ export async function fetchAirwallexCountryCapability(input: {
   if (!read.ok) return read;
   return { ok: true, payload: read.payload };
 }
+
+/**
+ * Countries where Airwallex opens a full connected account, which runs Airwallex's full identity check.
+ * Elsewhere Airwallex offers only ledger accounts (light screening), which is not KYC.
+ * Source: Airwallex connected accounts regional availability, read December 2026.
+ */
+export const AIRWALLEX_IDENTITY_COUNTRIES = [
+  "AU", "AT", "BE", "BG", "CA", "KY", "CN", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "GF", "DE", "GI", "GR", "GP", "HK",
+  "HU", "IS", "IE", "IM", "IL", "IT", "LV", "LI", "LT", "LU", "MO", "MY", "MT", "MQ", "YT", "NL", "NZ", "NO", "PL", "PT",
+  "PR", "RE", "RO", "MF", "SG", "SK", "SI", "ES", "SE", "CH", "GB", "US", "VN", "VG", "VI",
+] as const;

@@ -18,7 +18,8 @@ import {
   corridorCurrencyOptions,
   countriesAvailableForCorridor,
 } from "@/lib/corridor-countries";
-import { KYC_TYPES, kycTypeByCode } from "@/lib/kyc-types";
+import { kycRoutesByCountry, type KycRoute } from "@/lib/kyc-routing";
+import { kycTypeByCode } from "@/lib/kyc-types";
 import { loadPayoutFallbackCurrency } from "@/lib/payout-readiness";
 import { listProviders } from "@/lib/providers";
 
@@ -47,20 +48,9 @@ function groupSubtitle(codes: string[], corridors: CorridorRow[]) {
   return labels.length > 4 ? `${codes.length} countries · ${shown}, …` : `${codes.length} countries · ${shown}`;
 }
 
-function KycSelect({ value }: { value: string }) {
-  const current = kycTypeByCode(value);
-  return (
-    <select name="kycModel" required defaultValue={current?.code ?? ""} className={selectClass} aria-label="Kyc model">
-      <option value="" disabled>
-        Choose a KYC type
-      </option>
-      {KYC_TYPES.map((type) => (
-        <option key={type.code} value={type.code}>
-          {type.label}
-        </option>
-      ))}
-    </select>
-  );
+function kycLabel(route: KycRoute | undefined) {
+  if (!route) return "KYC by Document Upload";
+  return route.type === "gateway" ? `KYC by ${route.gatewayName}` : kycTypeByCode(route.type)?.label ?? "KYC by Document Upload";
 }
 
 function RouteSelect({ value, providers }: { value: string; providers: ProviderOption[] }) {
@@ -95,16 +85,18 @@ function CorridorCard({
   row,
   canManage,
   methods,
+  kyc,
 }: {
   row: CorridorRow;
   canManage: boolean;
   methods: MethodOption[];
+  kyc: KycRoute | undefined;
 }) {
   const selected = Array.isArray(row.payoutMethodsJson) ? (row.payoutMethodsJson as string[]) : [];
   return (
     <AdminCollapse
       title={corridorHeading(row)}
-      subtitle={`${row.collectionProviderCode ?? "no collection route"} · ${kycTypeByCode(row.kycModel)?.label ?? "KYC type not chosen"} · ${row.active ? "Active" : "Suspended"}`}
+      subtitle={`${row.collectionProviderCode ?? "no collection route"} · ${kycLabel(kyc)} · ${row.active ? "Active" : "Suspended"}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         {canManage ? (
@@ -128,10 +120,9 @@ function CorridorCard({
             </Link>
             .
           </p>
-          <label className="text-xs font-semibold text-muted sm:col-span-2">
-            KYC type
-            <KycSelect value={row.kycModel} />
-          </label>
+          <p className="text-xs text-muted sm:col-span-2">
+            <span className="font-semibold text-indigo">{kycLabel(kyc)}.</span> {kyc?.reason ?? "No payment gateway is set for this country, so KYC is by document upload."}
+          </p>
           <label className="text-xs font-semibold text-muted">
             Notes
             <input
@@ -191,6 +182,7 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
   const available = countriesAvailableForCorridor(corridors.map((row) => row.countryCode));
   const groupedCodes = new Set(groups.flatMap((group) => group.members.map((member) => member.countryCode)));
   const ungrouped = corridors.filter((row) => !groupedCodes.has(row.countryCode));
+  const kycRoutes = await kycRoutesByCountry().catch(() => new Map<string, KycRoute>());
   const byCode = new Map(corridors.map((row) => [row.countryCode, row]));
 
   return (
@@ -212,7 +204,7 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
           Corridors control collaboration collection, influencer payout onboarding, payout methods, and KYC for each
           country. Add a country from the list (full name + currency letters for a new payout profile). The collection
           route is a gateway saved on Payment gateways — for example Airwallex for Nigeria routes influencers to
-          Airwallex setup, not Stripe Connect. KYC type is either KYC by Gateway or KYC by Document Upload. Group
+          Airwallex setup, not Stripe Connect. KYC follows each country&apos;s payment gateway: the gateway verifies identity where it offers KYC and Influrios is connected to it, and everywhere else influencers upload documents. Group
           countries to keep this list short. An existing payout profile keeps the currency it already stored.
         </p>
         <p className="mt-2 text-xs text-muted">
@@ -283,10 +275,6 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
             Collection route
             <RouteSelect value="" providers={providers} />
           </label>
-          <label className="text-xs font-semibold text-muted sm:col-span-2">
-            KYC type
-            <KycSelect value="" />
-          </label>
             <fieldset className="sm:col-span-2">
               <legend className="text-xs font-semibold text-muted">Payout methods</legend>
               <div className="mt-2 flex flex-wrap gap-3">
@@ -320,24 +308,16 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
         <div>
           <h2 className="font-display text-lg font-bold text-indigo">Country groups</h2>
           <p className="mt-1 text-sm text-muted">
-            Fold countries into a named group and choose one KYC type for that group. Saving writes the type onto
-            every country in the group. Each country keeps its own currency and collection route, and you can change
-            one country’s KYC type afterward.
+            Fold countries into a named group to keep this list short. Each country keeps its own currency, collection
+            route and KYC, which follows its payment gateway.
           </p>
           <p className="mt-2 text-xs text-muted">
-            Define the gateway and the government-ID details on{" "}
+            Set the document-upload details and documents on{" "}
             <Link href="/admin/kyc" className="font-semibold text-violet hover:underline">
               KYC
             </Link>
             .
           </p>
-          <ul className="mt-2 max-w-3xl space-y-1 text-xs text-muted">
-            {KYC_TYPES.map((type) => (
-              <li key={type.code}>
-                <span className="font-semibold text-indigo">{type.label}.</span> {type.detail}
-              </li>
-            ))}
-          </ul>
         </div>
         {groups.map((group) => {
           const codes = group.members.map((member) => member.countryCode);
@@ -346,7 +326,7 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
             <AdminCollapse
               key={group.id}
               title={group.name}
-              subtitle={`${kycTypeByCode(group.kycModel)?.label ?? "KYC type not chosen"} · ${groupSubtitle(codes, corridors)}`}
+              subtitle={`${groupSubtitle(codes, corridors)}`}
             >
               {canManage ? (
                 <form action={actionSaveCorridorGroup} className="grid gap-3 sm:grid-cols-2">
@@ -359,10 +339,6 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
                       defaultValue={group.name}
                       className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
                     />
-                  </label>
-                  <label className="text-xs font-semibold text-muted">
-                    KYC type
-                    <KycSelect value={group.kycModel} />
                   </label>
                   <label className="text-xs font-semibold text-muted sm:col-span-2">
                     Countries
@@ -383,7 +359,7 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
               ) : null}
               <div className="mt-4 space-y-3">
                 {members.map((row) => (
-                  <CorridorCard key={row.countryCode} row={row} canManage={canManage} methods={methods} />
+                  <CorridorCard key={row.countryCode} row={row} canManage={canManage} methods={methods} kyc={kycRoutes.get(row.countryCode)} />
                 ))}
               </div>
             </AdminCollapse>
@@ -403,10 +379,6 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
                 placeholder="East Africa"
                 className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
               />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              KYC type
-              <KycSelect value="" />
             </label>
             <label className="text-xs font-semibold text-muted sm:col-span-2">
               Countries
@@ -432,7 +404,7 @@ export async function AdminCorridorsPanel({ searchParams }: Props) {
         ) : (
           <div className="space-y-3">
             {ungrouped.map((row) => (
-              <CorridorCard key={row.countryCode} row={row} canManage={canManage} methods={methods} />
+              <CorridorCard key={row.countryCode} row={row} canManage={canManage} methods={methods} kyc={kycRoutes.get(row.countryCode)} />
             ))}
           </div>
         )}
