@@ -81,9 +81,10 @@ describe("mentorship eligibility", () => {
 });
 
 describe("account purpose catalog", () => {
-  it("lists the five logical domains", () => {
+  it("lists the six logical domains, Tax included", () => {
     const rows = accountPurposeCatalog();
-    assert.equal(rows.length, 5);
+    assert.equal(rows.length, 6);
+    assert.ok(rows.some((row) => row.purpose === "TAX"));
     assert.ok(rows.some((row) => row.purpose === "OPERATIONS"));
     assert.ok(rows.some((row) => row.purpose === "COLLABORATION_HOLDING"));
   });

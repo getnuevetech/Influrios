@@ -193,44 +193,37 @@ export async function actionRecordProviderTrace(formData: FormData) {
   redirect("/admin/payment-settings?section=routes&saved=provider-trace");
 }
 
-export async function actionSaveOperationsAccount(formData: FormData) {
-  return saveSubAccount(formData, "operations");
-}
-
-export async function actionSaveCollectionAccount(formData: FormData) {
-  return saveSubAccount(formData, "collection");
-}
-
-/** Save an Influrios-owned Stripe sub-account after Stripe confirms it is a connected account of this platform. */
-async function saveSubAccount(formData: FormData, role: "operations" | "collection") {
+/**
+ * Save an Influrios-owned account for one role (Collection, Tax, Operations) on one gateway. A Stripe
+ * account is checked with Stripe first: it must be a connected account of this platform.
+ */
+export async function actionSavePlatformAccount(formData: FormData) {
   const session = await requireAdminAction("collab_finance.manage");
-  const field = role === "operations" ? "operationsStripeAccountId" : "collectionStripeAccountId";
-  const label = role === "operations" ? "Operations" : "Collection";
-  const accountId = String(formData.get(field) ?? "").trim();
+  const { asPlatformRole, PLATFORM_ROLE_LABELS, savePlatformAccount } = await import("@/lib/platform-accounts");
+  const gateway = String(formData.get("gateway") ?? "").trim().toLowerCase();
+  const role = asPlatformRole(String(formData.get("role") ?? ""));
+  const accountId = String(formData.get("accountId") ?? "").trim();
+  const label = role ? PLATFORM_ROLE_LABELS[role] : "account";
   try {
-    if (accountId && !/^acct_[A-Za-z0-9]+$/.test(accountId)) throw new Error("Enter a Stripe account id that starts with acct_.");
-    if (accountId) {
+    if (!role || role === "HOLDING") throw new Error("Choose Collection, Tax or Operations. Nothing was saved.");
+    if (!gateway) throw new Error("Choose a gateway. Nothing was saved.");
+    if (accountId && gateway === "stripe") {
+      if (!/^acct_[A-Za-z0-9]+$/.test(accountId)) throw new Error("Enter a Stripe account id that starts with acct_.");
       const { stripeCredentials, stripeGet } = await import("@/lib/stripe-admin");
       const creds = await stripeCredentials();
       if (!creds.ok) throw new Error("Connect Stripe first. Nothing was saved.");
       const read = await stripeGet(`/v1/accounts/${accountId}`, creds.secret);
       if (!read.ok) throw new Error(`Stripe did not find that connected account: ${read.error} Nothing was saved.`);
     }
-    const { prisma } = await import("@/lib/db");
-    const before = await prisma.marketplaceSettings.findUnique({ where: { id: "default" } });
-    await prisma.marketplaceSettings.upsert({
-      where: { id: "default" },
-      update: { [field]: accountId },
-      create: { id: "default", reviewWindowHours: 72, [field]: accountId },
-    });
+    const saved = await savePlatformAccount({ gateway, role, accountId });
     await prisma.auditLog.create({
       data: {
         actor: session.email,
-        action: `${role}_stripe_account.saved`,
-        objectType: "MarketplaceSettings",
-        objectId: "default",
-        before: { [field]: before?.[field] ?? "" },
-        after: { [field]: accountId },
+        action: "platform_account.saved",
+        objectType: "PlatformGatewayAccount",
+        objectId: `${gateway}:${role}`,
+        before: { accountId: saved.before },
+        after: { accountId: saved.after },
       },
     });
   } catch (error) {
@@ -238,7 +231,7 @@ async function saveSubAccount(formData: FormData, role: "operations" | "collecti
     redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  redirect(`/admin/payment-settings?section=roles&saved=${role}-account`);
+  redirect(`/admin/payment-settings?section=roles&saved=${(role ?? "platform").toLowerCase()}-account`);
 }
 
 /** Suspend every enabled country route that cannot complete a deal (Admin review PS1). */

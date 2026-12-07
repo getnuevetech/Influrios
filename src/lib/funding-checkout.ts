@@ -771,6 +771,10 @@ export async function confirmGatewayDeposit(input: {
   void import("@/lib/stripe-release")
     .then((mod) => mod.recordStripeProcessingFee(deposit.fundingId))
     .catch(() => undefined);
+  // The deal's tax moves to the Tax account as its own transfer; the hourly sweep retries a failure.
+  void import("@/lib/tax-transfers")
+    .then((mod) => mod.moveDealTaxToTaxAccount(deposit.fundingId))
+    .catch(() => undefined);
   if (funding?.contractDocumentId) {
     const { consumeAgreementDiscountReservations } = await import("@/lib/discount-store");
     await consumeAgreementDiscountReservations(funding.contractDocumentId, input.checkoutSessionId.trim()).catch(() => null);

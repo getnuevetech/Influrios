@@ -2,15 +2,20 @@
  * Milestone release on Stripe (separate charges and transfers).
  *
  * The business's full payment sits in the Influrios platform balance (the Collaborations account).
+ * When the business payment is confirmed, the deal's tax is transferred to the Influrios-owned Tax account.
  * When a milestone is released:
  *   1. the influencer's net amount is transferred to their Stripe connected account, and
  *   2. that milestone's platform fees (business + influencer share) are transferred to the
  *      Influrios-owned Operations connected account.
+ * Every transfer is recorded as a money movement before Stripe is called.
  * Each transfer is tied to the original charge (source_transaction) and is posted to the ledger
  * only after Stripe returns the transfer object. Idempotency keys make retries safe.
  */
 import { prisma } from "@/lib/db";
+import { markMovementFailed, markMovementSent, movementDone, openMovement, type MovementInput } from "@/lib/money-movements";
 import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
+import { platformAccountId } from "@/lib/platform-accounts";
+import type { DealTaxTransfer } from "@/lib/tax-transfers";
 
 const ACCOUNT = /^acct_[A-Za-z0-9]+$/;
 const CHECKOUT_SESSION = /^cs_[A-Za-z0-9_]+$/;
@@ -24,8 +29,7 @@ export async function stripeReleaseConfig(): Promise<StripeReleaseConfig> {
   const { stripeCredentials } = await import("@/lib/stripe-admin");
   const creds = await stripeCredentials().catch(() => null);
   if (!creds?.ok) return { ok: false, reason: "Stripe is not connected." };
-  const settings = await prisma.marketplaceSettings.findUnique({ where: { id: "default" } }).catch(() => null);
-  const operations = (settings?.operationsStripeAccountId ?? "").trim();
+  const operations = await platformAccountId("stripe", "OPERATIONS");
   if (!ACCOUNT.test(operations)) return { ok: false, reason: "The Operations Stripe account is not set." };
   return { ok: true, secret: creds.secret, operationsAccountId: operations };
 }
@@ -38,7 +42,7 @@ export function transferBody(input: {
   chargeId: string;
   fundingId: string;
   milestoneId: string;
-  purpose: "influencer_payout" | "platform_fees";
+  purpose: "influencer_payout" | "platform_fees" | "tax";
 }) {
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new Error("A transfer needs a positive amount.");
   if (!ACCOUNT.test(input.destination)) throw new Error("The destination is not a Stripe connected account.");
@@ -134,6 +138,94 @@ async function transfer(secret: string, body: URLSearchParams, idempotencyKey: s
   return stripeApiRequest({ method: "POST", path: "/v1/transfers", secret, body, idempotencyKey });
 }
 
+/**
+ * Record the movement, then transfer. A movement already sent returns its transfer id without calling
+ * Stripe again. A Stripe transfer to a connected account settles on creation.
+ */
+async function trackedTransfer(
+  secret: string,
+  body: URLSearchParams,
+  stripeKey: string,
+  movement: Omit<MovementInput, "gateway" | "idempotencyKey" | "toAccountId" | "amountCents" | "currency">,
+) {
+  const row = await openMovement({
+    ...movement,
+    gateway: "stripe",
+    idempotencyKey: `stripe:${stripeKey}`,
+    toAccountId: body.get("destination") ?? "",
+    amountCents: Number(body.get("amount")),
+    currency: String(body.get("currency") ?? ""),
+  });
+  if (movementDone(row)) return { ok: true as const, id: row.externalRef, repeat: true };
+  const sent = await transfer(secret, body, stripeKey);
+  if (!sent.ok) {
+    await markMovementFailed(row.id, sent.error);
+    return sent;
+  }
+  await markMovementSent(row.id, sent.id, true);
+  return { ok: true as const, id: sent.id, repeat: false };
+}
+
+/**
+ * Transfer one party's deal tax from the platform balance (Holding) to the Tax account, tied to the
+ * business charge, and post it to the ledger with the tax details. Safe to call repeatedly.
+ */
+export async function moveTaxOnStripe(input: { fundingId: string; transfer: DealTaxTransfer }) {
+  const { stripeCredentials } = await import("@/lib/stripe-admin");
+  const creds = await stripeCredentials().catch(() => null);
+  if (!creds?.ok) return { ok: false as const, error: "Stripe is not connected." };
+  const taxAccount = await platformAccountId("stripe", "TAX");
+  if (!ACCOUNT.test(taxAccount)) return { ok: false as const, error: "The Tax Stripe account is not set." };
+  const { dealTaxKey } = await import("@/lib/tax-transfers");
+  const key = dealTaxKey(input.fundingId, input.transfer.party, input.transfer.details.agreementVersion);
+  const existing = await prisma.moneyMovement.findUnique({ where: { idempotencyKey: `stripe:${key}` } });
+  if (existing && movementDone(existing)) {
+    await postTaxLedger({ fundingId: input.fundingId, transfer: input.transfer, transferId: existing.externalRef, details: existing.detailsJson, taxAccount: existing.toAccountId });
+    return { ok: true as const, transferId: existing.externalRef };
+  }
+  const charge = await chargeForFunding(input.fundingId, creds.secret);
+  if (!charge.ok) return charge;
+  const body = transferBody({
+    amountCents: input.transfer.amountCents,
+    currency: input.transfer.currency,
+    destination: taxAccount,
+    chargeId: charge.chargeId,
+    fundingId: input.fundingId,
+    milestoneId: "",
+    purpose: "tax",
+  });
+  body.set("metadata[taxParty]", input.transfer.party);
+  body.set("metadata[taxType]", input.transfer.details.taxType.slice(0, 450));
+  body.set("metadata[jurisdiction]", input.transfer.details.jurisdiction);
+  if (input.transfer.details.rateBps != null) body.set("metadata[rateBps]", String(input.transfer.details.rateBps));
+  body.set("metadata[taxableBaseCents]", String(input.transfer.details.taxableBaseCents));
+  const sent = await trackedTransfer(creds.secret, body, key, {
+    kind: "tax_transfer",
+    fromRole: "HOLDING",
+    toRole: "TAX",
+    fundingId: input.fundingId,
+    details: { ...input.transfer.details, chargeId: charge.chargeId },
+  });
+  if (!sent.ok) {
+    await audit("tax_transfer_failed", input.fundingId, { party: input.transfer.party, amountCents: input.transfer.amountCents, error: sent.error });
+    return { ok: false as const, error: sent.error };
+  }
+  await postTaxLedger({
+    fundingId: input.fundingId,
+    transfer: input.transfer,
+    transferId: sent.id,
+    details: { ...input.transfer.details, chargeId: charge.chargeId },
+    taxAccount,
+  });
+  await audit("tax_transferred", input.fundingId, {
+    party: input.transfer.party,
+    amountCents: input.transfer.amountCents,
+    transferId: sent.id,
+    jurisdiction: input.transfer.details.jurisdiction,
+  });
+  return { ok: true as const, transferId: sent.id };
+}
+
 async function audit(action: string, objectId: string, after: Record<string, unknown>) {
   await prisma.auditLog
     .create({ data: { actor: "system", action, objectType: "CollaborationFunding", objectId, after: after as never } })
@@ -150,7 +242,7 @@ export async function settleFeesToOperations(input: { fundingId: string; milesto
   if (due <= 0) return { ok: true as const, settledCents: 0 };
   const charge = await chargeForFunding(funding.id, config.secret);
   if (!charge.ok) return charge;
-  const sent = await transfer(
+  const sent = await trackedTransfer(
     config.secret,
     transferBody({
       amountCents: due,
@@ -162,6 +254,7 @@ export async function settleFeesToOperations(input: { fundingId: string; milesto
       purpose: "platform_fees",
     }),
     `ops-${funding.id}-${due}-${input.milestoneId}`,
+    { kind: "fee_transfer", fromRole: "HOLDING", toRole: "OPERATIONS", fundingId: funding.id, milestoneId: input.milestoneId },
   );
   if (!sent.ok) {
     await audit("operations_fee_transfer_failed", funding.id, { milestoneId: input.milestoneId, amountCents: due, error: sent.error });
@@ -209,7 +302,7 @@ export async function releaseMilestoneOnStripe(input: { fundingId: string; miles
   }
   const charge = await chargeForFunding(funding.id, config.secret);
   if (!charge.ok) return { ...charge, configured: true as const };
-  const sent = await transfer(
+  const sent = await trackedTransfer(
     config.secret,
     transferBody({
       amountCents: input.amountCents,
@@ -221,6 +314,7 @@ export async function releaseMilestoneOnStripe(input: { fundingId: string; miles
       purpose: "influencer_payout",
     }),
     `inf-${input.milestoneId}-${input.amountCents}`,
+    { kind: "influencer_payout", fromRole: "HOLDING", toRole: "INFLUENCER", fundingId: funding.id, milestoneId: input.milestoneId },
   );
   if (!sent.ok) {
     await audit("influencer_transfer_failed", funding.id, { milestoneId: input.milestoneId, amountCents: input.amountCents, error: sent.error });
@@ -240,4 +334,33 @@ export async function releaseMilestoneOnStripe(input: { fundingId: string; miles
   // Fees follow the payout; if this transfer fails it is retried by the release sweep.
   await settleFeesToOperations({ fundingId: funding.id, milestoneId: input.milestoneId, config });
   return { ok: true as const, reference: sent.id, execution: "provider" as const, configured: true as const };
+}
+
+/** One ledger entry per tax transfer, with the tax details. Safe to call again for the same transfer. */
+async function postTaxLedger(input: {
+  fundingId: string;
+  transfer: DealTaxTransfer;
+  transferId: string;
+  details: unknown;
+  taxAccount: string;
+}) {
+  if (!input.transferId) return;
+  const where = {
+    provider_eventId_kind_party: { provider: "stripe", eventId: input.transferId, kind: "tax_transferred", party: input.transfer.party },
+  };
+  const existing = await prisma.ledgerEntry.findUnique({ where }).catch(() => null);
+  if (existing) return;
+  const details = input.details && typeof input.details === "object" ? (input.details as Record<string, unknown>) : input.transfer.details;
+  await prisma.ledgerEntry.create({
+    data: {
+      fundingId: input.fundingId,
+      kind: "tax_transferred",
+      party: input.transfer.party,
+      accountPurpose: "TAX",
+      amountCents: input.transfer.amountCents,
+      provider: "stripe",
+      eventId: input.transferId,
+      detailsJson: { ...details, transferId: input.transferId, toAccount: input.taxAccount } as never,
+    },
+  });
 }

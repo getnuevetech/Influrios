@@ -1017,11 +1017,8 @@ export async function markWebhookReceived() {
   });
 }
 
-/** The Collection sub-account subscriptions are routed to, when one is saved. */
+/** The Collection account subscriptions are routed to on Stripe, when one is saved. */
 async function subscriptionCollectionAccount() {
-  const row = await prisma.marketplaceSettings
-    .findUnique({ where: { id: "default" }, select: { collectionStripeAccountId: true } })
-    .catch(() => null);
-  const id = row?.collectionStripeAccountId?.trim() ?? "";
-  return /^acct_[A-Za-z0-9]+$/.test(id) ? id : null;
+  const { platformAccountId } = await import("@/lib/platform-accounts");
+  return (await platformAccountId("stripe", "COLLECTION")) || null;
 }

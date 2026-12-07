@@ -73,6 +73,7 @@ export const DEFAULT_COLLAB_CONTROL_PLANE: CollabControlPlane = {
 export const ACCOUNT_PURPOSE_LABELS: Record<AccountPurpose, string> = {
   OPERATIONS: "Influrios Operations",
   COLLABORATION_HOLDING: "Collaboration Holding",
+  TAX: "Tax",
   PLATFORM_FEE_CLEARING: "Platform Fee Clearing",
   REFUND_RESERVE: "Refund Reserve",
   REGIONAL_SETTLEMENT: "Regional Settlement",
@@ -81,6 +82,7 @@ export const ACCOUNT_PURPOSE_LABELS: Record<AccountPurpose, string> = {
 export const ACCOUNT_PURPOSE_HINTS: Record<AccountPurpose, string> = {
   OPERATIONS: "Platform operating funds. Creator/protected money must not land here except earned fees.",
   COLLABORATION_HOLDING: "Provider-held collaboration funds until milestone release.",
+  TAX: "Tax on every transaction, moved here as its own transfer and held until it is paid to the tax authority.",
   PLATFORM_FEE_CLEARING: "Transient fee clearing before Operations earn.",
   REFUND_RESERVE: "Reserve for refunds and chargebacks.",
   REGIONAL_SETTLEMENT: "Regional settlement wallets by corridor/currency.",
