@@ -19,6 +19,7 @@ import {
   fromAirwallexAmount,
   getAirwallexCheckoutSession,
   getAirwallexInvoice,
+  getAirwallexMainAccountId,
   getAirwallexSubscription,
   listPaidAirwallexInvoices,
   parseAirwallexBillingEvent,
@@ -107,9 +108,11 @@ export const airwallexSubscriptionOps: SubscriptionGatewayOps = {
       if (read.ok && read.status === "ACTIVE" && read.url.startsWith("https://")) return { ok: true, ref: charge.checkoutRef, url: read.url };
     }
     const attempt = await prisma.auditLog.count({ where: { action: "subscription_page_opened", objectId: charge.id } }).catch(() => 0);
+    const main = await getAirwallexMainAccountId(session);
+    if (!main.ok) return main;
     const origin = getAppOrigin();
     const base = checkoutSessionBody({
-      holdingAccountId: "",
+      holdingAccountId: main.accountId,
       requestId: `subpay_${charge.id}_${attempt + 1}`.slice(0, 64),
       fundingId: charge.id,
       amountMinor: charge.totalCents,
@@ -205,11 +208,14 @@ export async function startAirwallexGatewaySubscription(input: {
   if (!customer.ok) return customer;
   const price = await recurringPrice(session, { planCode: input.sku, planName: input.planName, interval: input.interval, currency: input.currency, amountCents: input.amountCents });
   if (!price.ok) return price;
+  const main = await getAirwallexMainAccountId(session);
+  if (!main.ok) return main;
   const origin = getAppOrigin();
   const metadata = { userId: input.userId, sku: input.sku, interval: input.interval, creatorSlug: input.creatorSlug ?? "" };
   const created = await createAirwallexCheckoutSession({
     ...session,
     body: subscriptionCheckoutBody({
+      accountId: main.accountId,
       requestId: `subchk_${input.userId}_${Date.now().toString(36)}`.slice(0, 64),
       billingCustomerId: customer.customerId,
       priceId: price.priceId,

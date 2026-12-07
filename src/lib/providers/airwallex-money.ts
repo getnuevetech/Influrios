@@ -55,12 +55,15 @@ export async function openAirwallexDeposit(input: { fundingId: string; amountCen
     const read = await getAirwallexCheckoutSession({ ...session, sessionId: deposit.reference });
     if (read.ok && read.status === "ACTIVE" && read.url.startsWith("https://")) return { ok: true as const, reference: deposit.reference, url: read.url };
   }
+  const { getAirwallexMainAccountId } = await import("@/lib/providers/airwallex");
+  const main = await getAirwallexMainAccountId(session);
+  if (!main.ok) return { ok: false as const, error: `${main.error} Nothing was charged.` };
   const origin = getAppOrigin();
   const created = await createAirwallexCheckoutSession({
     ...session,
     body: checkoutSessionBody({
-      // Holding is the main Influrios wallet, so no connected account is named.
-      holdingAccountId: "",
+      // Holding is the main Influrios account.
+      holdingAccountId: main.accountId,
       requestId: `deposit_${funding.id}_${open.length + 1}`,
       fundingId: funding.id,
       amountMinor: input.amountCents,

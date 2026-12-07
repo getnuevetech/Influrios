@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { prisma } from "../db";
 import { setPlatformAccountsForTests } from "../platform-accounts";
-import { checkoutSessionBody, clearAirwallexTokenCache, parseAirwallexMovementEvent } from "./airwallex";
+import { checkoutSessionBody, clearAirwallexMainAccountCache, clearAirwallexTokenCache, parseAirwallexMovementEvent } from "./airwallex";
 import { applyAirwallexMovementEvent, applyAirwallexPayment, openAirwallexDeposit, releaseMilestoneOnAirwallex } from "./airwallex-money";
 
 describe("Airwallex contract money building blocks", () => {
-  it("pays into the main Influrios wallet with a one-off price tied to the deal", () => {
+  it("pays into the main Influrios account with a one-off price tied to the deal", () => {
     const body = checkoutSessionBody({
-      holdingAccountId: "",
+      holdingAccountId: "acct_main",
       requestId: "deposit_f1_1",
       fundingId: "f1",
       amountMinor: 100_500,
@@ -17,7 +17,7 @@ describe("Airwallex contract money building blocks", () => {
       successUrl: "https://influrios.com/payments?returned=1",
       backUrl: "https://influrios.com/payments",
     });
-    assert.equal("account_id" in body, false);
+    assert.equal(body.account_id, "acct_main", "Airwallex requires the receiving account");
     assert.equal(body.line_items[0]!.price.flat_amount, 1005);
     assert.equal(body.metadata.fundingId, "f1");
     assert.equal(body.payment_intent_data.merchant_order_id, "f1");
@@ -42,6 +42,7 @@ describe("contract money on Airwallex", () => {
     process.env.AIRWALLEX_CLIENT_ID = "client_test";
     process.env.AIRWALLEX_API_KEY = "key_test";
     clearAirwallexTokenCache();
+    clearAirwallexMainAccountCache();
     setPlatformAccountsForTests({ "airwallex:TAX": "acct_taxWallet", "airwallex:OPERATIONS": "acct_opsWallet" });
     let available = "0";
     let sessions = 0;
@@ -53,6 +54,7 @@ describe("contract money on Airwallex", () => {
       calls.push({ path, body });
       const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
       if (path.endsWith("/authentication/login")) return json({ token: "tok" });
+      if (path === "/api/v1/account") return json({ id: "acct_main" });
       if (path.endsWith("/checkout_sessions/create")) {
         sessions += 1;
         return json({ id: `cs_${stamp}_${sessions}`, url: `https://checkout.airwallex.com/s/${sessions}`, status: "ACTIVE" }, 201);
@@ -113,6 +115,7 @@ describe("contract money on Airwallex", () => {
       assert.equal(again.ok && again.reference, opened.ok && opened.reference);
       assert.equal(sessions, 1);
       const sessionBody = calls.find((call) => call.path.endsWith("/checkout_sessions/create"))!.body;
+      assert.equal(sessionBody.account_id, "acct_main");
       assert.equal((sessionBody.line_items as { price: { flat_amount: number } }[])[0]!.price.flat_amount, 1005);
 
       // 2. A payment for the wrong amount moves nothing.
