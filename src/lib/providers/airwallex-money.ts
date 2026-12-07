@@ -478,3 +478,158 @@ export async function applyAirwallexMovementEvent(body: string) {
   }
   return { handled: true as const, result: wasPaid ? "returned" : "failed" };
 }
+
+// ---------- refunds ----------
+
+/**
+ * Refund the business on Airwallex, back to the payment they made. With no amount, everything still
+ * held is refunded. The refund is a tracked movement; the ledger moves when Airwallex accepts it.
+ */
+export async function refundDealOnAirwallex(input: { fundingId: string; amountCents?: number; milestoneId?: string }) {
+  const funding = await prisma.collaborationFunding.findUnique({ where: { id: input.fundingId }, include: { entries: true } });
+  if (!funding) return { ok: false as const, error: "Funding not found." };
+  if (!funding.providerPaymentId) return { ok: false as const, error: "This deal has no Airwallex payment to refund." };
+  const { ledgerMovements, reconcileLedger } = await import("@/lib/ledger");
+  const held = reconcileLedger(ledgerMovements(funding.entries), funding.grossCents).heldCents;
+  const amount = input.amountCents ?? held;
+  if (!Number.isInteger(amount) || amount <= 0) return { ok: false as const, error: "Nothing is left to refund." };
+  if (amount > held) return { ok: false as const, error: "The refund is larger than what Influrios still holds. Nothing was refunded." };
+  const earlier = await prisma.moneyMovement.count({ where: { gateway: "airwallex", fundingId: funding.id, kind: "refund" } });
+  const key = `refund_${funding.id}_${earlier + 1}`.slice(0, 50);
+  const row = await openMovement({
+    gateway: "airwallex",
+    kind: "refund",
+    fromRole: "HOLDING",
+    toRole: "BUSINESS",
+    toAccountId: "",
+    fundingId: funding.id,
+    milestoneId: input.milestoneId,
+    amountCents: amount,
+    currency: funding.currency,
+    idempotencyKey: `airwallex:${key}`,
+    details: { paymentIntentId: funding.providerPaymentId, heldCents: held },
+  });
+  if (movementDone(row)) return { ok: true as const, reference: row.externalRef };
+  const session = await auth();
+  if (!session.ok) return session;
+  const { refundAirwallexPayment } = await import("@/lib/providers/airwallex");
+  const sent = await refundAirwallexPayment({
+    ...session,
+    paymentId: funding.providerPaymentId,
+    requestId: key,
+    amountCents: amount,
+    currency: funding.currency,
+    metadata: { fundingId: funding.id, movementId: row.id, ...(input.milestoneId ? { milestoneId: input.milestoneId } : {}) },
+  });
+  if (!sent.ok) {
+    await markMovementFailed(row.id, sent.error);
+    return sent;
+  }
+  await markMovementSent(row.id, sent.refundId, false);
+  return { ok: true as const, reference: sent.refundId };
+}
+
+/**
+ * The share of the deal's tax that belongs to a refund goes back from the Tax account to Holding, so
+ * the Tax account only keeps tax on money Influrios kept. If Airwallex refuses the transfer, the movement
+ * stays failed and shows on reconciliation with the amount to move by hand.
+ */
+export async function reverseDealTaxOnAirwallex(input: { fundingId: string; refundCents: number; refundRef: string }) {
+  const funding = await prisma.collaborationFunding.findUnique({ where: { id: input.fundingId }, select: { id: true, grossCents: true, currency: true } });
+  if (!funding || funding.grossCents <= 0) return { ok: true as const, reversedCents: 0 };
+  const rows = await prisma.moneyMovement.findMany({ where: { gateway: "airwallex", fundingId: funding.id, kind: { in: ["tax_transfer", "tax_reversal"] } } });
+  const moved = rows.filter((row) => row.kind === "tax_transfer" && movementDone(row)).reduce((sum, row) => sum + row.amountCents, 0);
+  const reversed = rows.filter((row) => row.kind === "tax_reversal" && row.status !== "failed").reduce((sum, row) => sum + row.amountCents, 0);
+  const share = Math.min(Math.round((moved * input.refundCents) / funding.grossCents), moved - reversed);
+  if (share <= 0) return { ok: true as const, reversedCents: 0 };
+  const tax = await platformAccountId("airwallex", "TAX");
+  const key = `taxrev_${input.refundRef}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 50);
+  const row = await openMovement({
+    gateway: "airwallex",
+    kind: "tax_reversal",
+    fromRole: "TAX",
+    toRole: "HOLDING",
+    toAccountId: "",
+    fundingId: funding.id,
+    amountCents: share,
+    currency: funding.currency,
+    idempotencyKey: `airwallex:${key}`,
+    details: { refundRef: input.refundRef, refundCents: input.refundCents, taxMovedCents: moved, alreadyReversedCents: reversed, fromAccount: tax },
+  });
+  if (movementDone(row)) return { ok: true as const, reversedCents: share };
+  const session = await auth();
+  if (!session.ok || !tax) {
+    await markMovementFailed(row.id, !tax ? "The Airwallex Tax account is not set." : session.ok ? "" : session.error);
+    return { ok: false as const, error: "The tax share could not be moved back. It is listed on reconciliation." };
+  }
+  const { createAirwallexWalletTransfer, getAirwallexMainAccountId } = await import("@/lib/providers/airwallex");
+  const main = await getAirwallexMainAccountId(session);
+  const sent = main.ok
+    ? await createAirwallexWalletTransfer({
+        ...session,
+        onBehalfOf: tax,
+        requestId: key,
+        destination: main.accountId,
+        amountMinor: share,
+        currency: funding.currency,
+        reason: "transfer_to_own_account",
+        reference: `Tax back for refund ${input.refundRef}`.slice(0, 140),
+      })
+    : main;
+  if (!sent.ok) {
+    await markMovementFailed(row.id, `Move ${share} (minor units) from the Tax account to the main account by hand: ${sent.error}`);
+    return { ok: false as const, error: sent.error };
+  }
+  await markMovementSent(row.id, sent.transferId, false);
+  await prisma.ledgerEntry
+    .create({
+      data: {
+        fundingId: funding.id,
+        kind: "tax_reversed",
+        party: "deal",
+        accountPurpose: "TAX",
+        amountCents: share,
+        provider: "airwallex",
+        eventId: sent.transferId,
+        detailsJson: { refundRef: input.refundRef, refundCents: input.refundCents, taxMovedCents: moved, transferId: sent.transferId } as never,
+      },
+    })
+    .catch(() => undefined);
+  return { ok: true as const, reversedCents: share };
+}
+
+/** Refund events: accepted posts the refund to the ledger and moves the tax share back; failed is flagged. */
+export async function applyAirwallexRefundEvent(body: string) {
+  const { parseAirwallexRefundEvent } = await import("@/lib/providers/airwallex");
+  const event = parseAirwallexRefundEvent(body);
+  if (!event) return { handled: false as const };
+  const row =
+    (event.refundId ? await prisma.moneyMovement.findFirst({ where: { gateway: "airwallex", kind: "refund", externalRef: event.refundId } }) : null) ??
+    (event.requestId ? await prisma.moneyMovement.findUnique({ where: { idempotencyKey: `airwallex:${event.requestId}` } }) : null);
+  if (!row || !row.fundingId) return { handled: true as const, result: "unknown_refund" };
+  if (event.outcome === "in_progress") return { handled: true as const, result: "in_progress" };
+  if (event.outcome === "failed") {
+    await markMovementFailed(row.id, event.reason || "Airwallex could not refund the payment.");
+    await prisma.auditLog
+      .create({ data: { actor: "airwallex", action: "airwallex.refund_failed", objectType: "CollaborationFunding", objectId: row.fundingId, after: { refundId: event.refundId, reason: event.reason } } })
+      .catch(() => undefined);
+    return { handled: true as const, result: "failed" };
+  }
+  const amount = event.amountCents > 0 ? event.amountCents : row.amountCents;
+  if (row.status !== "settled") {
+    await prisma.moneyMovement.update({ where: { id: row.id }, data: { status: "settled", settledAt: new Date(), externalRef: event.refundId || row.externalRef } });
+  }
+  const { applyMarketplaceEvent } = await import("@/lib/marketplace-ledger");
+  // accepted and settled both arrive; one ledger event per refund.
+  const posted = await applyMarketplaceEvent({
+    provider: "airwallex",
+    eventId: `refund_${event.refundId || row.id}`,
+    eventType: "payout.refunded",
+    fundingId: row.fundingId,
+    amountCents: amount,
+    currency: event.currency || row.currency,
+    milestoneId: row.milestoneId || undefined,
+  });
+  await reverseDealTaxOnAirwallex({ fundingId: row.fundingId, refundCents: amount, refundRef: event.refundId || row.id }).catch(() => undefined);
+  return { handled: true as const, result: posted.applied ? "refunded" : posted.result };
+}

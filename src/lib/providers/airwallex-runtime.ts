@@ -11,7 +11,6 @@ import {
   airwallexToken,
   parseAirwallexWebhook,
   reconcileAirwallexTransaction,
-  refundAirwallexPayment,
   verifyAirwallexWebhook,
 } from "@/lib/providers/airwallex";
 
@@ -126,34 +125,12 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
       return releaseMilestoneOnAirwallex(input);
     },
     async createPartialRefund(input) {
-      const funding = await paymentIdForFunding(input.fundingId);
-      if (!funding.ok) return funding;
-      const auth = await session();
-      if (!auth.ok) return auth;
-      const refunded = await refundAirwallexPayment({
-        baseUrl: auth.settings.baseUrl,
-        token: auth.token,
-        paymentId: funding.paymentId,
-        requestId: `refund_${input.fundingId}_${input.amountCents}_${input.milestoneId ?? "funding"}`,
-        amountCents: input.amountCents,
-        currency: funding.currency,
-      });
-      if (!refunded.ok) return refunded;
-      return { ok: true, reference: refunded.refundId };
+      const { refundDealOnAirwallex } = await import("@/lib/providers/airwallex-money");
+      return refundDealOnAirwallex({ fundingId: input.fundingId, amountCents: input.amountCents, milestoneId: input.milestoneId });
     },
     async createFullRefund(input) {
-      const funding = await paymentIdForFunding(input.fundingId);
-      if (!funding.ok) return funding;
-      const auth = await session();
-      if (!auth.ok) return auth;
-      const refunded = await refundAirwallexPayment({
-        baseUrl: auth.settings.baseUrl,
-        token: auth.token,
-        paymentId: funding.paymentId,
-        requestId: `refund_full_${input.fundingId}`,
-      });
-      if (!refunded.ok) return refunded;
-      return { ok: true, reference: refunded.refundId };
+      const { refundDealOnAirwallex } = await import("@/lib/providers/airwallex-money");
+      return refundDealOnAirwallex({ fundingId: input.fundingId });
     },
     async getPayoutStatus(reference) {
       const auth = await session();

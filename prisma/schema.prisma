@@ -3293,3 +3293,46 @@ model GatewayCustomer {
 
   @@unique([gateway, userId])
 }
+
+/// One day's check of one gateway wallet: every balance change must match a recorded Influrios
+/// movement or payment, and every recorded movement must show up on the gateway.
+model GatewayReconciliation {
+  id        String                      @id @default(cuid())
+  gateway   String
+  /// Start of the UTC day checked.
+  day       DateTime
+  /// MAIN (Holding) or COLLECTION / TAX / OPERATIONS.
+  wallet    String
+  accountId String                      @default("")
+  entries   Int                         @default(0)
+  matched   Int                         @default(0)
+  /// Gateway fees taken that day, summed across currencies in minor units of each (see items for detail).
+  feesJson  Json?
+  /// matched | review | error
+  status    String
+  error     String                      @default("")
+  createdAt DateTime                    @default(now())
+  items     GatewayReconciliationItem[]
+
+  @@unique([gateway, day, wallet])
+  @@index([status])
+}
+
+/// Something the daily check could not explain. Admin explains it with a note.
+model GatewayReconciliationItem {
+  id               String                @id @default(cuid())
+  reconciliationId String
+  reconciliation   GatewayReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  /// unmatched_entry | missing_movement | failed_movement
+  kind             String
+  reference        String                @default("")
+  amountCents      Int                   @default(0)
+  currency         String                @default("")
+  description      String                @default("")
+  explainedBy      String                @default("")
+  explainedAt      DateTime?
+  note             String                @default("")
+  createdAt        DateTime              @default(now())
+
+  @@index([reconciliationId])
+}

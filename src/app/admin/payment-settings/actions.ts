@@ -277,3 +277,38 @@ export async function actionSuspendUnreadyRoutes() {
   revalidatePath("/admin/payment-settings");
   redirect(`/admin/payment-settings?section=routes&saved=${encodeURIComponent(`Suspended ${codes.length} countr${codes.length === 1 ? "y" : "ies"}`)}`);
 }
+
+/** Run the Airwallex balance check for one day again (keeps earlier explanations). */
+export async function actionRunAirwallexReconciliation(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const day = new Date(`${String(formData.get("day") ?? "").trim()}T00:00:00Z`);
+  let error = "";
+  if (Number.isNaN(day.getTime()) || day.getTime() > Date.now()) error = "Choose a past day.";
+  else {
+    const { reconcileAirwallexDay } = await import("@/lib/providers/airwallex-reconciliation");
+    const result = await reconcileAirwallexDay(day).catch((cause: unknown) => ({ ok: false as const, error: cause instanceof Error ? cause.message : "The check did not run." }));
+    if (!result.ok) error = result.error;
+    else {
+      await prisma.auditLog
+        .create({ data: { actor: session.email, action: "reconciliation_run", objectType: "GatewayReconciliation", objectId: `airwallex:${day.toISOString().slice(0, 10)}`, after: { wallets: result.wallets } } })
+        .catch(() => undefined);
+    }
+  }
+  if (error) redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(error)}#airwallex-check`);
+  revalidatePath("/admin/payment-settings");
+  redirect("/admin/payment-settings?section=roles&saved=reconciliation#airwallex-check");
+}
+
+/** Record what an unmatched balance change or transfer is. */
+export async function actionExplainReconciliationItem(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { explainReconciliationItem } = await import("@/lib/gateway-reconciliation");
+  const result = await explainReconciliationItem({
+    itemId: String(formData.get("itemId") ?? ""),
+    note: String(formData.get("note") ?? ""),
+    actor: session.email,
+  });
+  if (!result.ok) redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(result.error)}#airwallex-check`);
+  revalidatePath("/admin/payment-settings");
+  redirect("/admin/payment-settings?section=roles&saved=explained#airwallex-check");
+}

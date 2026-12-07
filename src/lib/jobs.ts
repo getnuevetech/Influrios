@@ -1409,6 +1409,11 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
     const { runPayLinkRenewals } = await import("@/lib/subscription-charges");
     await runPayLinkRenewals(now).catch(() => undefined);
     await sweepGatewaySubscriptionMoney().catch(() => undefined);
+    // Once a day (03:00 UTC hour): reconcile each gateway wallet against what Influrios recorded.
+    if (now.getUTCHours() === 3) {
+      const { runDailyGatewayReconciliation } = await import("@/lib/providers");
+      await runDailyGatewayReconciliation(now).catch(() => undefined);
+    }
     // Paid plan invoices: amount before tax to Collection, tax to Tax (backs up the invoice.paid webhook).
     const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");
     await sweepSubscriptionInvoices().catch(() => undefined);
