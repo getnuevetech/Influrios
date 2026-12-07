@@ -8,7 +8,6 @@ import { releasableCents } from "@/lib/ledger";
 import {
   parseAirwallexIntroFeeWebhook,
   parseAirwallexWebhook,
-  verifyAirwallexSignature,
   verifyAirwallexWebhook,
 } from "@/lib/providers/airwallex";
 import { applyMarketplaceEvent, marketplaceWebhookSecret } from "@/lib/marketplace-ledger";
@@ -65,17 +64,14 @@ export async function POST(request: NextRequest) {
     if (!settings?.webhookSecret) {
       return NextResponse.json({ error: "Airwallex is not ready." }, { status: 503 });
     }
-    if (nativeSignature || nativeTimestamp) {
-      const checked = verifyAirwallexWebhook({
-        body,
-        signature,
-        timestamp: nativeTimestamp,
-        secret: settings.webhookSecret,
-      });
-      if (!checked.ok) {
-        return NextResponse.json({ error: "Signature did not match." }, { status: 401 });
-      }
-    } else if (!verifyAirwallexSignature(body, signature, settings.webhookSecret)) {
+    // Only Airwallex's own signature counts: HMAC of x-timestamp + body, recent. A body-only signature is refused.
+    const checked = verifyAirwallexWebhook({
+      body,
+      signature,
+      timestamp: nativeTimestamp,
+      secret: settings.webhookSecret,
+    });
+    if (!checked.ok) {
       return NextResponse.json({ error: "Signature did not match." }, { status: 401 });
     }
     const introEvent = parseAirwallexIntroFeeWebhook(body);
@@ -149,7 +145,7 @@ export async function POST(request: NextRequest) {
     );
   }
   const signature = request.headers.get("x-influrios-signature");
-  if (!adapter.verifyWebhook(body, signature, ready.secret)) {
+  if (!adapter.verifyWebhook(body, signature, ready.secret, request.headers.get("x-timestamp"))) {
     return NextResponse.json({ error: "Signature did not match." }, { status: 401 });
   }
   const result = await applyMarketplaceEvent({

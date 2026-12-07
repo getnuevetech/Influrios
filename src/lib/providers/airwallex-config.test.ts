@@ -4,7 +4,8 @@ import { airwallexEnvironment, airwallexSettingsFromSources } from "./airwallex-
 
 describe("Airwallex settings", () => {
   it("reads the enabled admin row, including holding and operations accounts", () => {
-    assert.equal(airwallexEnvironment("https://api-demo.airwallex.com"), "demo");
+    assert.equal(airwallexEnvironment("https://api-demo.airwallex.com"), "sandbox");
+    assert.equal(airwallexEnvironment("https://api.sandbox.airwallex.com"), "sandbox");
     assert.equal(airwallexEnvironment("https://api.airwallex.com"), "production");
     const settings = airwallexSettingsFromSources({
       env: {},
@@ -21,7 +22,7 @@ describe("Airwallex settings", () => {
     assert.equal(settings?.clientId, "client");
     assert.equal(settings?.holdingAccountId, "hold");
     assert.equal(settings?.operationsAccountId, "ops");
-    assert.equal(settings?.baseUrl, "https://api-demo.airwallex.com");
+    assert.equal(settings?.baseUrl, "https://api.sandbox.airwallex.com", "the retired demo host is saved as the sandbox host");
   });
 
   it("falls back to the environment when the admin row is disabled", () => {

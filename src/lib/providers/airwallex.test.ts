@@ -23,7 +23,6 @@ import {
   parseAirwallexWebhook,
   refundAirwallexPayment,
   releaseAirwallexSplit,
-  verifyAirwallexSignature,
   verifyAirwallexWebhook,
 } from "./airwallex";
 
@@ -36,9 +35,9 @@ describe("Airwallex adapter", () => {
   });
 
   it("verifies the webhook and maps hold and release without double-parsing a new id", () => {
-    const signature = createHmac("sha256", secret).update(held).digest("hex");
-    assert.equal(verifyAirwallexSignature(held, signature, secret), true);
-    assert.equal(verifyAirwallexSignature(held, "nope", secret), false);
+    // A body-only signature (the old scheme) is refused: Airwallex signs x-timestamp + body.
+    const bodyOnly = createHmac("sha256", secret).update(held).digest("hex");
+    assert.equal(verifyAirwallexWebhook({ body: held, signature: bodyOnly, timestamp: null, secret }).ok, false);
     const timestamp = "1730000000";
     const native = createHmac("sha256", secret).update(`${timestamp}${held}`).digest("hex");
     assert.equal(
@@ -254,7 +253,8 @@ describe("Airwallex adapter", () => {
     });
     assert.equal(partial.ok, true);
     if (partial.ok) assert.equal(partial.booked, false);
-    assert.match(urls.at(-1) ?? "", /"amount":500/);
+    // 500 cents is sent as 5.00 USD: Airwallex takes major units.
+    assert.match(urls.at(-1) ?? "", /"amount":5[,}]/);
     const full = await refundAirwallexPayment({
       baseUrl: "https://api-demo.airwallex.com",
       token: "token",
@@ -355,7 +355,7 @@ describe("Airwallex adapter", () => {
       JSON.stringify({ code: "credentials_invalid", details: ["Access Denied"], message: "UNAUTHORIZED", source: "" }),
     );
     assert.match(msg, /UNAUTHORIZED/i);
-    assert.match(msg, /api-demo\.airwallex\.com/);
+    assert.match(msg, /api\.sandbox\.airwallex\.com/);
     assert.match(msg, /api\.airwallex\.com/);
     assert.equal(msg.includes("credentials_invalid"), false);
   });
@@ -384,14 +384,14 @@ describe("Airwallex adapter", () => {
     assert.equal(calls.length, 2);
   });
 
-  it("rejects a webhook currency that does not match the funding and keeps amount in minor units", () => {
+  it("rejects a webhook currency that does not match the funding and converts the amount to minor units", () => {
     assert.equal(fundingCurrencyMatches("usd", "USD"), true);
     assert.equal(fundingCurrencyMatches("EUR", "USD"), false);
     assert.equal(fundingCurrencyMatches("", "USD"), true);
     const body = JSON.stringify({
       id: "evt_currency",
       name: "payment_intent.succeeded",
-      data: { object: { amount: 10000, currency: "eur", metadata: { fundingId: "fund_1" } } },
+      data: { object: { amount: 100, currency: "eur", metadata: { fundingId: "fund_1" } } },
     });
     const parsed = parseAirwallexWebhook(body);
     assert.equal(parsed.ok && parsed.amountCents, 10000);

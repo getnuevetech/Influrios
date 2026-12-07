@@ -9,9 +9,8 @@ import { productSwitch } from "@/lib/product-switches";
 import { computePayoutReadiness } from "@/lib/payout-readiness";
 import {
   createAirwallexMentorshipIntent,
-  loginAirwallex,
+  airwallexToken,
   parseAirwallexMentorshipWebhook,
-  verifyAirwallexSignature,
   verifyAirwallexWebhook,
 } from "@/lib/providers/airwallex";
 import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
@@ -145,7 +144,7 @@ export async function confirmMentorshipPayment(input: {
 async function airwallexMentorshipCredentials() {
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Paid mentorship checkout is not configured. Nothing was charged." };
-  const login = await loginAirwallex({
+  const login = await airwallexToken({
     baseUrl: settings.baseUrl,
     clientId: settings.clientId,
     apiKey: settings.apiKey,
@@ -220,15 +219,13 @@ export async function applyAirwallexMentorshipWebhook(
   if (!settings?.webhookSecret) {
     return { ok: false, error: "Airwallex is not ready.", status: 503, fallThrough: false };
   }
-  const native = (timestamp ?? "").trim();
-  const verified = native
-    ? verifyAirwallexWebhook({
-        body,
-        signature,
-        timestamp: native,
-        secret: settings.webhookSecret,
-      }).ok
-    : verifyAirwallexSignature(body, signature, settings.webhookSecret);
+  // Airwallex signs x-timestamp + body; a body-only signature is refused.
+  const verified = verifyAirwallexWebhook({
+    body,
+    signature,
+    timestamp: (timestamp ?? "").trim(),
+    secret: settings.webhookSecret,
+  }).ok;
   if (!verified) {
     return { ok: false, error: "Signature did not match.", status: 401, fallThrough: false };
   }
