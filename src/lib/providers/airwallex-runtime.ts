@@ -1,13 +1,10 @@
 import { prisma } from "@/lib/db";
-import { readShareSnapshot } from "@/lib/fx-share";
 import { parseApprovedProviderIds } from "@/lib/jurisdiction-capabilities";
 import type { PaymentProviderAdapter } from "@/lib/payment-provider-adapter";
 import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
 import {
   cancelAirwallexFunding,
-  createAirwallexFunding,
   createAirwallexIntroFeeIntent,
-  fundingSplitPlan,
   getAirwallexFundingStatus,
   getAirwallexPayoutStatus,
   jurisdictionAllowsAirwallexIntent,
@@ -15,12 +12,8 @@ import {
   parseAirwallexWebhook,
   reconcileAirwallexTransaction,
   refundAirwallexPayment,
-  releaseAirwallexSplit,
-  splitIdsForMilestone,
   verifyAirwallexWebhook,
-  type AirwallexSplit,
 } from "@/lib/providers/airwallex";
-import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
 
 async function session() {
   const settings = await loadAirwallexConfig();
@@ -31,31 +24,18 @@ async function session() {
   return { ok: true as const, settings, token: login.token };
 }
 
-async function connectedAccountForSlug(slug: string) {
-  const creator = await prisma.creator.findUnique({
-    where: { slug },
-    select: { payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
-  });
-  return gatewayAccountId(creator?.payoutGatewayAccounts, "airwallex");
-}
-
-function splitMap(splits: AirwallexSplit[], splitIds: string[]) {
-  const map: Record<string, string[]> = {};
-  splits.forEach((split, index) => {
-    const id = splitIds[index];
-    if (!id) return;
-    map[split.milestoneId] = [...(map[split.milestoneId] ?? []), id];
-  });
-  return map;
-}
-
-/** Opens the payment and stores the payment id and split ids. Does not mark the funding held. */
+/**
+ * Opens Airwallex's hosted payment page for the deal: the business pays the signed amount plus their
+ * tax into the Holding wallet. Does not mark the funding held; the payment_intent.succeeded event does.
+ */
 export async function openAirwallexFundingCollection(input: {
   fundingId: string;
+  amountCents: number;
+  email?: string;
 }): Promise<{ ok: true; reference: string; url?: string } | { ok: false; error: string }> {
   const funding = await prisma.collaborationFunding.findUnique({
     where: { id: input.fundingId },
-    include: { milestones: { orderBy: { sortOrder: "asc" } } },
+    select: { status: true, jurisdictionCode: true },
   });
   if (!funding || funding.status !== "awaiting_provider") {
     return { ok: false, error: "This funding is not waiting for a provider. Nothing was charged." };
@@ -63,95 +43,8 @@ export async function openAirwallexFundingCollection(input: {
   const jurisdiction = await prisma.collaborationJurisdiction.findUnique({ where: { code: funding.jurisdictionCode } });
   const allowed = jurisdictionAllowsAirwallexIntent(parseApprovedProviderIds(jurisdiction?.approvedProviderIds));
   if (!allowed.ok) return allowed;
-  const { payoutAccountForCollection, readRouteAccounts } = await import("@/lib/payment-route");
-  const storedAccounts = readRouteAccounts(funding.routeSnapshotJson);
-  const livePrimary = await connectedAccountForSlug(funding.creatorSlug);
-  const payoutAccount = payoutAccountForCollection({
-    frozenPayoutAccountId: storedAccounts?.payoutAccountId,
-    livePayoutAccountId: livePrimary,
-  });
-  const primaryAccount = payoutAccount.accountId;
-  const parties = readShareSnapshot(funding.shareSnapshotJson);
-  const resolved: { label: string; shareBps: number; connectedAccountId: string }[] = [];
-  if (parties && parties.length >= 2) {
-    for (const party of parties) {
-      const accountId = await connectedAccountForSlug(party.label);
-      if (accountId) resolved.push({ ...party, connectedAccountId: accountId });
-    }
-  }
-  const teamParties = resolved.length >= 2 && parties && resolved.length === parties.length ? resolved : null;
-  if (!teamParties && !primaryAccount) {
-    return { ok: false, error: "Add the creator's connected account before opening checkout. Nothing was charged." };
-  }
-  if (!teamParties && payoutAccount.shouldStore) {
-    const base =
-      funding.routeSnapshotJson && typeof funding.routeSnapshotJson === "object"
-        ? { ...(funding.routeSnapshotJson as Record<string, unknown>) }
-        : {};
-    await prisma.collaborationFunding.update({
-      where: { id: funding.id },
-      data: {
-        routeSnapshotJson: {
-          ...base,
-          accounts: {
-            holdingAccountId: storedAccounts?.holdingAccountId ?? "",
-            operationsAccountId: storedAccounts?.operationsAccountId ?? "",
-            payoutAccountId: primaryAccount,
-          },
-        },
-      },
-    });
-  }
-  const plan = fundingSplitPlan({
-    milestones: funding.milestones.map((milestone) => ({
-      id: milestone.id,
-      amountCents: milestone.amountCents,
-      title: milestone.title,
-    })),
-    grossCents: funding.grossCents,
-    feeCents: funding.feeCents,
-    financialPlan: (funding.feeSnapshotJson as { financialPlan?: unknown } | null)?.financialPlan,
-    connectedAccountId: primaryAccount,
-    parties: teamParties,
-  });
-  if (!plan.ok) return plan;
-  const auth = await session();
-  if (!auth.ok) return auth;
-  const { holdingAccountForCollection } = await import("@/lib/payment-route");
-  const holding = holdingAccountForCollection({
-    frozenHoldingAccountId: storedAccounts?.holdingAccountId,
-    liveHoldingAccountId: auth.settings.holdingAccountId,
-  });
-  if (!holding.ok) return holding;
-  const opened = await createAirwallexFunding({
-    baseUrl: auth.settings.baseUrl,
-    token: auth.token,
-    request: {
-      fundingId: funding.id,
-      amountCents: funding.grossCents,
-      currency: funding.currency,
-      holdingAccountId: holding.holdingAccountId,
-      splits: plan.splits,
-    },
-  });
-  if (!opened.ok) return opened;
-  if (opened.splitIds.length !== plan.splits.length) {
-    return { ok: false, error: "Airwallex did not return a split id for every milestone. Nothing was stored." };
-  }
-  const mapped = splitMap(plan.splits, opened.splitIds);
-  await prisma.$transaction(async (tx) => {
-    await tx.collaborationFunding.update({
-      where: { id: funding.id },
-      data: { providerPaymentId: opened.paymentId, providerSplitJson: mapped },
-    });
-    for (const milestone of funding.milestones) {
-      const ids = mapped[milestone.id] ?? [];
-      if (ids[0]) {
-        await tx.fundingMilestone.update({ where: { id: milestone.id }, data: { providerSplitId: ids[0] } });
-      }
-    }
-  });
-  return { ok: true, reference: opened.paymentId, url: opened.url };
+  const { openAirwallexDeposit } = await import("@/lib/providers/airwallex-money");
+  return openAirwallexDeposit({ fundingId: input.fundingId, amountCents: input.amountCents, email: input.email });
 }
 
 export async function openIntroFeeCheckout(introId: string): Promise<
@@ -197,7 +90,7 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
       return { code: "airwallex", funding: true, release: true, partialRefund: true, webhook: true };
     },
     async createFundingIntent(input) {
-      const opened = await openAirwallexFundingCollection({ fundingId: input.fundingId });
+      const opened = await openAirwallexFundingCollection({ fundingId: input.fundingId, amountCents: input.amountCents });
       if (!opened.ok) return opened;
       return { ok: true, reference: opened.reference };
     },
@@ -227,26 +120,10 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
       return { ok: true, reference: cancelled.paymentId };
     },
     async createReleaseOrTransfer(input) {
-      const funding = await prisma.collaborationFunding.findUnique({
-        where: { id: input.fundingId },
-        include: { milestones: { where: { id: input.milestoneId }, take: 1 } },
-      });
-      if (!funding) return { ok: false, error: "Prefund not found." };
-      const milestone = funding.milestones[0];
-      const splitIds = splitIdsForMilestone(funding.providerSplitJson, input.milestoneId, milestone?.providerSplitId);
-      if (splitIds.length < 1) return { ok: false, error: "This milestone has no FundsSplit id. Nothing was released." };
-      const auth = await session();
-      if (!auth.ok) return auth;
-      for (const splitId of splitIds) {
-        const released = await releaseAirwallexSplit({
-          baseUrl: auth.settings.baseUrl,
-          token: auth.token,
-          splitId,
-          requestId: `release_${input.fundingId}_${input.milestoneId}_${splitId}`,
-        });
-        if (!released.ok) return released;
-      }
-      return { ok: true, reference: splitIds.join(",") };
+      // Influencer net to their bank and fees to Operations, tracked as money movements; the
+      // milestone is paid when Airwallex reports the payout paid.
+      const { releaseMilestoneOnAirwallex } = await import("@/lib/providers/airwallex-money");
+      return releaseMilestoneOnAirwallex(input);
     },
     async createPartialRefund(input) {
       const funding = await paymentIdForFunding(input.fundingId);

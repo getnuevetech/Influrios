@@ -122,9 +122,19 @@ export async function openFundingCollection(input: {
   if (input.amountCents !== planned.amountCents || input.currency.trim().toUpperCase() !== funding.currency.trim().toUpperCase()) {
     return { ok: false, error: "The collection instruction does not match the stored funding. Nothing was charged." };
   }
+  if (provider === "airwallex") {
+    // Airwallex's hosted page is reused while open and replaced once expired, keyed per deposit, so
+    // it does not go through the one-shot provider command claim.
+    try {
+      return await openAirwallexFundingCollection({ fundingId: funding.id, amountCents: planned.amountCents, email: input.email.trim() || undefined });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Airwallex did not answer.";
+      return { ok: false, error: `${message} Nothing was charged.` };
+    }
+  }
   const redirectUrl = `${input.origin}/payments?returned=1&funding=${encodeURIComponent(funding.id)}`;
   const callbackUrl = `${input.origin}/api/marketplace/webhook`;
-  const gateway = provider === "airwallex" ? null : await paymentGateway(provider);
+  const gateway = await paymentGateway(provider);
   if (provider === "flutterwave") {
     if (!input.email.trim()) return { ok: false, error: "A payer email is required. Nothing was charged." };
     if (!gateway) return { ok: false, error: "Save and enable the Flutterwave secret in admin. Nothing was charged." };
@@ -186,17 +196,8 @@ export async function openFundingCollection(input: {
       });
       return { ok: true, reference: opened.checkoutRequestId };
     }
-    if (provider !== "airwallex") {
-      await recordProviderCommandResult({ commandId: claim.commandId, ok: false });
-      return { ok: false, error: "The collection provider is not ready. Nothing was charged." };
-    }
-    const opened = await openAirwallexFundingCollection({ fundingId: funding.id });
-    if (!opened.ok) {
-      await recordProviderCommandResult({ commandId: claim.commandId, ok: false });
-      return opened;
-    }
-    await recordProviderCommandResult({ commandId: claim.commandId, ok: true, providerRef: opened.reference });
-    return opened;
+    await recordProviderCommandResult({ commandId: claim.commandId, ok: false });
+    return { ok: false, error: "The collection provider is not ready. Nothing was charged." };
   } catch (error) {
     await recordProviderCommandResult({ commandId: claim.commandId, ok: false });
     const message = error instanceof Error ? error.message : "The collection provider did not answer.";

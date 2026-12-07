@@ -904,3 +904,19 @@ export async function activeSigningProvider() {
   };
 }
 
+
+/** The function that moves one party's deal tax to the gateway's Tax account, or null when none exists. */
+export async function gatewayTaxMover(gateway: string) {
+  const code = gateway.trim().toLowerCase();
+  if (code === "stripe") return (await import("@/lib/stripe-release")).moveTaxOnStripe;
+  if (code === "airwallex") return (await import("@/lib/providers/airwallex-money")).moveTaxOnAirwallex;
+  return null;
+}
+
+/** Gateways whose deal tax moves to their own Tax account (Stripe codes start with "stripe"). */
+export const TAX_TRANSFER_GATEWAYS = ["stripe", "airwallex"] as const;
+
+/** Hourly: retry fee transfers to Operations on gateways that settle them asynchronously. */
+export async function sweepGatewayFees() {
+  await (await import("@/lib/providers/airwallex-money")).sweepAirwallexFees();
+}

@@ -45,7 +45,11 @@ export interface PaymentProviderAdapter {
     amountCents: number;
     /** One release pays each party this amount. Team proposals use creator slugs. */
     shares?: { label: string; amountCents: number }[];
-  }): Promise<{ ok: true; reference: string; execution?: "provider" | "external" } | { ok: false; error: string }>;
+  }): Promise<
+    | { ok: true; reference: string; execution?: "provider" | "external" }
+    /** waiting: nothing was sent because the money is not available yet; the next sweep tries again. */
+    | { ok: false; error: string; waiting?: boolean }
+  >;
   createPartialRefund(input: {
     fundingId: string;
     amountCents: number;

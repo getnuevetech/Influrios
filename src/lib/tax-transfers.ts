@@ -135,11 +135,12 @@ export async function moveDealTaxToTaxAccount(fundingId: string) {
   const transfers = dealTaxTransfers({ financialPlan: plan, currency: funding.currency, jurisdictionCode: funding.jurisdictionCode });
   if (transfers.length === 0) return { ok: true as const, moved: [] as string[] };
   const gateway = (funding.providerCode ?? "").trim().toLowerCase();
-  if (gateway !== "stripe") return { ok: false as const, reason: `Tax transfers on ${gateway || "this gateway"} are not connected yet.` };
-  const { moveTaxOnStripe } = await import("@/lib/stripe-release");
+  const { gatewayTaxMover } = await import("@/lib/providers");
+  const move = await gatewayTaxMover(gateway);
+  if (!move) return { ok: false as const, reason: `Tax transfers on ${gateway || "this gateway"} are not connected yet.` };
   const moved: string[] = [];
   for (const transfer of transfers) {
-    const result = await moveTaxOnStripe({ fundingId: funding.id, transfer });
+    const result = await move({ fundingId: funding.id, transfer });
     if (!result.ok) return { ok: false as const, reason: result.error, moved };
     moved.push(transfer.party);
   }
