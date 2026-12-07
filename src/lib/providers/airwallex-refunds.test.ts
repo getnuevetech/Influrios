@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { prisma } from "../db";
 import { setPlatformAccountsForTests } from "../platform-accounts";
 import { explainReconciliationItem } from "../gateway-reconciliation";
-import { clearAirwallexTokenCache, parseAirwallexRefundEvent, type AirwallexBalanceEntry } from "./airwallex";
+import { airwallexToken, clearAirwallexTokenCache, getAirwallexLegalEntityId, parseAirwallexRefundEvent, type AirwallexBalanceEntry } from "./airwallex";
 import { applyAirwallexRefundEvent, refundDealOnAirwallex } from "./airwallex-money";
 import { classifyBalanceEntry, feesByCurrency, reconcileAirwallexDay } from "./airwallex-reconciliation";
 
@@ -63,6 +63,23 @@ describe("Airwallex refund and reconciliation building blocks", () => {
     assert.equal(classifyBalanceEntry(entry({ transactionType: "PAYMENT_RESERVE_HOLD" }), known), "Airwallex payment reserve");
     assert.equal(classifyBalanceEntry(entry({ source: "po_x", sourceType: "PAYOUT" }), known), null);
     assert.deepEqual(feesByCurrency([entry({ feeCents: 30 }), entry({ sourceType: "FEE", amountCents: -50 }), entry({ currency: "EUR", feeCents: 5 })]), { USD: 80, EUR: 5 });
+  });
+});
+
+describe("Influrios legal entity", () => {
+  it("is read from the main Airwallex account, so admin does not have to enter it", async () => {
+    const restore = useAirwallex((path) =>
+      path === "/api/v1/account" ? new Response(JSON.stringify({ id: "acct_main", account_details: { legal_entity_id: "le_influrios", legal_entity_type: "BUSINESS" } }), { status: 200 }) : null,
+    );
+    try {
+      const login = await airwallexToken({ baseUrl: "https://api.sandbox.airwallex.com", clientId: "client_test", apiKey: "key_test" });
+      assert.equal(login.ok, true);
+      if (!login.ok) return;
+      const read = await getAirwallexLegalEntityId({ baseUrl: "https://api.sandbox.airwallex.com", token: login.token });
+      assert.deepEqual(read, { ok: true, legalEntityId: "le_influrios" });
+    } finally {
+      restore();
+    }
   });
 });
 

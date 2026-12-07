@@ -1550,6 +1550,19 @@ export function clearAirwallexMainAccountCache() {
   mainAccountCache.clear();
 }
 
+/**
+ * The Influrios legal entity, read from the main account (account_details.legal_entity_id). One per
+ * Influrios Airwallex account: Collection, Tax and Operations are all opened under it.
+ */
+export async function getAirwallexLegalEntityId(input: AuthInput) {
+  const read = await airwallexRequest({ ...input, path: "/api/v1/account", method: "GET" });
+  if (!read.ok) return read;
+  const details = (read.payload.account_details ?? {}) as Record<string, unknown>;
+  const id = text(details.legal_entity_id);
+  if (!id) return { ok: false as const, error: "Airwallex did not return the legal entity id." };
+  return { ok: true as const, legalEntityId: id };
+}
+
 export type AirwallexBalanceEntry = {
   id: string;
   amountCents: number;

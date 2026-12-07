@@ -184,7 +184,7 @@ export async function AccountRolesPanel() {
                     <>
                       <p>
                         Create an account for a role here: it is opened under the Influrios legal entity
-                        {airwallex.legalEntityId ? ` (${airwallex.legalEntityId})` : " (save the legal entity id on Providers first)"} with its own wallet.
+                        {airwallex.legalEntityId ? ` (${airwallex.legalEntityId})` : " (read from the main Airwallex account)"} with its own wallet. Airwallex must have connected accounts turned on for the Influrios account.
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {(["COLLECTION", "TAX", "OPERATIONS"] as const)
@@ -192,7 +192,7 @@ export async function AccountRolesPanel() {
                           .map((role) => (
                             <form key={role} action={actionCreateAirwallexRoleAccount}>
                               <input type="hidden" name="role" value={role} />
-                              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={!airwallex.legalEntityId}>
+                              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
                                 Create {PLATFORM_ROLE_LABELS[role]} account in Airwallex
                               </button>
                             </form>

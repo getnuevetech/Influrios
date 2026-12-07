@@ -192,19 +192,32 @@ export async function createAirwallexRoleAccount(input: { role: "COLLECTION" | "
   if (await platformAccountId("airwallex", input.role)) return { ok: false as const, error: "That account is already saved." };
   const auth = await session();
   if (!auth.ok) return auth;
-  if (!auth.settings.legalEntityId) {
-    return { ok: false as const, error: "Save the Influrios legal entity id on Payment gateways first. Nothing was created." };
+  // The legal entity comes from Airwallex itself; a saved id is only an override.
+  let legalEntityId = auth.settings.legalEntityId;
+  if (!legalEntityId) {
+    const { getAirwallexLegalEntityId } = await import("@/lib/providers/airwallex");
+    const read = await getAirwallexLegalEntityId({ baseUrl: auth.settings.baseUrl, token: auth.token });
+    if (!read.ok) return { ok: false as const, error: `${read.error} Nothing was created.` };
+    legalEntityId = read.legalEntityId;
   }
   const { createAirwallexEntityAccount } = await import("@/lib/providers/airwallex");
   const created = await createAirwallexEntityAccount({
     baseUrl: auth.settings.baseUrl,
     token: auth.token,
-    legalEntityId: auth.settings.legalEntityId,
+    legalEntityId,
     nickname: `Influrios ${PLATFORM_ROLE_LABELS[input.role]}`,
     email: input.email,
-    requestId: `influrios_${input.role.toLowerCase()}_${auth.settings.legalEntityId}`,
+    requestId: `influrios_${input.role.toLowerCase()}_${legalEntityId}`,
   });
-  if (!created.ok) return created;
+  if (!created.ok) {
+    if (/cannot onboard accounts/i.test(created.error)) {
+      return {
+        ok: false as const,
+        error: "Airwallex has not turned on connected accounts for this Influrios account. Ask Airwallex to enable connected accounts (Scale), then try again. Nothing was created.",
+      };
+    }
+    return created;
+  }
   await savePlatformAccount({ gateway: "airwallex", role: input.role, accountId: created.accountId });
   return { ok: true as const, accountId: created.accountId };
 }
