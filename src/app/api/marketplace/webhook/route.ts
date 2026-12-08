@@ -70,6 +70,8 @@ export async function POST(request: NextRequest) {
     if (!checked.ok) {
       return NextResponse.json({ error: "Signature did not match." }, { status: 401 });
     }
+    // A correctly signed event proves the webhook works, even a test event Influrios has nothing to do with.
+    await recordAirwallexEventArrived(body);
     const introEvent = parseAirwallexIntroFeeWebhook(body);
     if (introEvent.ok) {
       if (!introEvent.paid) return NextResponse.json({ ok: true, paid: false });
@@ -127,4 +129,27 @@ export async function POST(request: NextRequest) {
     milestoneId: parsed.milestoneId,
   });
   return NextResponse.json(result);
+}
+
+/** Note a verified Airwallex event (shown as "Last webhook" and in the go-live checks), whatever it is about. */
+async function recordAirwallexEventArrived(body: string) {
+  let eventId = "";
+  let eventType = "";
+  try {
+    const parsed = JSON.parse(body) as { id?: unknown; name?: unknown; type?: unknown };
+    eventId = typeof parsed.id === "string" ? parsed.id : "";
+    eventType = typeof parsed.name === "string" ? parsed.name : typeof parsed.type === "string" ? parsed.type : "";
+  } catch {
+    /* the handlers below answer for unreadable bodies */
+  }
+  const { prisma } = await import("@/lib/db");
+  await prisma.processedWebhook
+    .upsert({
+      where: { provider_eventId: { provider: "airwallex:received", eventId: (eventId || `t${Date.now()}`).slice(0, 190) } },
+      create: { provider: "airwallex:received", eventId: (eventId || `t${Date.now()}`).slice(0, 190), eventType: eventType.slice(0, 120), result: "received" },
+      update: {},
+    })
+    .catch(() => undefined);
+  const { markGatewayWebhook } = await import("@/lib/providers/regional-charge");
+  await markGatewayWebhook("airwallex").catch(() => undefined);
 }
