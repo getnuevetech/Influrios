@@ -364,3 +364,108 @@ async function postTaxLedger(input: {
     },
   });
 }
+
+/**
+ * A Stripe deal refund takes its share of the deal's tax back from the Tax account, the same rule as
+ * every gateway: share = tax moved × refund ÷ business payment, never more than what is still there. The
+ * share is reversed from the deal's tax transfers (Stripe transfer reversals), oldest first. Safe to call
+ * repeatedly for the same refund. A failed reversal stays as a failed movement for admin.
+ */
+export async function reverseDealTaxOnStripe(input: { fundingId: string; refundCents: number; refundRef: string }) {
+  const funding = await prisma.collaborationFunding.findUnique({
+    where: { id: input.fundingId },
+    select: { id: true, grossCents: true, currency: true, providerCode: true },
+  });
+  if (!funding || funding.grossCents <= 0 || input.refundCents <= 0) return { ok: true as const, reversedCents: 0 };
+  if (!(funding.providerCode ?? "").trim().toLowerCase().startsWith("stripe")) return { ok: true as const, reversedCents: 0 };
+  const rows = await prisma.moneyMovement.findMany({
+    where: { gateway: "stripe", fundingId: funding.id, kind: { in: ["tax_transfer", "tax_reversal"] } },
+    orderBy: { createdAt: "asc" },
+  });
+  const transfers = rows.filter((row) => row.kind === "tax_transfer" && movementDone(row) && row.externalRef.startsWith("tr_"));
+  const reversals = rows.filter((row) => row.kind === "tax_reversal" && row.status !== "failed" && row.fundingId === funding.id);
+  const moved = transfers.reduce((sum, row) => sum + row.amountCents, 0);
+  const forThisRefund = reversals
+    .filter((row) => String((row.detailsJson as { refundRef?: unknown } | null)?.refundRef ?? "") === input.refundRef)
+    .reduce((sum, row) => sum + row.amountCents, 0);
+  const otherRefunds = reversals.reduce((sum, row) => sum + row.amountCents, 0) - forThisRefund;
+  const share = Math.min(Math.round((moved * input.refundCents) / funding.grossCents), moved - otherRefunds);
+  // The same refund again: only what is still missing for it is sent.
+  if (share - forThisRefund <= 0) return { ok: true as const, reversedCents: Math.max(share, 0) };
+  const { stripeApiRequest, stripeCredentials } = await import("@/lib/stripe-admin");
+  const creds = await stripeCredentials().catch(() => null);
+  const refundKey = input.refundRef.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60);
+  // What is already taken back from each transfer, so a later refund reverses from what remains.
+  const takenFrom = new Map<string, number>();
+  for (const row of reversals) {
+    const from = String((row.detailsJson as { transferId?: unknown } | null)?.transferId ?? "");
+    takenFrom.set(from, (takenFrom.get(from) ?? 0) + row.amountCents);
+  }
+  let left = share - forThisRefund;
+  let done = forThisRefund;
+  const problems: string[] = [];
+  for (const source of transfers) {
+    if (left <= 0) break;
+    const amount = Math.min(left, source.amountCents - (takenFrom.get(source.externalRef) ?? 0));
+    if (amount <= 0) continue;
+    left -= amount;
+    const row = await openMovement({
+      gateway: "stripe",
+      kind: "tax_reversal",
+      fromRole: "TAX",
+      toRole: "HOLDING",
+      toAccountId: "",
+      fundingId: funding.id,
+      amountCents: amount,
+      currency: funding.currency,
+      idempotencyKey: `stripe:taxrev:${refundKey}:${source.externalRef}`,
+      details: { refundRef: input.refundRef, refundCents: input.refundCents, taxMovedCents: moved, transferId: source.externalRef, ...(source.detailsJson && typeof source.detailsJson === "object" ? { taxType: (source.detailsJson as { taxType?: unknown }).taxType, jurisdiction: (source.detailsJson as { jurisdiction?: unknown }).jurisdiction } : {}) },
+    });
+    if (movementDone(row)) {
+      done += amount;
+      continue;
+    }
+    if (!creds?.ok) {
+      await markMovementFailed(row.id, "Stripe is not connected.");
+      problems.push("Stripe is not connected.");
+      continue;
+    }
+    const body = new URLSearchParams({ amount: String(amount) });
+    body.set("metadata[purpose]", "deal_tax_refund_reversal");
+    body.set("metadata[fundingId]", funding.id);
+    body.set("metadata[refundRef]", input.refundRef.slice(0, 450));
+    const sent = await stripeApiRequest({
+      method: "POST",
+      path: `/v1/transfers/${source.externalRef}/reversals`,
+      secret: creds.secret,
+      body,
+      idempotencyKey: `taxrev-${refundKey}-${source.externalRef}`,
+    });
+    if (!sent.ok) {
+      await markMovementFailed(row.id, `Take ${amount} (minor units) back from the Tax account by hand: ${sent.error}`);
+      problems.push(sent.error);
+      continue;
+    }
+    await markMovementSent(row.id, sent.id, true);
+    done += amount;
+    await prisma.ledgerEntry
+      .create({
+        data: {
+          fundingId: funding.id,
+          kind: "tax_reversed",
+          party: "deal",
+          accountPurpose: "TAX",
+          amountCents: amount,
+          provider: "stripe",
+          eventId: sent.id,
+          detailsJson: { refundRef: input.refundRef, refundCents: input.refundCents, taxMovedCents: moved, transferId: source.externalRef, reversalId: sent.id } as never,
+        },
+      })
+      .catch(() => undefined);
+  }
+  if (problems.length) {
+    await audit("tax_reversal_failed", funding.id, { refundRef: input.refundRef, shareCents: share, error: problems.join("; ").slice(0, 500) });
+    return { ok: false as const, error: problems.join("; "), reversedCents: done };
+  }
+  return { ok: true as const, reversedCents: done };
+}

@@ -2190,6 +2190,11 @@ export async function applyMarketplaceEvent(input: {
     if (error instanceof LedgerReject) return { applied: false, result: "rejected" as const };
     throw error;
   }
+  if (input.eventType === "payout.refunded" && disposition === "apply" && input.provider.trim().toLowerCase().startsWith("stripe")) {
+    // Stripe refunds take their share of the deal's tax back from the Tax account (other gateways do this on their own refund event).
+    const { reverseDealTaxOnStripe } = await import("@/lib/stripe-release");
+    await reverseDealTaxOnStripe({ fundingId: funding.id, refundCents: input.amountCents, refundRef: eventId }).catch(() => undefined);
+  }
   if (input.eventType === "payout.refunded" && disposition === "apply") {
     await closeDisputesForRefund({
       fundingId: funding.id,
