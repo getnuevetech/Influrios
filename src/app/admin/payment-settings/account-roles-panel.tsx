@@ -64,6 +64,22 @@ export async function AccountRolesPanel() {
   ) as Record<"COLLECTION" | "TAX" | "OPERATIONS", "active" | "setup_needed" | "unreadable" | "missing">;
   const { dealTaxOwing } = await import("@/lib/tax-transfers");
   const stripeTaxWaiting = (await dealTaxOwing().catch(() => [])).filter((row) => row.gateway === "stripe");
+  // Each gateway stays folded unless something on it needs admin.
+  const roleList = ["COLLECTION", "TAX", "OPERATIONS"] as const;
+  const attention: Record<string, string[]> = {
+    stripe: [
+      ...roleList.filter((role) => stripeStates[role] === "missing").map((role) => `${PLATFORM_ROLE_LABELS[role]} account not set`),
+      ...roleList.filter((role) => stripeStates[role] === "setup_needed").map((role) => `${PLATFORM_ROLE_LABELS[role]} account setup not finished`),
+      ...(stripeTaxWaiting.length ? ["tax waiting in Holding"] : []),
+    ],
+    airwallex: !airwallex
+      ? []
+      : [
+          ...roleList.filter((role) => !savedAccount("airwallex", role)).map((role) => `${PLATFORM_ROLE_LABELS[role]} account not set`),
+          ...(airwallexBalances && !airwallexBalances.ok ? ["balances could not be read"] : []),
+          ...(airwallexBalances?.ok ? airwallexBalances.wallets.filter((wallet) => wallet.error).map((wallet) => `${PLATFORM_ROLE_LABELS[wallet.role as PlatformRole] ?? wallet.role} account cannot be read`) : []),
+        ],
+  };
   const [connections, accounts, routes] = await Promise.all([
     prisma.providerConnection.findMany({ orderBy: { updatedAt: "desc" }, take: 40 }).catch(() => []),
     prisma.providerAccount.findMany({ orderBy: { updatedAt: "desc" }, take: 40, include: { connection: true } }).catch(() => []),
@@ -95,9 +111,28 @@ export async function AccountRolesPanel() {
         </ol>
         <div className="mt-4 space-y-5">
           {GATEWAYS.map((gateway) => (
-            <div key={gateway.code} className="rounded-xl border border-border p-4">
-              <p className="font-display text-base font-bold text-indigo">{gateway.name}</p>
-              <p className="mt-1 text-xs text-muted">Holding: {gateway.holding}</p>
+            <details key={gateway.code} open={(attention[gateway.code] ?? []).length > 0} className="group rounded-xl border border-border p-4">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+                <span className="font-display text-base font-bold text-indigo">{gateway.name}</span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    gateway.code === "airwallex" && !airwallex
+                      ? "bg-cloud text-muted"
+                      : (attention[gateway.code] ?? []).length
+                        ? "bg-amber-50 text-amber-900"
+                        : "bg-emerald-50 text-emerald-800"
+                  }`}
+                >
+                  {gateway.code === "airwallex" && !airwallex
+                    ? "Not connected"
+                    : (attention[gateway.code] ?? []).length
+                      ? `Needs attention: ${(attention[gateway.code] ?? []).join("; ")}`
+                      : "All set"}
+                  <span className="ml-1 group-open:hidden">· Show</span>
+                  <span className="ml-1 hidden group-open:inline">· Hide</span>
+                </span>
+              </summary>
+              <p className="mt-2 text-xs text-muted">Holding: {gateway.holding}</p>
               <ul className="mt-3 space-y-3">
                 {(["COLLECTION", "TAX", "OPERATIONS"] as const).map((role) => {
                   const current = savedAccount(gateway.code, role);
@@ -240,7 +275,7 @@ export async function AccountRolesPanel() {
                   )}
                 </div>
               )}
-            </div>
+            </details>
           ))}
         </div>
       </div>
