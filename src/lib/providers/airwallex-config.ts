@@ -105,7 +105,10 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
     const extra = readProviderExtra(row?.extraJson);
     const apiKey = row?.secretCipher ? decryptSecret(row.secretCipher) : "";
     const webhookSecret = row?.webhookCipher ? decryptSecret(row.webhookCipher) : "";
-    return airwallexSettingsFromSources({
+    // The Collaboration account is saved on Account roles with the other three; older setups kept it here.
+    const { platformAccountId } = await import("@/lib/platform-accounts");
+    const collaboration = await platformAccountId("airwallex", "COLLABORATION").catch(() => "");
+    const settings = airwallexSettingsFromSources({
       row: row
         ? {
             enabled: row.enabled,
@@ -123,6 +126,7 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
           }
         : null,
     });
+    return settings && collaboration ? { ...settings, holdingAccountId: collaboration } : settings;
   } catch {
     return airwallexSettingsFromSources({ row: null });
   }
@@ -132,7 +136,7 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
  * A session for one Influrios account. Subscription, Tax and Operations are other accounts in the same
  * Airwallex organisation, so Influrios logs in as that account (x-login-as) rather than acting on behalf
  * of a connected account. With no account id, the session is the main (Collaboration) account: its id is saved
- * on Payment gateways, because a key linked to several accounts only gets organisation-level access
+ * on Account roles, because a key linked to several accounts only gets organisation-level access
  * unless the login names an account.
  */
 export async function airwallexSessionFor(accountId?: string) {
