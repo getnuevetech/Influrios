@@ -1,6 +1,9 @@
 import {
   actionRescreenBusinessVerification,
+  actionAskBusinessForInfo,
+  actionRejectBusiness,
   actionReviewBusinessVerification,
+  actionVerifyBusiness,
   actionSetBusinessVerificationRequired,
 } from "@/app/admin/kyc/actions";
 import { AdminCollapse } from "@/components/admin-collapse";
@@ -146,11 +149,11 @@ export async function BusinessVerificationPanel({ canReview, canOverrideSanction
                         <textarea name="note" rows={2} className={input} />
                       </label>
                       <div className="flex flex-wrap gap-2">
-                        <button type="submit" name="decision" value="verify" className="rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white" disabled={row.sanctionsStatus === "possible_match" && !canOverrideSanctions}>
+                        <button type="submit" formAction={actionVerifyBusiness} className="rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white" disabled={row.sanctionsStatus === "possible_match" && !canOverrideSanctions}>
                           Verify business
                         </button>
-                        <button type="submit" name="decision" value="needs_info" className="btn-secondary !px-3 !py-1.5 text-xs">Ask for more information</button>
-                        <button type="submit" name="decision" value="reject" className="btn-secondary !px-3 !py-1.5 text-xs">Reject</button>
+                        <button type="submit" formAction={actionAskBusinessForInfo} className="btn-secondary !px-3 !py-1.5 text-xs">Ask for more information</button>
+                        <button type="submit" formAction={actionRejectBusiness} className="btn-secondary !px-3 !py-1.5 text-xs">Reject</button>
                       </div>
                       {row.sanctionsStatus === "possible_match" && !canOverrideSanctions ? (
                         <p className="text-xs text-rose-800">Only an admin with the sanctions override permission can verify a business with possible matches.</p>

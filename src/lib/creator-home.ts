@@ -520,10 +520,22 @@ export async function loadCreatorHome(userId: string) {
   const photos = mediaKitPhotos(creator?.avatarUrl || draft?.image, creator?.coverUrl || draft?.coverImage);
   const oauthConnected = socials.some((social) => social.status === "connected");
   const profileHref = draft ? "/dashboard" : slug ? "/dashboard" : "/claim";
+  // The claim step that leads to publishing, for a profile that is not live yet.
+  const publishHref = published
+    ? slug
+      ? `/c/${slug}`
+      : "/dashboard"
+    : !draft
+      ? "/claim"
+      : draft.stage === "draft"
+        ? `/claim/preview/${draft.id}`
+        : draft.stage === "claimed"
+          ? `/claim/verify/${draft.id}`
+          : `/claim/publish/${draft.id}`;
   const checklist: HomeChecklistItem[] = [
     { id: "claimed", label: "Build your profile", done: claimed, href: claimed ? profileHref : "/claim" },
     { id: "email", label: "Verify email", done: emailVerified, href: "/account" },
-    { id: "published", label: "Publish Starter card", done: published, href: published && slug ? `/c/${slug}` : "/claim" },
+    { id: "published", label: "Publish Starter card", done: published, href: publishHref },
     { id: "bio", label: "Write a short bio", done: bio.length >= 24, href: profileHref },
     { id: "location", label: "Set location", done: locationDone, href: profileHref },
     { id: "specialty", label: "Confirm specialty", done: specialties.length > 0, href: profileHref },
@@ -608,6 +620,7 @@ export async function loadCreatorHome(userId: string) {
       ? Math.round((checklist.filter((item) => item.done).length / checklist.length) * 100)
       : 0,
     published,
+    publishHref,
     hasCard: Boolean(creator || draft),
   };
 }

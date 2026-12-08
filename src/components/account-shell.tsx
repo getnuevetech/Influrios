@@ -101,6 +101,11 @@ export async function MemberFrame({
       `/account/password?next=${encodeURIComponent(path || homePathForRole(account.role))}`,
     );
   }
+  // Not signed in yet (for example, verifying the email during sign-up): no member sidebar, which would
+  // otherwise default to the influencer's.
+  if (!account) {
+    return <div className="min-h-[70vh] bg-[#F7F9FF]">{children}</div>;
+  }
   const name = account?.name || account?.email || "Account";
   let company = "";
   let contactPerson = "";

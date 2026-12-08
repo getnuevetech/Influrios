@@ -10,6 +10,15 @@ import { GATEWAY_ACCOUNT_SELECT, hasAnyGatewayAccount } from "@/lib/payout-gatew
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Verification" };
 
+/** Where each check is actually done, so "Continue" never marks a check in review without the work. */
+function TASK_PAGE(key: string, business: boolean): string | null {
+  if (key === "individual_identity") return business ? "/business/verification" : "/dashboard/kyc";
+  if (key === "entity" || key === "authority") return business ? "/business/verification" : null;
+  if (key === "connect" || key === "bank") return business ? null : "/creator/earnings#payouts";
+  if (key === "email") return "/account/verify";
+  return null;
+}
+
 export default async function VerificationPage({
   searchParams,
 }: {
@@ -48,7 +57,7 @@ export default async function VerificationPage({
       <h1 className="font-display text-3xl font-bold text-indigo">Verification</h1>
       <p className="text-sm text-muted">Each check stays separate. A return from hosted onboarding does not mark you verified.</p>
       {query.returned ? <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm">We are rechecking payout setup. This page did not mark it complete.</p> : null}
-      {query.rechecked ? <p className="rounded-2xl bg-white px-4 py-3 text-sm">The task is in Influrios review. It is not Stripe verified.</p> : null}
+      {query.rechecked ? <p className="rounded-2xl bg-white px-4 py-3 text-sm">Influrios is reviewing this. It is not verified until the review passes.</p> : null}
       {query.error ? <p className="text-sm text-rose-800">{query.error}</p> : null}
       {business ? (
         <p className="rounded-2xl border border-border bg-white px-4 py-3 text-sm">
@@ -66,7 +75,11 @@ export default async function VerificationPage({
               <span className="text-xs font-semibold uppercase">{task.status.replaceAll("_", " ")}</span>
             </div>
             <p className="text-sm text-muted">Owner: {task.owner}</p>
-            {task.status !== "verified" ? (
+            {task.status !== "verified" && TASK_PAGE(task.key, business) ? (
+              <Link href={TASK_PAGE(task.key, business)!} className="mt-3 inline-flex h-11 items-center rounded-full bg-violet px-4 text-sm font-semibold text-white">
+                {task.key === "connect" ? "Resume payout setup" : "Continue"}
+              </Link>
+            ) : task.status !== "verified" ? (
               <form action={actionRecheckVerification} className="mt-3">
                 <input type="hidden" name="checkKey" value={task.key} />
                 <input type="hidden" name="role" value={business ? "paying_business" : "receiving_influencer"} />

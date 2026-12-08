@@ -305,6 +305,23 @@ function isRedirect(error: unknown) {
 }
 
 /** Verify a business, ask it for more information, or reject it. */
+// Each decision button posts to its own action, so the decision never depends on the browser sending the
+// clicked button's name and value.
+export async function actionVerifyBusiness(formData: FormData) {
+  formData.set("decision", "verify");
+  return actionReviewBusinessVerification(formData);
+}
+
+export async function actionAskBusinessForInfo(formData: FormData) {
+  formData.set("decision", "needs_info");
+  return actionReviewBusinessVerification(formData);
+}
+
+export async function actionRejectBusiness(formData: FormData) {
+  formData.set("decision", "reject");
+  return actionReviewBusinessVerification(formData);
+}
+
 export async function actionReviewBusinessVerification(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const decision = String(formData.get("decision") ?? "");
