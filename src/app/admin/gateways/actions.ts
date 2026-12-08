@@ -1,5 +1,7 @@
 "use server";
 
+import { isAirwallexAccountId } from "@/lib/providers/airwallex";
+
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { setProductSwitch } from "@/lib/product-switches";
@@ -17,6 +19,12 @@ function clean(value: FormDataEntryValue | null) {
 export async function actionSaveGateway(formData: FormData) {
   await requireAdminAction("gateways.edit");
   try {
+    for (const field of ["holdingAccountId", "operationsAccountId"] as const) {
+      const value = clean(formData.get(field));
+      if (value && !isAirwallexAccountId(value)) {
+        throw new Error(`${field === "holdingAccountId" ? "Holding" : "Operations"} account id must be an Airwallex account id starting with acct_ (Airwallex: Settings → Account details). Nothing was saved.`);
+      }
+    }
     await saveProvider({
       id: clean(formData.get("id")) || undefined,
       kind: "payment",
