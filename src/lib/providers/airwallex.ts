@@ -229,7 +229,7 @@ export async function loginAirwallex(input: {
     if (input.loginAs && /invalid account id format/i.test(read.error)) {
       return {
         ok: false,
-        error: `"${input.loginAs}" is not an Airwallex account id. Account ids start with acct_ (Airwallex: Settings → Account details). Fix the Holding account id on Payment gateways or the account on Account roles. Nothing was charged.`,
+        error: `"${input.loginAs}" is not an Airwallex account id. Account ids start with acct_ (Airwallex: Settings → Account details). Fix the Collaboration account id on Payment gateways or the account on Account roles. Nothing was charged.`,
       };
     }
     if (input.loginAs && /login_as_unauthorized|permission to login as/i.test(read.error)) {
@@ -273,7 +273,7 @@ export async function createAirwallexFunding(input: {
   request: AirwallexFundingRequest;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; paymentId: string; splitIds: string[]; url?: string } | { ok: false; error: string }> {
-  if (!input.request.holdingAccountId) return { ok: false, error: "Holding account id is required." };
+  if (!input.request.holdingAccountId) return { ok: false, error: "Collaboration account id is required." };
   if (input.request.splits.length < 1) return { ok: false, error: "Each milestone needs a FundsSplit." };
   const created = await airwallexRequest({
     baseUrl: input.baseUrl,
@@ -514,7 +514,7 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
     if (/insufficient permission/i.test(msg) || /insufficient_permission/i.test(code)) {
       return (
         "Airwallex: the API key is missing a permission for this (Developer → API keys). Influrios needs: account details and balances (read); " +
-        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). If the key is linked to several accounts, also save the main account id as the Holding account id on Payment gateways. Nothing was opened."
+        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). If the key is linked to several accounts, also save the main account id as the Collaboration account id on Payment gateways. Nothing was opened."
       );
     }
     const detail =
@@ -925,7 +925,7 @@ export async function createAirwallexLedgerAccount(input: AuthInput & { body: Re
   return { ok: true as const, accountId, status: String(read.payload.status ?? "") };
 }
 
-/** A further account (own wallet) under an existing legal entity, for Collection, Tax or Operations. */
+/** A further account (own wallet) under an existing legal entity, for Subscription, Tax or Operations. */
 export async function createAirwallexEntityAccount(
   input: AuthInput & { legalEntityId: string; nickname: string; email: string; requestId: string },
 ) {
@@ -1076,7 +1076,7 @@ export function setPath(target: Record<string, unknown>, path: string, value: un
   node[parts.at(-1)!] = value;
 }
 
-/** The beneficiary for an influencer's own bank account, paid from Holding through their ledger account. */
+/** The beneficiary for an influencer's own bank account, paid from the Collaboration account through their ledger account. */
 export function influencerBeneficiary(input: {
   fields: BankFormField[];
   values: Record<string, string>;
@@ -1164,11 +1164,11 @@ function amountString(minorUnits: number, currency: string) {
 }
 
 /**
- * Hosted checkout for one contract payment into the Holding wallet: a one-off inline price, so no
+ * Hosted checkout for one contract payment into the Collaboration account: a one-off inline price, so no
  * catalog product is needed and no Airwallex script runs on Influrios pages.
  */
 export function checkoutSessionBody(input: {
-  /** The account the payment lands in: the main Influrios account (Holding). Airwallex requires it. */
+  /** The account the payment lands in: the main Influrios account (the Collaboration account). Airwallex requires it. */
   holdingAccountId: string;
   requestId: string;
   fundingId: string;
@@ -1234,7 +1234,7 @@ export const AIRWALLEX_TRANSFER_REASONS = [
 ] as const;
 export type AirwallexTransferReason = (typeof AIRWALLEX_TRANSFER_REASONS)[number];
 
-/** Wallet to wallet: from the platform (Holding) to another account, e.g. Tax, Operations or an influencer's full account. */
+/** Wallet to wallet: from the Collaboration account to another account, e.g. Tax, Operations or an influencer's full account. */
 export async function createAirwallexWalletTransfer(
   input: AuthInput & { requestId: string; destination: string; amountMinor: number; currency: string; reason: AirwallexTransferReason; reference: string; onBehalfOf?: string },
 ) {
@@ -1584,7 +1584,7 @@ export function parseAirwallexRefundEvent(body: string): AirwallexRefundEvent | 
 
 const mainAccountCache = new Map<string, string>();
 
-/** The main Influrios account's own id (the Holding wallet). Read once per base URL. */
+/** The main Influrios account's own id (the Collaboration account). Read once per base URL. */
 export async function getAirwallexMainAccountId(input: AuthInput) {
   const cached = mainAccountCache.get(input.baseUrl);
   if (cached) return { ok: true as const, accountId: cached };
@@ -1603,7 +1603,7 @@ export function clearAirwallexMainAccountCache() {
 
 /**
  * The Influrios legal entity, read from the main account (account_details.legal_entity_id). One per
- * Influrios Airwallex account: Collection, Tax and Operations are all opened under it.
+ * Influrios Airwallex account: Subscription, Tax and Operations are all opened under it.
  */
 export async function getAirwallexLegalEntityId(input: AuthInput) {
   const read = await airwallexRequest({ ...input, path: "/api/v1/account", method: "GET" });

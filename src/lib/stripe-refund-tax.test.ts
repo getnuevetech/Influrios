@@ -27,7 +27,7 @@ describe("Stripe refunds take their tax share back from the Tax account", () => 
     // Business tax 600 and influencer tax 200 already moved to Tax.
     for (const [party, amount, ref] of [["business", 600, `tr_biz${stamp}`], ["influencer", 200, `tr_inf${stamp}`]] as const) {
       await prisma.moneyMovement.create({
-        data: { gateway: "stripe", kind: "tax_transfer", fromRole: "HOLDING", toRole: "TAX", toAccountId: "acct_tax", fundingId: funding.id, amountCents: amount, currency: "USD", idempotencyKey: `stripe:test:${party}:${stamp}`, status: "settled", externalRef: ref, detailsJson: { taxType: "sales_tax", jurisdiction: "US" } },
+        data: { gateway: "stripe", kind: "tax_transfer", fromRole: "COLLABORATION", toRole: "TAX", toAccountId: "acct_tax", fundingId: funding.id, amountCents: amount, currency: "USD", idempotencyKey: `stripe:test:${party}:${stamp}`, status: "settled", externalRef: ref, detailsJson: { taxType: "sales_tax", jurisdiction: "US" } },
       });
     }
     const calls: { path: string; amount: string }[] = [];

@@ -22,15 +22,15 @@ export async function actionSaveGateway(formData: FormData) {
     for (const field of ["holdingAccountId", "operationsAccountId"] as const) {
       const value = clean(formData.get(field));
       if (value && !isAirwallexAccountId(value)) {
-        throw new Error(`${field === "holdingAccountId" ? "Holding" : "Operations"} account id must be an Airwallex account id starting with acct_ (Airwallex: Settings → Account details). Nothing was saved.`);
+        throw new Error(`${field === "holdingAccountId" ? "Collaboration" : "Operations"} account id must be an Airwallex account id starting with acct_ (Airwallex: Settings → Account details). Nothing was saved.`);
       }
     }
     const holding = clean(formData.get("holdingAccountId"));
     if (holding && clean(formData.get("code")) === "airwallex") {
       const { listPlatformAccounts } = await import("@/lib/platform-accounts");
-      const clash = (await listPlatformAccounts("airwallex")).find((row) => row.role !== "HOLDING" && row.externalAccountId === holding);
+      const clash = (await listPlatformAccounts("airwallex")).find((row) => row.role !== "COLLABORATION" && row.externalAccountId === holding);
       if (clash) {
-        throw new Error(`That account is saved as ${clash.role.charAt(0) + clash.role.slice(1).toLowerCase()} on Account roles. Holding is the main account and every role needs its own account. Nothing was saved.`);
+        throw new Error(`That account is saved as ${clash.role.charAt(0) + clash.role.slice(1).toLowerCase()} on Account roles. The Collaboration account is the main account and every role needs its own account. Nothing was saved.`);
       }
     }
     await saveProvider({

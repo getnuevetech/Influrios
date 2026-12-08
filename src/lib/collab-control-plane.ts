@@ -71,7 +71,7 @@ export const DEFAULT_COLLAB_CONTROL_PLANE: CollabControlPlane = {
 
 export const ACCOUNT_PURPOSE_LABELS: Record<AccountPurpose, string> = {
   OPERATIONS: "Influrios Operations",
-  COLLABORATION_HOLDING: "Collaboration Holding",
+  COLLABORATION_HOLDING: "Collaboration account",
   TAX: "Tax",
   PLATFORM_FEE_CLEARING: "Platform Fee Clearing",
   REFUND_RESERVE: "Refund Reserve",

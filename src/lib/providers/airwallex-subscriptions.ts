@@ -3,7 +3,7 @@
  *   - pay_link (default): a hosted payment page per period; no card or payment consent is saved;
  *   - gateway: Airwallex Billing keeps the payment method and renews by itself.
  * Every paid period (a pay-link charge or an Airwallex invoice) is split from the main wallet: the amount
- * before tax to the Collection account and the tax to the Tax account.
+ * before tax to the Subscription account and the tax to the Tax account.
  */
 import { prisma } from "@/lib/db";
 import { getAppOrigin } from "@/lib/billing";
@@ -45,18 +45,18 @@ export async function airwallexSubscriptionMode() {
 
 // ---------- money ----------
 
-/** Amount before tax to Collection, tax to Tax, wallet to wallet from the main wallet. Safe to repeat. */
+/** Amount before tax to Subscription, tax to Tax, wallet to wallet from the main wallet. Safe to repeat. */
 export async function splitAirwallexSubscriptionPayment(split: PaidChargeSplit): Promise<{ ok: true } | { ok: false; error: string }> {
-  const [collection, tax] = await Promise.all([platformAccountId("airwallex", "COLLECTION"), platformAccountId("airwallex", "TAX")]);
+  const [collection, tax] = await Promise.all([platformAccountId("airwallex", "SUBSCRIPTION"), platformAccountId("airwallex", "TAX")]);
   const problems: string[] = [];
   const key = split.ref.replace(/[^A-Za-z0-9_-]/g, "_");
   if (split.netCents > 0) {
-    if (!collection) problems.push("The Airwallex Collection account is not set.");
+    if (!collection) problems.push("The Airwallex Subscription account is not set.");
     else {
       const sent = await walletTransfer({
         kind: "subscription_transfer",
         fromRole: "PLATFORM",
-        toRole: "COLLECTION",
+        toRole: "SUBSCRIPTION",
         destination: collection,
         amountCents: split.netCents,
         currency: split.currency,
@@ -282,7 +282,7 @@ async function applySubscription(eventId: string, subscription: AirwallexSubscri
   return { handled: true as const, result: eventType ?? "noted" };
 }
 
-/** One paid Airwallex invoice: amount before tax to Collection, tax to Tax. */
+/** One paid Airwallex invoice: amount before tax to Subscription, tax to Tax. */
 export async function splitAirwallexInvoice(invoiceId: string) {
   const session = await auth();
   if (!session.ok) return session;

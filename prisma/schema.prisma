@@ -3098,7 +3098,7 @@ model PlatformGatewayAccount {
   id                String   @id @default(cuid())
   /// Gateway code, for example stripe or airwallex.
   gateway           String
-  /// COLLECTION | HOLDING | TAX | OPERATIONS
+  /// COLLABORATION | SUBSCRIPTION | OPERATIONS | TAX
   role              String
   externalAccountId String
   createdAt         DateTime @default(now())
@@ -3114,7 +3114,7 @@ model MoneyMovement {
   gateway         String
   /// tax_transfer | influencer_payout | fee_transfer | subscription_transfer | refund | tax_reversal
   kind            String
-  /// Account role or party the money leaves: HOLDING | COLLECTION | TAX | OPERATIONS | INFLUENCER | BUSINESS
+  /// Account role or party the money leaves: COLLABORATION | SUBSCRIPTION | OPERATIONS | TAX | INFLUENCER | BUSINESS
   fromRole        String
   toRole          String
   /// Gateway account id the money went to.

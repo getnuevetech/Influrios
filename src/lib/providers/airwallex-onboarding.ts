@@ -40,7 +40,7 @@ export type AirwallexOnboardingStep = "identity" | "terms" | "bank" | "done" | "
 
 export type AirwallexOnboarding = {
   step: AirwallexOnboardingStep;
-  /** ledger: Airwallex pays the influencer's own bank from Holding; full: Airwallex verified them and they hold a wallet. */
+  /** ledger: Airwallex pays the influencer's own bank from the Collaboration account; full: Airwallex verified them and they hold a wallet. */
   mode: "ledger" | "full";
   message: string;
   termsUrl: string;

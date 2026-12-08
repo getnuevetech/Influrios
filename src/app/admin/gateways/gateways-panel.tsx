@@ -253,7 +253,7 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
               {provider.code === "airwallex" ? (
                 <>
                   <label className="block text-sm font-semibold text-indigo">
-                    Holding account id
+                    Collaboration account id
                     <input
                       name="holdingAccountId"
                       defaultValue={provider.holdingAccountId}

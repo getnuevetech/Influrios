@@ -25,7 +25,7 @@ async function session() {
 
 /**
  * Opens Airwallex's hosted payment page for the deal: the business pays the signed amount plus their
- * tax into the Holding wallet. Does not mark the funding held; the payment_intent.succeeded event does.
+ * tax into the Collaboration account. Does not mark the funding held; the payment_intent.succeeded event does.
  */
 export async function openAirwallexFundingCollection(input: {
   fundingId: string;
@@ -184,10 +184,10 @@ export function createAirwallexPaymentAdapter(): PaymentProviderAdapter {
 }
 
 /**
- * Create the Influrios account for one role (Collection, Tax or Operations) in Airwallex, under the
- * Influrios legal entity, and save it as that role's account. Holding is the main platform wallet.
+ * Create the Influrios account for one role (Subscription, Tax or Operations) in Airwallex, under the
+ * Influrios legal entity, and save it as that role's account. The Collaboration account is the main platform wallet.
  */
-export async function createAirwallexRoleAccount(input: { role: "COLLECTION" | "TAX" | "OPERATIONS"; email: string }) {
+export async function createAirwallexRoleAccount(input: { role: "SUBSCRIPTION" | "TAX" | "OPERATIONS"; email: string }) {
   const { platformAccountId, savePlatformAccount, PLATFORM_ROLE_LABELS } = await import("@/lib/platform-accounts");
   if (await platformAccountId("airwallex", input.role)) return { ok: false as const, error: "That account is already saved." };
   const auth = await session();
@@ -222,17 +222,17 @@ export async function createAirwallexRoleAccount(input: { role: "COLLECTION" | "
   return { ok: true as const, accountId: created.accountId };
 }
 
-/** Balances of the Holding wallet and each saved role account, for admin. A failed read shows as an error. */
+/** Balances of the Collaboration account and each saved role account, for admin. A failed read shows as an error. */
 export async function airwallexWalletBalances() {
   const auth = await session();
   if (!auth.ok) return { ok: false as const, error: auth.error };
   const { listPlatformAccounts } = await import("@/lib/platform-accounts");
   const { getAirwallexBalances } = await import("@/lib/providers/airwallex");
-  const accounts = (await listPlatformAccounts("airwallex")).filter((row) => row.role !== "HOLDING");
-  const wallets = [{ role: "HOLDING", accountId: "" }, ...accounts.map((row) => ({ role: row.role, accountId: row.externalAccountId }))];
+  const accounts = (await listPlatformAccounts("airwallex")).filter((row) => row.role !== "COLLABORATION");
+  const wallets = [{ role: "COLLABORATION", accountId: "" }, ...accounts.map((row) => ({ role: row.role, accountId: row.externalAccountId }))];
   const rows = [];
   for (const wallet of wallets) {
-    // Collection, Tax and Operations are other accounts in the organisation: log in as each one.
+    // Subscription, Tax and Operations are other accounts in the organisation: log in as each one.
     const { airwallexSessionFor } = await import("@/lib/providers/airwallex-config");
     const account = wallet.accountId ? await airwallexSessionFor(wallet.accountId) : { ok: true as const, baseUrl: auth.settings.baseUrl, token: auth.token };
     if (!account.ok) {
@@ -249,7 +249,7 @@ export async function airwallexWalletBalances() {
     // The main account read fine, so a refusal here is about this account, not the API key.
     const error =
       !wallet.accountId && !auth.settings.holdingAccountId && /permission|403/i.test(read.error)
-        ? "Save your main Airwallex account id as the Holding account id on Payment gateways → Airwallex. Your API key is linked to several accounts, so Influrios has to name the main account when it logs in."
+        ? "Save your main Airwallex account id as the Collaboration account id on Payment gateways → Airwallex. Your API key is linked to several accounts, so Influrios has to name the main account when it logs in."
         : wallet.accountId && /UNAUTHORIZED|credentials|status 401|HTTP 401|403/i.test(read.error)
         ? `Airwallex does not let Influrios act for ${wallet.accountId}. It must be an account opened under this Influrios platform (Create … account in Airwallex), not an id from another Airwallex account.`
         : read.error;

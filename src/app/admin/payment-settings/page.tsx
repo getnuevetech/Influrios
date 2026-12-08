@@ -89,9 +89,9 @@ export default async function PaymentSettingsPage({
           {typeof params.error === "string" ? (
             <p className="mx-auto max-w-5xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{params.error}</p>
           ) : null}
-          {params.saved === "operations-account" || params.saved === "collection-account" ? (
+          {params.saved === "operations-account" || params.saved === "subscription-account" || params.saved === "tax-account" ? (
             <p className="mx-auto max-w-5xl rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
-              {params.saved === "operations-account" ? "Operations" : "Collection"} account saved.
+              {params.saved === "operations-account" ? "Operations" : params.saved === "tax-account" ? "Tax" : "Subscription"} account saved.
             </p>
           ) : null}
           {params.saved === "tax-moved" ? (

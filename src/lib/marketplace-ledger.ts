@@ -1909,7 +1909,7 @@ export async function applyMarketplaceEvent(input: {
           });
           if (!planned.ok) throw new LedgerReject(planned.error);
         }
-        // Dual release legs: creator payout from Holding + earned fee to Operations (P4).
+        // Dual release legs: creator payout from the Collaboration account + earned fee to Operations (P4).
         await tx.ledgerEntry.create({
           data: {
             fundingId: funding.id,

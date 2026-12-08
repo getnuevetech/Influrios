@@ -82,7 +82,7 @@ export default async function MentorshipPage({ searchParams }: Props) {
             </p>
           ) : (
             <p className="mt-4 text-xs font-semibold text-amber-800">
-              Paid mentoring flag is on for testing — funds still stay outside Collaboration Holding.
+              Paid mentoring flag is on for testing — funds still stay outside the Collaboration account.
             </p>
           )}
         </div>
@@ -395,7 +395,7 @@ export default async function MentorshipPage({ searchParams }: Props) {
           <h2 className="font-display text-xl font-bold text-indigo">Money isolation</h2>
           <ul className="mt-3 space-y-2 text-sm text-muted">
             {[
-              "Community mentoring never creates Collaboration Holding ledger entries.",
+              "Community mentoring never creates Collaboration account ledger entries.",
               "Paid mentoring requires the paid_mentoring product switch and still stays outside collab holding in this module.",
               "Eligibility thresholds are admin-configurable under Collaboration operations.",
             ].map((item) => (

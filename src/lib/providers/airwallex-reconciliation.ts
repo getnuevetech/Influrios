@@ -1,6 +1,6 @@
 /**
  * Daily Airwallex reconciliation. For one UTC day, every balance change in each Influrios wallet (main/
- * Holding, Collection, Tax, Operations) must match something Influrios recorded: a payment it took, a
+ * Collaboration, Subscription, Tax, Operations) must match something Influrios recorded: a payment it took, a
  * transfer, payout or refund it sent, or an Airwallex fee or reserve. And every transfer Influrios recorded
  * that day must show up on Airwallex within two days. Anything else is listed for admin to explain.
  */
@@ -66,7 +66,7 @@ export async function reconcileAirwallexDay(dayInput: Date) {
   const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
   if (!login.ok) return login;
   const session = { baseUrl: settings.baseUrl, token: login.token };
-  const roles = (await listPlatformAccounts("airwallex")).filter((row) => row.role !== "HOLDING");
+  const roles = (await listPlatformAccounts("airwallex")).filter((row) => row.role !== "COLLABORATION");
   const wallets = [{ wallet: "MAIN", accountId: "" }, ...roles.map((row) => ({ wallet: row.role, accountId: row.externalAccountId }))];
   const known = await knownReferences(day);
   const seen = new Set<string>();

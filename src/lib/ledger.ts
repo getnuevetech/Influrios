@@ -320,7 +320,7 @@ export function reconcileLedger(entries: LedgerMovement[], grossCents: number) {
   const heldIn = sum("hold");
   const released = sum("release");
   const refunded = sum("refund");
-  // P4: earned platform fee legs leave Collaboration Holding (fee booked on release, not on hold).
+  // P4: earned platform fee legs leave the Collaboration account (fee booked on release, not on hold).
   const fees = sum("fee") + sum("fee_settled");
   const returned = sum("return");
   const held = heldIn - released - refunded - fees + returned;

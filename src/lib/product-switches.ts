@@ -25,7 +25,7 @@ export const PRODUCT_SWITCHES = [
     key: "paid_mentoring",
     enabled: false,
     description:
-      "Paid Influencer Mentorship sessions. Off = community mentoring only; never mixes into Collaboration Holding.",
+      "Paid Influencer Mentorship sessions. Off = community mentoring only; never mixes into the Collaboration account.",
   },
   {
     key: "collab_os_v1",
