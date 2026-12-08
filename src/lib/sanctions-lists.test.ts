@@ -26,8 +26,10 @@ describe("more official sanctions lists", () => {
     assert.deepEqual(SANCTIONS_SOURCES.map((row) => row.source), ["un", "ofac", "uk", "eu", "ca", "ch", "ng"]);
   });
 
-  it("reads Canada's SEMA list: people with aliases and birth year; entities and ships skipped", () => {
-    const people = parseCanada(canada);
+  it("reads Canada's SEMA list: people with aliases and birth year; companies kept separately", () => {
+    const rows = parseCanada(canada);
+    assert.deepEqual(rows.filter((row) => row.kind === "entity").map((row) => row.primaryName), ["BelAZ"]);
+    const people = rows.filter((row) => row.kind !== "entity");
     assert.equal(people.length, 1);
     assert.equal(people[0]!.primaryName, "Dmitry Vladimirovich Balaba");
     assert.deepEqual(people[0]!.names, ["Dmitry Vladimirovich Balaba", "Dzmitry Balaba"]);
@@ -35,8 +37,10 @@ describe("more official sanctions lists", () => {
     assert.equal(people[0]!.sourceId, "Belarus-1,Part1-2");
   });
 
-  it("reads Switzerland's SECO list: Latin spellings and aliases, one entry per target, de-listed and companies dropped", () => {
-    const people = parseSwiss(swiss);
+  it("reads Switzerland's SECO list: Latin spellings and aliases, one entry per target, de-listed dropped, companies separate", () => {
+    const rows = parseSwiss(swiss);
+    assert.deepEqual(rows.filter((row) => row.kind === "entity").map((row) => row.primaryName), ["Some Company"]);
+    const people = rows.filter((row) => row.kind !== "entity");
     assert.equal(people.length, 1);
     const [person] = people;
     assert.equal(person!.primaryName, "Navumau Uladzimir");
@@ -44,8 +48,10 @@ describe("more official sanctions lists", () => {
     assert.deepEqual(person!.dobs, ["1956-02-07", "1957"]);
   });
 
-  it("reads Nigeria's domestic list: individuals only, distinct even when reference numbers repeat", () => {
-    const people = parseNigeria(nigeria);
+  it("reads Nigeria's domestic list: individuals distinct when reference numbers repeat; groups and entities as companies", () => {
+    const rows = parseNigeria(nigeria);
+    assert.deepEqual(rows.filter((row) => row.kind === "entity").map((row) => row.primaryName), ["YAN TAÁDDA GROUP", "WEST AND EAST AFRICA GENERAL TRADING CO. LTD"]);
+    const people = rows.filter((row) => row.kind !== "entity");
     assert.deepEqual(people.map((row) => [row.primaryName, row.sourceId]), [
       ["BABANGIDA MUHAMMED ADAMU", "NLISWi.24-1040"],
       ["RABIU IDRIS", "NLISWi.24-2001"],

@@ -17,6 +17,7 @@ import {
 } from "@/app/admin/kyc/actions";
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
+import { BusinessVerificationPanel } from "@/app/admin/kyc/business-verification-panel";
 import { hasPermission } from "@/lib/admin-auth";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { kycDetailsRecord, listKycRequirements } from "@/lib/kyc-document";
@@ -116,6 +117,8 @@ export default async function AdminKycPage({ searchParams }: Props) {
 
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved ({params.saved}).</p> : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
+
+      <BusinessVerificationPanel canReview={canManage} canOverrideSanctions={canOverrideSanctions} />
 
       <AdminCollapse
         title="KYC by country"

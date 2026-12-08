@@ -303,3 +303,47 @@ export async function actionSaveSanctionsApproval(formData: FormData) {
 function isRedirect(error: unknown) {
   return typeof error === "object" && error !== null && "digest" in error && String((error as { digest?: unknown }).digest).startsWith("NEXT_REDIRECT");
 }
+
+/** Verify a business, ask it for more information, or reject it. */
+export async function actionReviewBusinessVerification(formData: FormData) {
+  const session = await requireAdminAction("kyc.review");
+  const decision = String(formData.get("decision") ?? "");
+  if (decision !== "verify" && decision !== "needs_info" && decision !== "reject") redirect("/admin/kyc?error=Choose%20a%20decision.#business-verification");
+  const { hasPermission } = await import("@/lib/admin-auth");
+  const { reviewBusinessVerification } = await import("@/lib/business-verification");
+  const result = await reviewBusinessVerification({
+    id: String(formData.get("id") ?? ""),
+    decision: decision as "verify" | "needs_info" | "reject",
+    note: String(formData.get("note") ?? ""),
+    actor: session.email,
+    canClearSanctions: hasPermission(session, "kyc.sanctions_override"),
+  });
+  if (!result.ok) redirect(`/admin/kyc?error=${encodeURIComponent(result.error)}#business-verification`);
+  revalidateKycSurfaces();
+  redirect(`/admin/kyc?saved=business-${result.status}#business-verification`);
+}
+
+/** Whether brands must be verified before funding (on by default). */
+export async function actionSetBusinessVerificationRequired(formData: FormData) {
+  const session = await requireAdminAction("kyc.review");
+  const required = formData.get("required") === "1";
+  await prisma.marketplaceSettings.upsert({
+    where: { id: "default" },
+    update: { businessVerificationRequired: required },
+    create: { id: "default", reviewWindowHours: 72, businessVerificationRequired: required },
+  });
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "business_verification.required", objectType: "MarketplaceSettings", objectId: "default", after: { required } } })
+    .catch(() => undefined);
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=business-requirement#business-verification");
+}
+
+/** Screen one business again (after the lists were refreshed). */
+export async function actionRescreenBusinessVerification(formData: FormData) {
+  await requireAdminAction("kyc.review");
+  const { screenBusinessVerification } = await import("@/lib/business-verification");
+  await screenBusinessVerification(String(formData.get("id") ?? ""));
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=business-rescreened#business-verification");
+}

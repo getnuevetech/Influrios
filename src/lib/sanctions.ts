@@ -1,7 +1,7 @@
 /**
  * Sanctions screening against the public UN, US (OFAC SDN), UK, EU, Canadian, Swiss and Nigerian lists,
  * plus OpenSanctions (which aggregates many more national lists) when an API key is configured.
- * Only listed people are kept; companies and vessels are not influencers. Lists refresh daily; a name
+ * People and companies are kept (companies for business verification); vessels and aircraft are not. Lists refresh daily; a name
  * is a possible match when every word of the shorter name matches a word of the other (spelling
  * variants allowed) with at least two words in common, unless both dates of birth say otherwise.
  */
@@ -40,6 +40,8 @@ export const SANCTIONS_SOURCES: { source: SanctionsSource; label: string; urls: 
 ];
 
 export type SanctionsRecord = {
+  /** person (default) or entity (a company or organisation). */
+  kind?: "person" | "entity";
   source: SanctionsSource;
   sourceId: string;
   primaryName: string;
@@ -237,7 +239,14 @@ export function parseOfac(sdnCsv: string, altCsv: string): SanctionsRecord[] {
   for (const row of parseCsv(sdnCsv)) {
     const id = clean(row[0]);
     const name = clean(row[1]);
-    if (!id || !name || clean(row[2]).toLowerCase() !== "individual") continue;
+    const type = clean(row[2]).toLowerCase();
+    if (!id || !name) continue;
+    if (type === "-0-" || type === "") {
+      // OFAC marks companies and organisations with no type; vessels and aircraft are skipped.
+      people.set(id, { kind: "entity", source: "ofac", sourceId: id, primaryName: name, names: [name], dobs: [], countries: [], programme: clean(row[3]) });
+      continue;
+    }
+    if (type !== "individual") continue;
     const remarks = clean(row[11]);
     const dobs = [...remarks.matchAll(/DOB ([^;.]+)/g)].map((match) => match[1]!.trim());
     const countries = [...remarks.matchAll(/(?:nationality|citizen) ([A-Za-z ]+?)(?:;|\.|$)/g)].map((match) => match[1]!.trim());
@@ -246,7 +255,7 @@ export function parseOfac(sdnCsv: string, altCsv: string): SanctionsRecord[] {
   for (const row of parseCsv(altCsv)) {
     const person = people.get(clean(row[0]));
     const alias = clean(row[3]);
-    if (person && alias) pushUnique(person.names, flip(alias));
+    if (person && alias) pushUnique(person.names, person.kind === "entity" ? alias : flip(alias));
   }
   return [...people.values()];
 }
@@ -263,9 +272,11 @@ export function parseUk(csv: string): SanctionsRecord[] {
   const people = new Map<string, SanctionsRecord>();
   for (const row of rows.slice(headerAt + 1)) {
     const id = clean(row[idCol!]);
-    if (!id || clean(row[typeCol!]).toLowerCase() !== "individual") continue;
+    const type = clean(row[typeCol!]).toLowerCase();
+    if (!id || (type !== "individual" && type !== "entity")) continue;
     const name = nameCols.map((index) => clean(row[index])).filter(Boolean).join(" ");
-    const person = addTo(people, id, () => ({ source: "uk", sourceId: id, primaryName: name, names: [], dobs: [], countries: [], programme: clean(row[regimeCol!]) }));
+    const kind = type === "entity" ? ("entity" as const) : ("person" as const);
+    const person = addTo(people, id, () => ({ kind, source: "uk", sourceId: id, primaryName: name, names: [], dobs: [], countries: [], programme: clean(row[regimeCol!]) }));
     if (!person.primaryName || clean(row[col("Name type")]) === "Primary Name") person.primaryName = name || person.primaryName;
     pushUnique(person.names, name);
     pushUnique(person.dobs, clean(row[dobCol!]));
@@ -291,9 +302,11 @@ export function parseEu(csv: string): SanctionsRecord[] {
   const people = new Map<string, SanctionsRecord>();
   for (const row of rows.slice(1)) {
     const id = clean(row[idCol!]);
-    if (!id || clean(row[typeCol!]) !== "P") continue;
+    const type = clean(row[typeCol!]);
+    if (!id || (type !== "P" && type !== "E")) continue;
     const name = clean(row[wholeCol!]);
-    const person = addTo(people, id, () => ({ source: "eu", sourceId: id, primaryName: name, names: [], dobs: [], countries: [], programme: clean(row[programmeCol!]) }));
+    const kind = type === "E" ? ("entity" as const) : ("person" as const);
+    const person = addTo(people, id, () => ({ kind, source: "eu", sourceId: id, primaryName: name, names: [], dobs: [], countries: [], programme: clean(row[programmeCol!]) }));
     if (!person.primaryName) person.primaryName = name;
     pushUnique(person.names, name);
     if (dobCol! >= 0) pushUnique(person.dobs, clean(row[dobCol!]));
@@ -325,6 +338,15 @@ export function parseUn(xml: string): SanctionsRecord[] {
     for (const nat of block.matchAll(/<NATIONALITY>([\s\S]*?)<\/NATIONALITY>/g)) for (const value of xmlText(nat[1]!, "VALUE")) pushUnique(countries, value);
     people.push({ source: "un", sourceId: id, primaryName: name, names, dobs, countries, programme: xmlText(block, "UN_LIST_TYPE")[0] ?? "" });
   }
+  for (const match of xml.matchAll(/<ENTITY>([\s\S]*?)<\/ENTITY>/g)) {
+    const block = match[1]!;
+    const id = xmlText(block, "REFERENCE_NUMBER")[0] || xmlText(block, "DATAID")[0] || "";
+    const name = xmlText(block, "FIRST_NAME")[0] ?? "";
+    if (!id || !name) continue;
+    const names = [name];
+    for (const alias of xmlText(block, "ALIAS_NAME")) pushUnique(names, alias);
+    people.push({ kind: "entity", source: "un", sourceId: id, primaryName: name, names, dobs: [], countries: [], programme: xmlText(block, "UN_LIST_TYPE")[0] ?? "" });
+  }
   return people;
 }
 
@@ -343,7 +365,25 @@ export function parseCanada(xml: string): SanctionsRecord[] {
   const people: SanctionsRecord[] = [];
   for (const match of xml.matchAll(/<record>([\s\S]*?)<\/record>/g)) {
     const block = match[1]!;
-    if (xmlText(block, "EntityOrShip-EntiteOuNavire")[0]) continue;
+    const entity = xmlText(block, "EntityOrShip-EntiteOuNavire")[0];
+    if (entity) {
+      // Ships carry an IMO number; anything else listed by name is a company or organisation.
+      if (xmlText(block, "ShipIMONumber-NumeroOMIDuNavire")[0]) continue;
+      const country = xmlText(block, "Country-Pays")[0] ?? "";
+      const names = [entity];
+      for (const alias of xmlText(block, "Aliases-Alias")) for (const part of alias.split(/[;]/)) if (part.trim()) pushUnique(names, part.trim());
+      people.push({
+        kind: "entity",
+        source: "ca",
+        sourceId: `${country.split("/")[0]!.trim()}-${xmlText(block, "Schedule-Annexe")[0] ?? ""}-${xmlText(block, "Item-NumeroDarticle")[0] ?? ""}`.replace(/\s+/g, ""),
+        primaryName: entity,
+        names,
+        dobs: [],
+        countries: [],
+        programme: country,
+      });
+      continue;
+    }
     const given = xmlText(block, "GivenName-Prenom")[0] ?? "";
     const last = xmlText(block, "LastName-NomDeFamille")[0] ?? "";
     const name = `${given} ${last}`.trim();
@@ -392,6 +432,16 @@ export function parseSwiss(xml: string): SanctionsRecord[] {
     const block = match[2]!;
     if (/modification-type="de-listed"/.test(block)) continue;
     const individual = block.match(/<individual[^>]*>([\s\S]*?)<\/individual>/)?.[1];
+    const entityBlock = individual ? undefined : block.match(/<entity[^>]*>([\s\S]*?)<\/entity>/)?.[1];
+    if (entityBlock) {
+      const names: string[] = [];
+      for (const nameMatch of entityBlock.matchAll(/<name ([^>]*)>([\s\S]*?)<\/name>/g)) for (const name of swissNames(nameMatch[2]!)) pushUnique(names, name);
+      if (!names.length) continue;
+      const prior = people.find((row) => row.sourceId === match[1]!);
+      if (prior) for (const name of names) pushUnique(prior.names, name);
+      else people.push({ kind: "entity", source: "ch", sourceId: match[1]!, primaryName: names[0]!, names, dobs: [], countries: [], programme: "" });
+      continue;
+    }
     if (!individual) continue;
     const names: string[] = [];
     let primary = "";
@@ -426,16 +476,28 @@ export function parseNigeria(html: string): SanctionsRecord[] {
   const people: SanctionsRecord[] = [];
   for (const row of html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
     const block = row[1]!;
+    const entityLink = block.match(/href="\/EntSancDetails\?id=(\d+)"/);
     const link = block.match(/href="\/IndSancDetails\?id=(\d+)"/);
-    if (!link) continue;
+    if (!link && !entityLink) continue;
     const cells = [...block.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((cell) => decodeEntities(cell[1]!.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim());
     const name = cells[1] ?? "";
     const reference = (cells[2] ?? "").replace(/[\s-]+$/, "");
     if (!name) continue;
-    // Individual references carry "i." (NLISWi.24); group listings (NLBDG, NLIPB) sit in the same table.
-    if (reference && !/i\.\s*\d+/i.test(reference)) continue;
+    // Individual references carry "i." (NLISWi.24); group listings (NLBDG, NLIPB) sit in the same table
+    // and, like the entity table, are kept as organisations.
+    const isGroup = Boolean(entityLink) || (reference !== "" && !/i\.\s*\d+/i.test(reference));
+    const siteId = entityLink ? `ENT-${entityLink[1]}` : link![1];
     // Reference numbers repeat across listing rounds; the site's own id keeps each row distinct.
-    people.push({ source: "ng", sourceId: `${reference || "IND"}-${link[1]}`, primaryName: name, names: [name], dobs: [], countries: ["NG"], programme: `Nigeria domestic ${reference}`.trim() });
+    people.push({
+      ...(isGroup ? { kind: "entity" as const } : {}),
+      source: "ng",
+      sourceId: `${reference || (entityLink ? "ENT" : "IND")}-${siteId}`,
+      primaryName: name,
+      names: [name],
+      dobs: [],
+      countries: ["NG"],
+      programme: `Nigeria domestic ${reference}`.trim(),
+    });
   }
   return people;
 }
@@ -481,6 +543,7 @@ export async function refreshSanctionsSource(source: SanctionsSource, fetcher: F
             data: batch.map((record, index) => ({
               id: ids[index]!,
               source,
+              kind: record.kind ?? "person",
               sourceId: record.sourceId,
               primaryName: record.primaryName.slice(0, 500),
               dobs: record.dobs.slice(0, 20),
@@ -608,7 +671,7 @@ export async function screenPerson(input: { name: string; dateOfBirth?: string }
   if (tokens.length === 0) return [];
   const external = await screenOpenSanctions(input);
   const candidates = await prisma.sanctionsName.findMany({
-    where: { keys: { hasSome: nameKeys(tokens) } },
+    where: { keys: { hasSome: nameKeys(tokens) }, entry: { kind: "person" } },
     include: { entry: true },
     take: 5000,
   });
@@ -636,4 +699,72 @@ export async function screenPerson(input: { name: string; dateOfBirth?: string }
 /** Lists are loaded when at least one source refreshed successfully. */
 export async function sanctionsListsLoaded() {
   return (await prisma.sanctionsListRefresh.count({ where: { lastOkAt: { not: null } } })) > 0;
+}
+
+// ---------- companies ----------
+
+/** Legal-form words that say nothing about which company it is. */
+const LEGAL_FORMS = new Set([
+  "ltd", "limited", "llc", "inc", "incorporated", "corp", "corporation", "co", "company", "plc", "gmbh", "ag", "sa", "sas", "sarl",
+  "srl", "spa", "bv", "nv", "llp", "lp", "pte", "pty", "jsc", "ojsc", "pjsc", "cjsc", "oao", "ooo", "zao", "pao", "ao", "fze", "fzco",
+  "fzc", "kft", "sro", "as", "ab", "oy", "the", "and", "of",
+]);
+
+export function companyTokens(name: string) {
+  return nameTokens(name).filter((token) => !LEGAL_FORMS.has(token));
+}
+
+/** A company name matches when every distinctive word matches; a one-word name must match exactly. */
+export function companyMatch(query: string[], candidate: string[]) {
+  if (query.length === 0 || candidate.length === 0) return { possible: false, score: 0 };
+  if (query.length === 1 || candidate.length === 1) {
+    const exact = query.length === candidate.length && query[0] === candidate[0];
+    return { possible: exact, score: exact ? 1 : 0 };
+  }
+  return nameMatch(query, candidate);
+}
+
+/** Screen a company against the listed companies and organisations. Returns possible matches, best first. */
+export async function screenCompany(input: { name: string }): Promise<SanctionsMatch[]> {
+  const tokens = companyTokens(input.name);
+  if (tokens.length === 0) return [];
+  const candidates = await prisma.sanctionsName.findMany({
+    where: { keys: { hasSome: nameKeys(tokens) }, entry: { kind: "entity" } },
+    include: { entry: true },
+    take: 5000,
+  });
+  const best = new Map<string, SanctionsMatch>();
+  for (const row of candidates) {
+    const result = companyMatch(tokens, companyTokens(row.name));
+    if (!result.possible) continue;
+    const prior = best.get(row.entryId);
+    if (prior && prior.score >= result.score) continue;
+    best.set(row.entryId, {
+      source: row.entry.source,
+      sourceId: row.entry.sourceId,
+      listedName: row.entry.primaryName,
+      matchedName: row.name,
+      score: result.score,
+      dobs: [],
+      countries: row.entry.countries,
+      programme: row.entry.programme,
+    });
+  }
+  const key = openSanctionsKey();
+  const external: SanctionsMatch[] = [];
+  if (key) {
+    const response = await fetch("https://api.opensanctions.org/match/sanctions?limit=10", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `ApiKey ${key}` },
+      body: JSON.stringify({ queries: { company: { schema: "Company", properties: { name: [input.name] } } } }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`OpenSanctions answered ${response.status}.`);
+    const payload = (await response.json()) as { responses?: Record<string, { results?: { id: string; caption: string; score?: number; match?: boolean; datasets?: string[] }[] }> };
+    for (const row of payload.responses?.company?.results ?? []) {
+      if (row.match !== true && (row.score ?? 0) < 0.7) continue;
+      external.push({ source: "opensanctions", sourceId: row.id, listedName: row.caption, matchedName: row.caption, score: Math.round((row.score ?? 0) * 100) / 100, dobs: [], countries: [], programme: (row.datasets ?? []).join(", ").slice(0, 300) });
+    }
+  }
+  return [...best.values(), ...external].sort((a, b) => b.score - a.score).slice(0, 10);
 }
