@@ -202,6 +202,11 @@ export function parseAirwallexMentorshipWebhook(body: string):
   };
 }
 
+/** Airwallex account ids look like acct_Ez8rpItcMMmRr0CBPPCC8w. */
+export function isAirwallexAccountId(value: string) {
+  return /^acct_[A-Za-z0-9_-]{6,}$/.test(value.trim());
+}
+
 export async function loginAirwallex(input: {
   baseUrl: string;
   clientId: string;
@@ -221,6 +226,12 @@ export async function loginAirwallex(input: {
     sleep: input.sleep,
   });
   if (!read.ok) {
+    if (input.loginAs && /invalid account id format/i.test(read.error)) {
+      return {
+        ok: false,
+        error: `"${input.loginAs}" is not an Airwallex account id. Account ids start with acct_ (Airwallex: Settings → Account details). Fix the Holding account id on Payment gateways or the account on Account roles. Nothing was charged.`,
+      };
+    }
     if (input.loginAs && /login_as_unauthorized|permission to login as/i.test(read.error)) {
       return {
         ok: false,

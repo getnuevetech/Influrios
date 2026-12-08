@@ -207,6 +207,9 @@ export async function actionSavePlatformAccount(formData: FormData) {
   try {
     if (!role || role === "HOLDING") throw new Error("Choose Collection, Tax or Operations. Nothing was saved.");
     if (!gateway) throw new Error("Choose a gateway. Nothing was saved.");
+    if (accountId && gateway === "airwallex" && !/^acct_[A-Za-z0-9_-]{6,}$/.test(accountId)) {
+      throw new Error("Enter an Airwallex account id that starts with acct_ (Airwallex: Settings → Account details). Nothing was saved.");
+    }
     if (accountId && gateway === "stripe") {
       if (!/^acct_[A-Za-z0-9]+$/.test(accountId)) throw new Error("Enter a Stripe account id that starts with acct_.");
       const { stripeCredentials, stripeGet } = await import("@/lib/stripe-admin");

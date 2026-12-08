@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { prisma } from "../db";
 import { setPlatformAccountsForTests } from "../platform-accounts";
 import { explainReconciliationItem } from "../gateway-reconciliation";
-import { airwallexToken, clearAirwallexMainAccountCache, clearAirwallexTokenCache, getAirwallexLegalEntityId, humanizeAirwallexHttpError, parseAirwallexRefundEvent, type AirwallexBalanceEntry } from "./airwallex";
+import { airwallexToken, clearAirwallexMainAccountCache, clearAirwallexTokenCache, getAirwallexLegalEntityId, humanizeAirwallexHttpError, isAirwallexAccountId, loginAirwallex, parseAirwallexRefundEvent, type AirwallexBalanceEntry } from "./airwallex";
 import { splitAirwallexSubscriptionPayment } from "./airwallex-subscriptions";
 import { applyAirwallexRefundEvent, refundDealOnAirwallex } from "./airwallex-money";
 import { classifyBalanceEntry, feesByCurrency, reconcileAirwallexDay } from "./airwallex-reconciliation";
@@ -93,6 +93,18 @@ describe("Airwallex account setup", () => {
     const message = humanizeAirwallexHttpError(403, JSON.stringify({ code: "insufficient_permissions", message: "Insufficient permissions" }));
     assert.match(message, /missing a permission/);
     assert.match(message, /balances \(read\)/);
+  });
+
+  it("recognises Airwallex account ids and explains a malformed one", async () => {
+    assert.equal(isAirwallexAccountId("acct_Ez8rpItcMMmRr0CBPPCC8w"), true);
+    assert.equal(isAirwallexAccountId("acct_fJSE94I0O8C-lB3AgFH88w"), true);
+    assert.equal(isAirwallexAccountId("3f2c9a1e-1111-2222-3333-444455556666"), false);
+    assert.equal(isAirwallexAccountId("Influrios Collection"), false);
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ code: "invalid_argument", message: "The 'x-login-as' header value is in an invalid account ID format." }), { status: 400 })) as typeof fetch;
+    const login = await loginAirwallex({ baseUrl: "https://api-demo.airwallex.com", clientId: "c", apiKey: "k", loginAs: "bad-id", fetchImpl, sleep: async () => undefined });
+    assert.equal(login.ok, false);
+    assert.match(login.ok ? "" : login.error, /"bad-id" is not an Airwallex account id/);
   });
 
   it("logs in as the saved main account, so a key linked to several accounts gets account access", async () => {
