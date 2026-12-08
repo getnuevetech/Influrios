@@ -503,7 +503,7 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
     if (/insufficient permission/i.test(msg) || /insufficient_permission/i.test(code)) {
       return (
         "Airwallex: the API key is missing a permission for this (Developer → API keys). Influrios needs: account details and balances (read); " +
-        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). Nothing was opened."
+        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). If the key is linked to several accounts, also save the main account id as the Holding account id on Payment gateways. Nothing was opened."
       );
     }
     const detail =

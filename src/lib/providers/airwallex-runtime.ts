@@ -18,7 +18,7 @@ async function session() {
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Save and enable the Airwallex client id, API key, and base URL in admin. Nothing was charged." };
   // One login per 25 minutes per key, not one per call.
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
   if (!login.ok) return login;
   return { ok: true as const, settings, token: login.token };
 }

@@ -95,6 +95,19 @@ describe("Airwallex account setup", () => {
     assert.match(message, /balances \(read\)/);
   });
 
+  it("logs in as the saved main account, so a key linked to several accounts gets account access", async () => {
+    clearAirwallexTokenCache();
+    const seen: Record<string, string>[] = [];
+    const fetchImpl = (async (_url: string | URL, init?: RequestInit) => {
+      seen.push({ ...(init?.headers as Record<string, string>) });
+      return new Response(JSON.stringify({ token: "tok", expires_at: new Date(Date.now() + 3600_000).toISOString() }), { status: 201 });
+    }) as typeof fetch;
+    const login = await airwallexToken({ baseUrl: "https://api-demo.airwallex.com", clientId: "c", apiKey: "k-main", loginAs: "acct_main", fetchImpl });
+    assert.equal(login.ok, true);
+    assert.equal(seen[0]!["x-login-as"], "acct_main");
+    clearAirwallexTokenCache();
+  });
+
   it("keeps subscription money in place when Collection is the main account, and still moves the tax", async (t) => {
     if (!process.env.DATABASE_URL) return t.skip("no database");
     const stamp = Date.now().toString(36);
