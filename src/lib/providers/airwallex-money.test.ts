@@ -46,6 +46,7 @@ describe("contract money on Airwallex", () => {
     clearAirwallexMainAccountCache();
     setPlatformAccountsForTests({ "airwallex:TAX": "acct_taxWallet", "airwallex:OPERATIONS": "acct_opsWallet" });
     let available = "0";
+    let attemptStatus = "CAPTURE_REQUESTED";
     let sessions = 0;
     const calls: { path: string; body: Record<string, unknown> }[] = [];
     const realFetch = globalThis.fetch;
@@ -61,6 +62,7 @@ describe("contract money on Airwallex", () => {
         return json({ id: `cs_${stamp}_${sessions}`, url: `https://checkout.airwallex.com/s/${sessions}`, status: "ACTIVE" }, 201);
       }
       if (path.includes("/checkout_sessions/")) return json({ id: path.split("/").pop(), url: "https://checkout.airwallex.com/s/1", status: "ACTIVE" });
+      if (path.includes("/pa/payment_intents/")) return json({ id: path.split("/").pop(), status: "SUCCEEDED", latest_payment_attempt: { status: attemptStatus } });
       if (path.endsWith("/balances/current")) return json([{ currency: "USD", available_amount: available, total_amount: available }]);
       if (path.endsWith("/connected_account_transfers/create")) return json({ id: `cat_${String(body.request_id)}`, status: "PENDING" }, 201);
       if (path.endsWith("/transfers/create")) return json({ id: `po_${String(body.request_id)}`, status: "PROCESSING" }, 201);
@@ -148,10 +150,15 @@ describe("contract money on Airwallex", () => {
       const waiting = await releaseMilestoneOnAirwallex({ fundingId: funding.id, milestoneId: first.id, amountCents: 32_000 });
       assert.equal(waiting.ok, false);
       assert.equal(!waiting.ok && "waiting" in waiting && waiting.waiting, true);
+      // Other deals' money in the wallet is not enough: this deal's own payment must have settled.
+      available = "1000.00";
+      const notSettled = await releaseMilestoneOnAirwallex({ fundingId: funding.id, milestoneId: first.id, amountCents: 32_000 });
+      assert.equal(!notSettled.ok && "waiting" in notSettled && notSettled.waiting, true, JSON.stringify(notSettled));
+      assert.match(!notSettled.ok ? notSettled.error : "", /settle the business payment/);
       assert.equal(calls.some((call) => call.path.endsWith("/transfers/create") && !call.path.includes("connected")), false);
 
-      // 5. Once available: the influencer is paid from Holding to their saved bank account, fees go to Operations.
-      available = "1000.00";
+      // 5. Once settled and available: the influencer is paid from Holding to their saved bank account, fees go to Operations.
+      attemptStatus = "SETTLED";
       const released = await releaseMilestoneOnAirwallex({ fundingId: funding.id, milestoneId: first.id, amountCents: 32_000 });
       assert.equal(released.ok, true, JSON.stringify(released));
       const payout = calls.find((call) => call.path.endsWith("/api/v1/transfers/create"))!;
