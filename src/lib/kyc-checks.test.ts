@@ -45,12 +45,14 @@ describe("sanctions list parsing", () => {
     ]);
   });
 
-  it("keeps only listed people from each source, with aliases, birth dates and countries", () => {
+  it("keeps listed people (with aliases, birth dates and countries) and, separately, listed companies", () => {
     const ofac = parseOfac(
       '10,"QUINTAVIUS, Zorblax","individual","SDGT",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,"DOB 02 Mar 1970; nationality Atlantis."\n11,"ACME LTD",-0- ,"SDGT",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ',
       '10,1,"aka","MENDRAKE, Zorb",-0- ',
     );
-    assert.equal(ofac.length, 1);
+    assert.deepEqual(ofac.filter((row) => row.kind === "entity").map((row) => row.primaryName), ["ACME LTD"]);
+    const ofacPeople = ofac.filter((row) => row.kind !== "entity");
+    assert.equal(ofacPeople.length, 1);
     assert.deepEqual(ofac[0]!.names, ["Zorblax QUINTAVIUS", "Zorb MENDRAKE"]);
     assert.deepEqual(ofac[0]!.dobs, ["02 Mar 1970"]);
     assert.deepEqual(ofac[0]!.countries, ["Atlantis"]);
@@ -64,7 +66,8 @@ describe("sanctions list parsing", () => {
         "01/01/2026,UK2,SHIP CO,,,,,,Primary Name,Test Regime,Entity,,",
       ].join("\n"),
     );
-    assert.equal(uk.length, 1);
+    assert.deepEqual(uk.filter((row) => row.kind === "entity").map((row) => row.primaryName), ["SHIP CO"]);
+    assert.equal(uk.filter((row) => row.kind !== "entity").length, 1);
     assert.equal(uk[0]!.primaryName, "Zorblax QUINTAVIUS");
     assert.deepEqual(uk[0]!.names, ["Zorblax QUINTAVIUS", "Zorb MENDRAKE"]);
     assert.deepEqual(uk[0]!.countries, ["Atlantis"]);
@@ -77,15 +80,17 @@ describe("sanctions list parsing", () => {
         "01/12/2026;78;E;TST;Acme Holdings;;",
       ].join("\n"),
     );
-    assert.equal(eu.length, 1);
+    assert.deepEqual(eu.filter((row) => row.kind === "entity").map((row) => row.primaryName), ["Acme Holdings"]);
+    assert.equal(eu.filter((row) => row.kind !== "entity").length, 1);
     assert.deepEqual(eu[0]!.names, ["Zorblax Quintavius", "Zorb Mendrake"]);
 
     const un = parseUn(
-      "<CONSOLIDATED_LIST><INDIVIDUALS><INDIVIDUAL><DATAID>1</DATAID><FIRST_NAME>ZORBLAX</FIRST_NAME><SECOND_NAME>QUINTAVIUS</SECOND_NAME><REFERENCE_NUMBER>QDi.999</REFERENCE_NUMBER><UN_LIST_TYPE>Al-Qaida</UN_LIST_TYPE><NATIONALITY><VALUE>Atlantis</VALUE></NATIONALITY><INDIVIDUAL_ALIAS><ALIAS_NAME>Zorb Mendrake</ALIAS_NAME></INDIVIDUAL_ALIAS><INDIVIDUAL_DATE_OF_BIRTH><YEAR>1970</YEAR></INDIVIDUAL_DATE_OF_BIRTH></INDIVIDUAL></INDIVIDUALS><ENTITIES><ENTITY><FIRST_NAME>ACME</FIRST_NAME></ENTITY></ENTITIES></CONSOLIDATED_LIST>",
+      "<CONSOLIDATED_LIST><INDIVIDUALS><INDIVIDUAL><DATAID>1</DATAID><FIRST_NAME>ZORBLAX</FIRST_NAME><SECOND_NAME>QUINTAVIUS</SECOND_NAME><REFERENCE_NUMBER>QDi.999</REFERENCE_NUMBER><UN_LIST_TYPE>Al-Qaida</UN_LIST_TYPE><NATIONALITY><VALUE>Atlantis</VALUE></NATIONALITY><INDIVIDUAL_ALIAS><ALIAS_NAME>Zorb Mendrake</ALIAS_NAME></INDIVIDUAL_ALIAS><INDIVIDUAL_DATE_OF_BIRTH><YEAR>1970</YEAR></INDIVIDUAL_DATE_OF_BIRTH></INDIVIDUAL></INDIVIDUALS><ENTITIES><ENTITY><FIRST_NAME>ACME</FIRST_NAME><REFERENCE_NUMBER>QDe.001</REFERENCE_NUMBER><ENTITY_ALIAS><ALIAS_NAME>Acme Trading</ALIAS_NAME></ENTITY_ALIAS></ENTITY></ENTITIES></CONSOLIDATED_LIST>",
     );
-    assert.deepEqual(un.map((row) => [row.sourceId, row.primaryName, row.names.length, row.dobs[0], row.countries[0]]), [
+    assert.deepEqual(un.filter((row) => row.kind !== "entity").map((row) => [row.sourceId, row.primaryName, row.names.length, row.dobs[0], row.countries[0]]), [
       ["QDi.999", "ZORBLAX QUINTAVIUS", 2, "1970", "Atlantis"],
     ]);
+    assert.deepEqual(un.filter((row) => row.kind === "entity").map((row) => [row.sourceId, row.names]), [["QDe.001", ["ACME", "Acme Trading"]]]);
   });
 });
 

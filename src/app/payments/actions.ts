@@ -154,6 +154,10 @@ export async function actionOpenFundingCheckout(formData: FormData) {
   if (!funding || funding.status !== "awaiting_provider") {
     fail("This funding is not waiting for a provider.");
   }
+  // A brand funds a deal only once its business is verified.
+  const { businessFundingGate } = await import("@/lib/business-verification");
+  const verified = await businessFundingGate(funding.workspaceId);
+  if (!verified.ok) fail(verified.error);
   const corridor = await prisma.countryActivationCorridor.findUnique({
     where: { countryCode: funding.jurisdictionCode },
     select: { active: true },

@@ -50,6 +50,14 @@ export default async function VerificationPage({
       {query.returned ? <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm">We are rechecking payout setup. This page did not mark it complete.</p> : null}
       {query.rechecked ? <p className="rounded-2xl bg-white px-4 py-3 text-sm">The task is in Influrios review. It is not Stripe verified.</p> : null}
       {query.error ? <p className="text-sm text-rose-800">{query.error}</p> : null}
+      {business ? (
+        <p className="rounded-2xl border border-border bg-white px-4 py-3 text-sm">
+          To fund collaborations, verify your company:{" "}
+          <Link href="/business/verification" className="font-semibold text-violet hover:underline">
+            Business verification
+          </Link>
+        </p>
+      ) : null}
       <ul className="space-y-3">
         {tasks.map((task) => (
           <li key={task.key} className="rounded-2xl border border-border bg-white p-4">

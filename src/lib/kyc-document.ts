@@ -156,7 +156,8 @@ function mimeFromName(fileName: string) {
   return "";
 }
 
-async function saveKycFile(slug: string, requirementId: string, file: File) {
+/** Store one identity or business document, encrypted. The folder keeps no personal data in its name. */
+export async function saveKycFile(slug: string, requirementId: string, file: File) {
   // Some runtimes hand a Blob-like upload; require a usable File with bytes.
   if (!file || typeof file !== "object" || typeof file.arrayBuffer !== "function" || file.size <= 0) {
     throw new Error("Choose a file to upload.");
@@ -193,7 +194,7 @@ export async function readKycFile(storagePath: string) {
   return { bytes, type };
 }
 
-async function deleteStoredFile(storagePath: string) {
+export async function deleteStoredFile(storagePath: string) {
   const relative = storagePath.replace(/\\/g, "/");
   if (!relative || relative.includes("..")) return;
   const full = path.resolve(KYC_DIR, relative);

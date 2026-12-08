@@ -1954,6 +1954,8 @@ model MarketplaceSettings {
   kycDocumentRetentionDays   Int      @default(90)
   /// A sanctions clearance needs a second admin to approve it before payouts resume.
   sanctionsSecondApproval    Boolean  @default(true)
+  /// A brand must pass business verification before it can fund a deal.
+  businessVerificationRequired Boolean @default(true)
   updatedAt                  DateTime @updatedAt
 }
 
@@ -3160,8 +3162,10 @@ model KycOverride {
 /// One person on a public sanctions list (UN, US OFAC, UK, EU). Refreshed daily from the source.
 model SanctionsEntry {
   id          String          @id @default(cuid())
-  /// un | ofac | uk | eu
+  /// un | ofac | uk | eu | ca | ch | ng
   source      String
+  /// person | entity (a company or organisation, screened for business verification)
+  kind        String          @default("person")
   sourceId    String
   primaryName String
   dobs        String[]
@@ -3335,4 +3339,52 @@ model GatewayReconciliationItem {
   createdAt        DateTime              @default(now())
 
   @@index([reconciliationId])
+}
+
+/// A brand's business verification (KYB). A business funds deals only once it is verified.
+model BusinessVerification {
+  id                   String                         @id @default(cuid())
+  workspaceId          String                         @unique
+  /// draft | submitted | needs_info | verified | rejected
+  status               String                         @default("draft")
+  legalName            String                         @default("")
+  tradingName          String                         @default("")
+  registrationNumber   String                         @default("")
+  countryCode          String                         @default("")
+  addressLine1         String                         @default("")
+  city                 String                         @default("")
+  region               String                         @default("")
+  postalCode           String                         @default("")
+  website              String                         @default("")
+  /// Directors and owners of 25% or more: [{ name, dateOfBirth, role, ownershipPct }].
+  peopleJson           Json                           @default("[]")
+  /// not_screened | clear | possible_match
+  sanctionsStatus      String                         @default("not_screened")
+  sanctionsCheckedAt   DateTime?
+  /// [{ subject, kind, source, sourceId, listedName, score, ... }]
+  sanctionsMatchesJson Json?
+  /// Shown to the business when more information is needed or it is rejected.
+  reviewNote           String                         @default("")
+  reviewedBy           String                         @default("")
+  reviewedAt           DateTime?
+  submittedAt          DateTime?
+  createdAt            DateTime                       @default(now())
+  updatedAt            DateTime                       @updatedAt
+  documents            BusinessVerificationDocument[]
+
+  @@index([status])
+}
+
+model BusinessVerificationDocument {
+  id             String               @id @default(cuid())
+  verificationId String
+  verification   BusinessVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  /// incorporation | address | ownership
+  kind           String
+  storagePath    String
+  fileName       String
+  purgedAt       DateTime?
+  createdAt      DateTime             @default(now())
+
+  @@index([verificationId])
 }

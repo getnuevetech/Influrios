@@ -179,6 +179,11 @@ export async function startFundingDeposit(
     }
     const rollout = journeyFundingInitiation({ rolloutEnabled, intent: "start_funding" });
     if (!rollout.ok) return rollout;
+    // A brand funds a deal only once its business is verified.
+    const owner = await prisma.collaborationFunding.findUnique({ where: { id: funding.id }, select: { workspaceId: true } });
+    const { businessFundingGate } = await import("@/lib/business-verification");
+    const verified = await businessFundingGate(owner?.workspaceId);
+    if (!verified.ok) return { ok: false, error: verified.error };
     const { paymentChargeBlock, paymentChargeKeyForDeposit } = await import("@/lib/payment-charge-switches");
     const chargeKey = paymentChargeKeyForDeposit(input.method);
     if (chargeKey) {

@@ -518,7 +518,7 @@ export default async function BusinessHomePage() {
                 </span>
               )}
               {trust.showVerifiedBadge ? null : (
-                <Link href="/account/verification" className="text-xs font-semibold text-violet hover:underline">
+                <Link href="/business/verification" className="text-xs font-semibold text-violet hover:underline">
                   Complete verification
                 </Link>
               )}
