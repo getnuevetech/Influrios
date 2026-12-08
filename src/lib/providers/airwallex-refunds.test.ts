@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import { prisma } from "../db";
 import { setPlatformAccountsForTests } from "../platform-accounts";
 import { explainReconciliationItem } from "../gateway-reconciliation";
-import { airwallexToken, clearAirwallexTokenCache, getAirwallexLegalEntityId, parseAirwallexRefundEvent, type AirwallexBalanceEntry } from "./airwallex";
+import { airwallexToken, clearAirwallexMainAccountCache, clearAirwallexTokenCache, getAirwallexLegalEntityId, humanizeAirwallexHttpError, parseAirwallexRefundEvent, type AirwallexBalanceEntry } from "./airwallex";
+import { splitAirwallexSubscriptionPayment } from "./airwallex-subscriptions";
 import { applyAirwallexRefundEvent, refundDealOnAirwallex } from "./airwallex-money";
 import { classifyBalanceEntry, feesByCurrency, reconcileAirwallexDay } from "./airwallex-reconciliation";
 
@@ -83,6 +84,42 @@ describe("Influrios legal entity", () => {
       assert.deepEqual(read, { ok: true, legalEntityId: "le_influrios" });
     } finally {
       restore();
+    }
+  });
+});
+
+describe("Airwallex account setup", () => {
+  it("names the missing API key permissions instead of a bare refusal", () => {
+    const message = humanizeAirwallexHttpError(403, JSON.stringify({ code: "insufficient_permissions", message: "Insufficient permissions" }));
+    assert.match(message, /missing a permission/);
+    assert.match(message, /balances \(read\)/);
+  });
+
+  it("keeps subscription money in place when Collection is the main account, and still moves the tax", async (t) => {
+    if (!process.env.DATABASE_URL) return t.skip("no database");
+    const stamp = Date.now().toString(36);
+    clearAirwallexMainAccountCache();
+    setPlatformAccountsForTests({ "airwallex:COLLECTION": "acct_main", "airwallex:TAX": "acct_taxWallet" });
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    const restore = useAirwallex((path, body) => {
+      calls.push({ path, body });
+      if (path === "/api/v1/account") return new Response(JSON.stringify({ id: "acct_main" }), { status: 200 });
+      if (path.endsWith("/connected_account_transfers/create")) return new Response(JSON.stringify({ id: `tr_${String(body.request_id)}`, status: "NEW" }), { status: 201 });
+      return null;
+    });
+    try {
+      const split = await splitAirwallexSubscriptionPayment({ ref: `charge_same_${stamp}`, netCents: 1900, taxCents: 133, currency: "USD", details: { taxType: "subscription_tax" } });
+      assert.equal(split.ok, true, JSON.stringify(split));
+      const sent = calls.filter((call) => call.path.endsWith("/connected_account_transfers/create"));
+      assert.deepEqual(sent.map((call) => call.body.destination), ["acct_taxWallet"], "only the tax leaves the main account");
+      const rows = await prisma.moneyMovement.findMany({ where: { subscriptionRef: `charge_same_${stamp}` }, orderBy: { createdAt: "asc" } });
+      assert.deepEqual(rows.map((row) => [row.toRole, row.status]), [["COLLECTION", "settled"], ["TAX", "sent"]]);
+      assert.match(rows[0]!.externalRef, /^same-account:/);
+    } finally {
+      restore();
+      setPlatformAccountsForTests(null);
+      clearAirwallexMainAccountCache();
+      await prisma.moneyMovement.deleteMany({ where: { subscriptionRef: `charge_same_${stamp}` } }).catch(() => undefined);
     }
   });
 });

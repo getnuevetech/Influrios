@@ -500,6 +500,12 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
         "sandbox keys with https://api.sandbox.airwallex.com, live keys with https://api.airwallex.com. Re-save the secret and enable the gateway. Nothing was opened."
       );
     }
+    if (/insufficient permission/i.test(msg) || /insufficient_permission/i.test(code)) {
+      return (
+        "Airwallex: the API key is missing a permission for this (Developer → API keys). Influrios needs: account details and balances (read); " +
+        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). Nothing was opened."
+      );
+    }
     const detail =
       msg ||
       (typeof parsed.error === "string" && parsed.error.trim()) ||

@@ -178,6 +178,16 @@ export async function walletTransfer(input: {
   });
   if (movementDone(row)) return { ok: true as const, transferId: row.externalRef, movementId: row.id };
   const session = await auth();
+  // A role saved as the main account itself (e.g. Collection = the main account): the money is already
+  // there, so nothing is sent and the movement is recorded as settled in place.
+  if (session.ok) {
+    const { getAirwallexMainAccountId } = await import("@/lib/providers/airwallex");
+    const main = await getAirwallexMainAccountId(session);
+    if (main.ok && main.accountId === input.destination) {
+      await markMovementSent(row.id, `same-account:${row.id}`, true);
+      return { ok: true as const, transferId: `same-account:${row.id}`, movementId: row.id };
+    }
+  }
   if (!session.ok) return session;
   const sent = await createAirwallexWalletTransfer({
     ...session,

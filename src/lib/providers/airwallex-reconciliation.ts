@@ -109,7 +109,7 @@ export async function reconcileAirwallexDay(dayInput: Date) {
     for (const row of recorded) {
       if (row.status === "failed") {
         main.items.push({ kind: "failed_movement", reference: row.idempotencyKey, amountCents: row.amountCents, currency: row.currency, description: `${row.kind} ${row.fromRole} → ${row.toRole}: ${row.failureReason}`.slice(0, 300) });
-      } else if (allRead && row.externalRef && (row.status === "sent" || row.status === "settled") && !seen.has(row.externalRef)) {
+      } else if (allRead && row.externalRef && !row.externalRef.startsWith("same-account:") && (row.status === "sent" || row.status === "settled") && !seen.has(row.externalRef)) {
         main.items.push({ kind: "missing_movement", reference: row.externalRef, amountCents: row.amountCents, currency: row.currency, description: `${row.kind} ${row.fromRole} → ${row.toRole} recorded but not on Airwallex` });
       }
     }

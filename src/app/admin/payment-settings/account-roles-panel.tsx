@@ -217,10 +217,13 @@ export async function AccountRolesPanel() {
                     <p>Connect Airwallex on Providers first.</p>
                   ) : (
                     <>
-                      <p>
-                        Create an account for a role here: it is opened under the Influrios legal entity
-                        {airwallex.legalEntityId ? ` (${airwallex.legalEntityId})` : " (read from the main Airwallex account)"} with its own wallet. Airwallex must have connected accounts turned on for the Influrios account.
-                      </p>
+                      {(["COLLECTION", "TAX", "OPERATIONS"] as const).some((role) => !savedAccount("airwallex", role)) ? (
+                        <p>
+                          Save the id of an account you already have in Airwallex (Settings → Entities → the account), or create one here: it is
+                          opened under the Influrios legal entity
+                          {airwallex.legalEntityId ? ` (${airwallex.legalEntityId})` : " (read from the main Airwallex account)"} with its own wallet.
+                        </p>
+                      ) : null}
                       <div className="flex flex-wrap gap-2">
                         {(["COLLECTION", "TAX", "OPERATIONS"] as const)
                           .filter((role) => !savedAccount("airwallex", role))
