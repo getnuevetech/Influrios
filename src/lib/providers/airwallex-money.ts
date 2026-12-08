@@ -335,6 +335,19 @@ export async function releaseMilestoneOnAirwallex(input: {
   const stillToPay = recipients
     .filter((row) => !sentAlready.some((done) => done.idempotencyKey === `airwallex:${keyFor(row.slug)}` && movementDone(done)))
     .reduce((sum, row) => sum + row.amountCents, 0);
+  // As on Stripe (where a payout is tied to its deal's own charge), the deal's own payment must have
+  // settled before any of it is paid out; a balance made of other deals' money is not enough.
+  if (stillToPay > 0) {
+    if (!funding.providerPaymentId) return { ok: false as const, waiting: true, error: "The deal's payment is not recorded yet. Nothing was sent." };
+    const payAuth = await auth();
+    if (!payAuth.ok) return payAuth;
+    const { airwallexPaymentSettled, getAirwallexFundingStatus } = await import("@/lib/providers/airwallex");
+    const payment = await getAirwallexFundingStatus({ ...payAuth, paymentId: funding.providerPaymentId });
+    if (!payment.ok) return { ok: false as const, error: `The deal's payment could not be checked: ${payment.error}` };
+    if (!airwallexPaymentSettled(payment.attemptStatus)) {
+      return { ok: false as const, waiting: true, error: "Waiting for Airwallex to settle the business payment for this deal. Nothing was sent." };
+    }
+  }
   const available = await holdingAvailable(funding.currency);
   if (available === null) return { ok: false as const, error: "Airwallex balances could not be read. Nothing was sent." };
   if (available < stillToPay) {

@@ -105,6 +105,16 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
   });
   const roles = await listPlatformAccounts("airwallex").catch(() => []);
   const missing = (["COLLECTION", "TAX", "OPERATIONS"] as const).filter((role) => !roles.some((row) => row.role === role && row.externalAccountId));
+  const ids = [settings.holdingAccountId, ...roles.filter((row) => row.role !== "HOLDING").map((row) => row.externalAccountId)].filter(Boolean);
+  const shared = ids.length !== new Set(ids).size;
+  checks.push({
+    key: "separate_accounts",
+    label: "Holding, Collection, Tax and Operations are separate",
+    state: shared ? "fail" : "pass",
+    detail: shared
+      ? "Two roles use the same Airwallex account. Influrios keeps deal money (Holding), subscriptions (Collection), tax and fees in four separate accounts, as on Stripe. Create the missing account in Airwallex and save it."
+      : "Each role has its own account.",
+  });
   checks.push({
     key: "accounts",
     label: "Collection, Tax and Operations accounts",

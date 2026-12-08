@@ -218,6 +218,19 @@ export async function actionSavePlatformAccount(formData: FormData) {
       const read = await stripeGet(`/v1/accounts/${accountId}`, creds.secret);
       if (!read.ok) throw new Error(`Stripe did not find that connected account: ${read.error} Nothing was saved.`);
     }
+    if (accountId) {
+      // Influrios's structure on every gateway: Holding, Collection, Tax and Operations are four separate accounts.
+      const { listPlatformAccounts } = await import("@/lib/platform-accounts");
+      const clash = (await listPlatformAccounts(gateway)).find((row) => row.role !== role && row.externalAccountId === accountId);
+      if (clash) throw new Error(`That account is already the ${PLATFORM_ROLE_LABELS[clash.role as keyof typeof PLATFORM_ROLE_LABELS] ?? clash.role} account. Each role needs its own account. Nothing was saved.`);
+      if (gateway === "airwallex") {
+        const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
+        const settings = await loadAirwallexConfig().catch(() => null);
+        if (settings?.holdingAccountId && settings.holdingAccountId === accountId) {
+          throw new Error(`That is the main (Holding) account. ${label} needs its own Airwallex account under the same organisation. Nothing was saved.`);
+        }
+      }
+    }
     const saved = await savePlatformAccount({ gateway, role, accountId });
     await prisma.auditLog.create({
       data: {

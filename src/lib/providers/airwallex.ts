@@ -603,7 +603,7 @@ export async function getAirwallexFundingStatus(input: {
   token: string;
   paymentId: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
+}): Promise<{ ok: true; status: string; attemptStatus: string } | { ok: false; error: string }> {
   const read = await airwallexRequest({
     baseUrl: input.baseUrl,
     token: input.token,
@@ -614,7 +614,16 @@ export async function getAirwallexFundingStatus(input: {
   if (!read.ok) return read;
   const status = typeof read.payload.status === "string" ? read.payload.status : "";
   if (!status) return { ok: false, error: "Airwallex did not return a payment status." };
-  return { ok: true, status };
+  const attempt = (read.payload.latest_payment_attempt ?? {}) as Record<string, unknown>;
+  return { ok: true, status, attemptStatus: typeof attempt.status === "string" ? attempt.status : "" };
+}
+
+/**
+ * The card money of a payment has been settled by Airwallex (it then reaches the wallet in the daily
+ * settlement batch). Before this, the payment is only captured and its money is not the platform's to pay out.
+ */
+export function airwallexPaymentSettled(attemptStatus: string) {
+  return attemptStatus === "SETTLED" || attemptStatus === "PAID";
 }
 
 export async function cancelAirwallexFunding(input: {
