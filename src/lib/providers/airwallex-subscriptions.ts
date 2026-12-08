@@ -34,7 +34,7 @@ import { walletTransfer } from "@/lib/providers/airwallex-money";
 async function auth() {
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Airwallex is not connected. Nothing was charged." };
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
   if (!login.ok) return login;
   return { ok: true as const, baseUrl: settings.baseUrl, token: login.token, mode: settings.subscriptionMode };
 }

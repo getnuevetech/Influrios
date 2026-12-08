@@ -148,6 +148,7 @@ async function airwallexMentorshipCredentials() {
     baseUrl: settings.baseUrl,
     clientId: settings.clientId,
     apiKey: settings.apiKey,
+    loginAs: settings.holdingAccountId || undefined,
   });
   if (!login.ok) return login;
   return { ok: true as const, token: login.token, baseUrl: settings.baseUrl };

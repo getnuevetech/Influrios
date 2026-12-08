@@ -63,7 +63,7 @@ export async function reconcileAirwallexDay(dayInput: Date) {
   const end = new Date(day.getTime() + DAY);
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Airwallex is not connected." };
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
   if (!login.ok) return login;
   const session = { baseUrl: settings.baseUrl, token: login.token };
   const roles = (await listPlatformAccounts("airwallex")).filter((row) => row.role !== "HOLDING");

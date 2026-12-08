@@ -42,7 +42,7 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
   if (!settings) {
     return [{ key: "keys", label: "Airwallex keys", state: "fail", detail: "Save the client id and API key on Payment gateways and turn Airwallex on." }];
   }
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
   checks.push({ key: "keys", label: "Airwallex keys", state: login.ok ? "pass" : "fail", detail: login.ok ? "Airwallex accepted the saved keys." : `Airwallex refused the saved keys: ${login.error}` });
   const environment = airwallexEnvironment(settings.baseUrl);
   checks.push({
@@ -74,6 +74,14 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
     detail: lastSeen
       ? `Last Airwallex event handled ${lastSeen.toISOString().slice(0, 16).replace("T", " ")} UTC.`
       : "No Airwallex event has been handled yet. Send a test event from Airwallex to confirm the webhook.",
+  });
+  checks.push({
+    key: "main_account",
+    label: "Main account id",
+    state: settings.holdingAccountId ? "pass" : "info",
+    detail: settings.holdingAccountId
+      ? `${settings.holdingAccountId}. Influrios logs in as this account for payments and the main wallet.`
+      : "Not saved. Needed when the API key is linked to several accounts: save the main account id as the Holding account id on Payment gateways.",
   });
   let legalEntity = settings.legalEntityId;
   if (!legalEntity && login.ok) {

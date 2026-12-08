@@ -64,7 +64,7 @@ export function splitLegalName(legalName: string) {
 async function airwallexAuth() {
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Airwallex is not connected yet. Ask an admin to save it on Payment gateways." };
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey });
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
   if (!login.ok) return login;
   return { ok: true as const, settings, token: login.token };
 }

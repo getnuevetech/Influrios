@@ -131,12 +131,14 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
 /**
  * A session for one Influrios account. Collection, Tax and Operations are other accounts in the same
  * Airwallex organisation, so Influrios logs in as that account (x-login-as) rather than acting on behalf
- * of a connected account. With no account id, the session is the main account the key belongs to.
+ * of a connected account. With no account id, the session is the main (Holding) account: its id is saved
+ * on Payment gateways, because a key linked to several accounts only gets organisation-level access
+ * unless the login names an account.
  */
 export async function airwallexSessionFor(accountId?: string) {
   const settings = await loadAirwallexConfig();
   if (!settings) return { ok: false as const, error: "Airwallex is not connected." };
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: accountId || undefined });
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: accountId || settings.holdingAccountId || undefined });
   if (!login.ok) return login;
   return { ok: true as const, baseUrl: settings.baseUrl, token: login.token };
 }
