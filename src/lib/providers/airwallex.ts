@@ -1199,9 +1199,19 @@ export async function getAirwallexCheckoutSession(input: AuthInput & { sessionId
   };
 }
 
+/** The only reasons Airwallex accepts on transfers and payouts (anything else is a 400, nothing sent). */
+export const AIRWALLEX_TRANSFER_REASONS = [
+  "wages_salary", "donation_charitable_contribution", "personal_remittance", "transfer_to_own_account", "pension",
+  "family_support", "living_expenses", "education_training", "travel", "investment_proceeds", "investment_capital",
+  "loan_credit_repayment", "taxes", "goods_purchased", "business_expenses", "medical_services",
+  "professional_business_services", "technical_services", "other_services", "construction", "freight", "real_estate",
+  "settlement", "commission",
+] as const;
+export type AirwallexTransferReason = (typeof AIRWALLEX_TRANSFER_REASONS)[number];
+
 /** Wallet to wallet: from the platform (Holding) to another account, e.g. Tax, Operations or an influencer's full account. */
 export async function createAirwallexWalletTransfer(
-  input: AuthInput & { requestId: string; destination: string; amountMinor: number; currency: string; reason: string; reference: string; onBehalfOf?: string },
+  input: AuthInput & { requestId: string; destination: string; amountMinor: number; currency: string; reason: AirwallexTransferReason; reference: string; onBehalfOf?: string },
 ) {
   const read = await airwallexRequest({
     ...input,
@@ -1231,7 +1241,7 @@ export async function createAirwallexPayout(
     amountMinor: number;
     currency: string;
     reference: string;
-    reason: string;
+    reason: AirwallexTransferReason;
     onBehalfOf?: string;
     metadata?: Record<string, string>;
   },
