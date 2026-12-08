@@ -129,7 +129,6 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
       <AdminCollapse
         title="Per-country routes"
         subtitle={`${routes.length} route${routes.length === 1 ? "" : "s"}`}
-        defaultOpen
       >
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">

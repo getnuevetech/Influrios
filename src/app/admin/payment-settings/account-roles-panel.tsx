@@ -65,7 +65,7 @@ export async function AccountRolesPanel() {
   ) as Record<"SUBSCRIPTION" | "TAX" | "OPERATIONS", "active" | "setup_needed" | "unreadable" | "missing">;
   const { dealTaxOwing } = await import("@/lib/tax-transfers");
   const stripeTaxWaiting = (await dealTaxOwing().catch(() => [])).filter((row) => row.gateway === "stripe");
-  // Each gateway stays folded unless something on it needs admin.
+  // Each gateway stays folded until admin opens it; what needs attention shows on the closed header.
   const roleList = ["SUBSCRIPTION", "TAX", "OPERATIONS"] as const;
   const attention: Record<string, string[]> = {
     stripe: [
@@ -113,7 +113,7 @@ export async function AccountRolesPanel() {
         </ol>
         <div className="mt-4 space-y-5">
           {GATEWAYS.map((gateway) => (
-            <details key={gateway.code} open={(attention[gateway.code] ?? []).length > 0} className="group rounded-xl border border-border p-4">
+            <details key={gateway.code} className="group rounded-xl border border-border p-4">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
                 <span className="font-display text-base font-bold text-indigo">{gateway.name}</span>
                 <span
