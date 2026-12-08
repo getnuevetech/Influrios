@@ -633,9 +633,6 @@ export async function applyAirwallexRefundEvent(body: string) {
     return { handled: true as const, result: "failed" };
   }
   const amount = event.amountCents > 0 ? event.amountCents : row.amountCents;
-  if (row.status !== "settled") {
-    await prisma.moneyMovement.update({ where: { id: row.id }, data: { status: "settled", settledAt: new Date(), externalRef: event.refundId || row.externalRef } });
-  }
   const { applyMarketplaceEvent } = await import("@/lib/marketplace-ledger");
   // accepted and settled both arrive; one ledger event per refund.
   const posted = await applyMarketplaceEvent({
@@ -647,6 +644,25 @@ export async function applyAirwallexRefundEvent(body: string) {
     currency: event.currency || row.currency,
     milestoneId: row.milestoneId || undefined,
   });
+  if (!posted.applied && posted.result !== "duplicate") {
+    // The ledger refused this refund (policy, amount or milestone). Airwallex has the money moving, so the
+    // movement stays open and admin sees it; no tax goes back until the ledger takes the refund.
+    await prisma.auditLog
+      .create({
+        data: {
+          actor: "airwallex",
+          action: "airwallex.refund_unposted",
+          objectType: "CollaborationFunding",
+          objectId: row.fundingId,
+          after: { refundId: event.refundId, amountCents: amount, currency: event.currency || row.currency, result: posted.result },
+        },
+      })
+      .catch(() => undefined);
+    return { handled: true as const, result: posted.result };
+  }
+  if (row.status !== "settled") {
+    await prisma.moneyMovement.update({ where: { id: row.id }, data: { status: "settled", settledAt: new Date(), externalRef: event.refundId || row.externalRef } });
+  }
   await reverseDealTaxOnAirwallex({ fundingId: row.fundingId, refundCents: amount, refundRef: event.refundId || row.id }).catch(() => undefined);
   return { handled: true as const, result: posted.applied ? "refunded" : posted.result };
 }

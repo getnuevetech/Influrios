@@ -522,7 +522,12 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
       (typeof parsed.error === "string" && parsed.error.trim()) ||
       code ||
       "";
-    if (detail) return `Airwallex: ${detail.slice(0, 200)}. Nothing was opened.`;
+    const details = parsed.details && typeof parsed.details === "object" ? (parsed.details as { errors?: unknown }) : {};
+    const fields = Array.isArray(details.errors)
+      ? [...new Set(details.errors.map((row) => (row && typeof row === "object" ? String((row as { source?: unknown }).source ?? "") : "")).filter(Boolean))]
+      : [];
+    const where = fields.length ? ` (fields: ${fields.join(", ").slice(0, 200)})` : "";
+    if (detail) return `Airwallex: ${detail.slice(0, 200)}${where}. Nothing was opened.`;
   } catch {
     /* not JSON */
   }
