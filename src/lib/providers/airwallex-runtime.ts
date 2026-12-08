@@ -233,7 +233,18 @@ export async function airwallexWalletBalances() {
   const rows = [];
   for (const wallet of wallets) {
     const read = await getAirwallexBalances({ baseUrl: auth.settings.baseUrl, token: auth.token, onBehalfOf: wallet.accountId || undefined });
-    rows.push({ ...wallet, ...(read.ok ? { balances: read.balances, error: "" } : { balances: [], error: read.error }) });
+    if (read.ok) {
+      // Airwallex lists every currency it supports; only currencies holding money are worth showing.
+      const balances = read.balances.filter((row) => row.totalCents !== 0 || row.availableCents !== 0 || row.pendingCents !== 0 || row.reservedCents !== 0);
+      rows.push({ ...wallet, balances, error: "" });
+      continue;
+    }
+    // The main account read fine, so a refusal here is about this account, not the API key.
+    const error =
+      wallet.accountId && /UNAUTHORIZED|credentials|status 401|HTTP 401|403/i.test(read.error)
+        ? `Airwallex does not let Influrios act for ${wallet.accountId}. It must be an account opened under this Influrios platform (Create … account in Airwallex), not an id from another Airwallex account.`
+        : read.error;
+    rows.push({ ...wallet, balances: [], error });
   }
   return { ok: true as const, wallets: rows };
 }
