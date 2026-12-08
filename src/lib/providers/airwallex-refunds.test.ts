@@ -95,6 +95,14 @@ describe("Airwallex account setup", () => {
     assert.match(message, /balances \(read\)/);
   });
 
+  it("names the fields Airwallex says are wrong", () => {
+    const message = humanizeAirwallexHttpError(
+      400,
+      JSON.stringify({ code: "validation_failed", message: "The request failed our schema validation.", details: { errors: [{ source: "beneficiary.bank_details.bank_account_category", code: "required" }] } }),
+    );
+    assert.match(message, /fields: beneficiary\.bank_details\.bank_account_category/);
+  });
+
   it("recognises Airwallex account ids and explains a malformed one", async () => {
     assert.equal(isAirwallexAccountId("acct_Ez8rpItcMMmRr0CBPPCC8w"), true);
     assert.equal(isAirwallexAccountId("acct_fJSE94I0O8C-lB3AgFH88w"), true);
@@ -232,6 +240,49 @@ describe("refunds on Airwallex", () => {
     } finally {
       restore();
       setPlatformAccountsForTests(null);
+      await prisma.moneyMovement.deleteMany({ where: { fundingId: funding.id } }).catch(() => undefined);
+      await prisma.collaborationFunding.delete({ where: { id: funding.id } }).catch(() => undefined);
+    }
+  });
+});
+
+describe("a refund the ledger refuses", () => {
+  it("is flagged for admin and moves no tax back", async (t) => {
+    if (!process.env.DATABASE_URL) return t.skip("no database");
+    const stamp = Date.now().toString(36);
+    setPlatformAccountsForTests({ "airwallex:TAX": "acct_taxWallet" });
+    const calls: string[] = [];
+    const restore = useAirwallex((path) => {
+      calls.push(path);
+      if (path === "/api/v1/account") return new Response(JSON.stringify({ id: "acct_main" }), { status: 200 });
+      if (path.endsWith("/connected_account_transfers/create")) return new Response(JSON.stringify({ id: `cat_${stamp}`, status: "PENDING" }), { status: 201 });
+      return null;
+    });
+    const funding = await prisma.collaborationFunding.create({
+      data: { jurisdictionCode: "US", businessName: "Refused Co", creatorSlug: `rr-${stamp}`, title: "Refused refund", grossCents: 1_000, feeCents: 0, feeSnapshotJson: {}, serviceLevel: "contracted", providerCode: "airwallex", providerPaymentId: `int_rr_${stamp}`, status: "awaiting_provider" },
+    });
+    try {
+      const { applyMarketplaceEvent } = await import("../marketplace-ledger");
+      await applyMarketplaceEvent({ provider: "airwallex", eventId: `held_rr_${stamp}`, eventType: "funding.held", fundingId: funding.id, amountCents: 1_000, currency: "USD" });
+      await prisma.moneyMovement.create({
+        data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "HOLDING", toRole: "TAX", toAccountId: "acct_taxWallet", fundingId: funding.id, amountCents: 50, currency: "USD", status: "settled", externalRef: `cat_tax_rr_${stamp}`, idempotencyKey: `airwallex:tax_rr_${stamp}` },
+      });
+      // A refund larger than what is held: the ledger refuses it.
+      const refund = await prisma.moneyMovement.create({
+        data: { gateway: "airwallex", kind: "refund", fromRole: "HOLDING", toRole: "BUSINESS", toAccountId: "", fundingId: funding.id, amountCents: 5_000, currency: "USD", status: "sent", externalRef: `rf_rr_${stamp}`, idempotencyKey: `airwallex:rr_${stamp}` },
+      });
+      const result = await applyAirwallexRefundEvent(
+        JSON.stringify({ id: `evt_rr_${stamp}`, name: "refund.accepted", data: { object: { id: `rf_rr_${stamp}`, request_id: `rr_${stamp}`, amount: 50, currency: "USD", payment_intent_id: `int_rr_${stamp}` } } }),
+      );
+      assert.equal(result.handled && result.result, "rejected", JSON.stringify(result));
+      assert.equal((await prisma.moneyMovement.findUniqueOrThrow({ where: { id: refund.id } })).status, "sent", "not marked settled");
+      assert.equal(calls.filter((path) => path.endsWith("/connected_account_transfers/create")).length, 0, "no tax moved back");
+      assert.equal(await prisma.auditLog.count({ where: { objectId: funding.id, action: "airwallex.refund_unposted" } }), 1);
+    } finally {
+      restore();
+      setPlatformAccountsForTests(null);
+      await prisma.auditLog.deleteMany({ where: { objectId: funding.id } }).catch(() => undefined);
+      await prisma.ledgerEntry.deleteMany({ where: { fundingId: funding.id } }).catch(() => undefined);
       await prisma.moneyMovement.deleteMany({ where: { fundingId: funding.id } }).catch(() => undefined);
       await prisma.collaborationFunding.delete({ where: { id: funding.id } }).catch(() => undefined);
     }
