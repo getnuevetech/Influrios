@@ -132,7 +132,7 @@ describe("Airwallex account setup", () => {
     if (!process.env.DATABASE_URL) return t.skip("no database");
     const stamp = Date.now().toString(36);
     clearAirwallexMainAccountCache();
-    setPlatformAccountsForTests({ "airwallex:COLLECTION": "acct_main", "airwallex:TAX": "acct_taxWallet" });
+    setPlatformAccountsForTests({ "airwallex:SUBSCRIPTION": "acct_main", "airwallex:TAX": "acct_taxWallet" });
     const calls: { path: string; body: Record<string, unknown> }[] = [];
     const restore = useAirwallex((path, body) => {
       calls.push({ path, body });
@@ -146,7 +146,7 @@ describe("Airwallex account setup", () => {
       const sent = calls.filter((call) => call.path.endsWith("/connected_account_transfers/create"));
       assert.deepEqual(sent.map((call) => call.body.destination), ["acct_taxWallet"], "only the tax leaves the main account");
       const rows = await prisma.moneyMovement.findMany({ where: { subscriptionRef: `charge_same_${stamp}` }, orderBy: { createdAt: "asc" } });
-      assert.deepEqual(rows.map((row) => [row.toRole, row.status]), [["COLLECTION", "settled"], ["TAX", "sent"]]);
+      assert.deepEqual(rows.map((row) => [row.toRole, row.status]), [["SUBSCRIPTION", "settled"], ["TAX", "sent"]]);
       assert.match(rows[0]!.externalRef, /^same-account:/);
     } finally {
       restore();
@@ -194,7 +194,7 @@ describe("refunds on Airwallex", () => {
       assert.equal(held.applied, true, JSON.stringify(held));
       // The deal's 500 of tax was moved to the Tax account when it was paid.
       await prisma.moneyMovement.create({
-        data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "HOLDING", toRole: "TAX", toAccountId: "acct_taxWallet", fundingId: funding.id, amountCents: 500, currency: "USD", status: "settled", externalRef: `cat_tax_${stamp}`, idempotencyKey: `airwallex:tax_${stamp}` },
+        data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "COLLABORATION", toRole: "TAX", toAccountId: "acct_taxWallet", fundingId: funding.id, amountCents: 500, currency: "USD", status: "settled", externalRef: `cat_tax_${stamp}`, idempotencyKey: `airwallex:tax_${stamp}` },
       });
 
       assert.equal((await refundDealOnAirwallex({ fundingId: funding.id, amountCents: 200_000 })).ok, false, "never more than is held");
@@ -265,11 +265,11 @@ describe("a refund the ledger refuses", () => {
       const { applyMarketplaceEvent } = await import("../marketplace-ledger");
       await applyMarketplaceEvent({ provider: "airwallex", eventId: `held_rr_${stamp}`, eventType: "funding.held", fundingId: funding.id, amountCents: 1_000, currency: "USD" });
       await prisma.moneyMovement.create({
-        data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "HOLDING", toRole: "TAX", toAccountId: "acct_taxWallet", fundingId: funding.id, amountCents: 50, currency: "USD", status: "settled", externalRef: `cat_tax_rr_${stamp}`, idempotencyKey: `airwallex:tax_rr_${stamp}` },
+        data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "COLLABORATION", toRole: "TAX", toAccountId: "acct_taxWallet", fundingId: funding.id, amountCents: 50, currency: "USD", status: "settled", externalRef: `cat_tax_rr_${stamp}`, idempotencyKey: `airwallex:tax_rr_${stamp}` },
       });
       // A refund larger than what is held: the ledger refuses it.
       const refund = await prisma.moneyMovement.create({
-        data: { gateway: "airwallex", kind: "refund", fromRole: "HOLDING", toRole: "BUSINESS", toAccountId: "", fundingId: funding.id, amountCents: 5_000, currency: "USD", status: "sent", externalRef: `rf_rr_${stamp}`, idempotencyKey: `airwallex:rr_${stamp}` },
+        data: { gateway: "airwallex", kind: "refund", fromRole: "COLLABORATION", toRole: "BUSINESS", toAccountId: "", fundingId: funding.id, amountCents: 5_000, currency: "USD", status: "sent", externalRef: `rf_rr_${stamp}`, idempotencyKey: `airwallex:rr_${stamp}` },
       });
       const result = await applyAirwallexRefundEvent(
         JSON.stringify({ id: `evt_rr_${stamp}`, name: "refund.accepted", data: { object: { id: `rf_rr_${stamp}`, request_id: `rr_${stamp}`, amount: 50, currency: "USD", payment_intent_id: `int_rr_${stamp}` } } }),
@@ -298,10 +298,10 @@ describe("daily Airwallex reconciliation", () => {
     await prisma.platformGatewayAccount.deleteMany({ where: { gateway: "airwallex" } }).catch(() => undefined);
     await prisma.gatewayReconciliation.deleteMany({ where: { gateway: "airwallex", day } });
     const known = await prisma.moneyMovement.create({
-      data: { gateway: "airwallex", kind: "fee_transfer", fromRole: "HOLDING", toRole: "OPERATIONS", toAccountId: "acct_ops", amountCents: 800, currency: "USD", status: "settled", externalRef: `cat_fee_${stamp}`, idempotencyKey: `airwallex:fee_${stamp}`, createdAt: new Date("2020-01-15T09:00:00Z") },
+      data: { gateway: "airwallex", kind: "fee_transfer", fromRole: "COLLABORATION", toRole: "OPERATIONS", toAccountId: "acct_ops", amountCents: 800, currency: "USD", status: "settled", externalRef: `cat_fee_${stamp}`, idempotencyKey: `airwallex:fee_${stamp}`, createdAt: new Date("2020-01-15T09:00:00Z") },
     });
     const missing = await prisma.moneyMovement.create({
-      data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "HOLDING", toRole: "TAX", toAccountId: "acct_tax", amountCents: 500, currency: "USD", status: "sent", externalRef: `cat_lost_${stamp}`, idempotencyKey: `airwallex:lost_${stamp}`, createdAt: new Date("2020-01-15T10:00:00Z") },
+      data: { gateway: "airwallex", kind: "tax_transfer", fromRole: "COLLABORATION", toRole: "TAX", toAccountId: "acct_tax", amountCents: 500, currency: "USD", status: "sent", externalRef: `cat_lost_${stamp}`, idempotencyKey: `airwallex:lost_${stamp}`, createdAt: new Date("2020-01-15T10:00:00Z") },
     });
     const restore = useAirwallex((path) => {
       if (path.startsWith("/api/v1/balances/history")) {

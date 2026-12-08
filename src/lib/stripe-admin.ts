@@ -303,7 +303,7 @@ export async function openStripeCheckout(input: {
   });
   body.set("metadata[billingInterval]", interval);
   body.set("subscription_data[metadata][billingInterval]", interval);
-  // Each paid invoice is split afterwards: the amount before tax to Collection, the tax to Tax.
+  // Each paid invoice is split afterwards: the amount before tax to Subscription, the tax to Tax.
   if (input.priceId) {
     body.set("line_items[0][price]", input.priceId);
   } else {
@@ -689,7 +689,7 @@ export async function createStripeExpressAccount(input: { secret: string; email?
 }
 
 /**
- * An Influrios-owned connected account for one platform role (Collection, Tax, Operations). Stripe asks
+ * An Influrios-owned connected account for one platform role (Subscription, Tax, Operations). Stripe asks
  * for the Influrios business details once, in its own onboarding; until then it cannot receive transfers.
  */
 export async function createStripePlatformRoleAccount(input: { role: string; email: string; country?: string }) {

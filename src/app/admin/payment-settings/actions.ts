@@ -194,7 +194,7 @@ export async function actionRecordProviderTrace(formData: FormData) {
 }
 
 /**
- * Save an Influrios-owned account for one role (Collection, Tax, Operations) on one gateway. A Stripe
+ * Save an Influrios-owned account for one role (Subscription, Tax, Operations) on one gateway. A Stripe
  * account is checked with Stripe first: it must be a connected account of this platform.
  */
 export async function actionSavePlatformAccount(formData: FormData) {
@@ -205,7 +205,7 @@ export async function actionSavePlatformAccount(formData: FormData) {
   const accountId = String(formData.get("accountId") ?? "").trim();
   const label = role ? PLATFORM_ROLE_LABELS[role] : "account";
   try {
-    if (!role || role === "HOLDING") throw new Error("Choose Collection, Tax or Operations. Nothing was saved.");
+    if (!role || role === "COLLABORATION") throw new Error("Choose Subscription, Tax or Operations. Nothing was saved.");
     if (!gateway) throw new Error("Choose a gateway. Nothing was saved.");
     if (accountId && gateway === "airwallex" && !/^acct_[A-Za-z0-9_-]{6,}$/.test(accountId)) {
       throw new Error("Enter an Airwallex account id that starts with acct_ (Airwallex: Settings → Account details). Nothing was saved.");
@@ -219,7 +219,7 @@ export async function actionSavePlatformAccount(formData: FormData) {
       if (!read.ok) throw new Error(`Stripe did not find that connected account: ${read.error} Nothing was saved.`);
     }
     if (accountId) {
-      // Influrios's structure on every gateway: Holding, Collection, Tax and Operations are four separate accounts.
+      // Influrios's structure on every gateway: Collaboration, Subscription, Operations and Tax are four separate accounts.
       const { listPlatformAccounts } = await import("@/lib/platform-accounts");
       const clash = (await listPlatformAccounts(gateway)).find((row) => row.role !== role && row.externalAccountId === accountId);
       if (clash) throw new Error(`That account is already the ${PLATFORM_ROLE_LABELS[clash.role as keyof typeof PLATFORM_ROLE_LABELS] ?? clash.role} account. Each role needs its own account. Nothing was saved.`);
@@ -227,7 +227,7 @@ export async function actionSavePlatformAccount(formData: FormData) {
         const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
         const settings = await loadAirwallexConfig().catch(() => null);
         if (settings?.holdingAccountId && settings.holdingAccountId === accountId) {
-          throw new Error(`That is the main (Holding) account. ${label} needs its own Airwallex account under the same organisation. Nothing was saved.`);
+          throw new Error(`That is the main (Collaboration) account. ${label} needs its own Airwallex account under the same organisation. Nothing was saved.`);
         }
       }
     }
@@ -243,7 +243,7 @@ export async function actionSavePlatformAccount(formData: FormData) {
       },
     });
     // Tax (and subscription amounts) held back while the account was missing move now.
-    if (saved.after && (role === "TAX" || role === "COLLECTION")) await catchUpHeldTax();
+    if (saved.after && (role === "TAX" || role === "SUBSCRIPTION")) await catchUpHeldTax();
   } catch (error) {
     const message = error instanceof Error ? error.message : `Could not save the ${label} account.`;
     redirect(`/admin/payment-settings?section=roles&error=${encodeURIComponent(message)}`);
@@ -252,12 +252,12 @@ export async function actionSavePlatformAccount(formData: FormData) {
   redirect(`/admin/payment-settings?section=roles&saved=${(role ?? "platform").toLowerCase()}-account`);
 }
 
-/** Create the Collection, Tax or Operations account in Airwallex under the Influrios legal entity. */
+/** Create the Subscription, Tax or Operations account in Airwallex under the Influrios legal entity. */
 export async function actionCreateAirwallexRoleAccount(formData: FormData) {
   const session = await requireAdminAction("collab_finance.manage");
   const role = String(formData.get("role") ?? "");
   try {
-    if (role !== "COLLECTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Collection, Tax or Operations.");
+    if (role !== "SUBSCRIPTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Subscription, Tax or Operations.");
     const { createAirwallexRoleAccount } = await import("@/lib/providers/airwallex-runtime");
     const created = await createAirwallexRoleAccount({ role, email: session.email });
     if (!created.ok) throw new Error(created.error);
@@ -346,7 +346,7 @@ export async function actionCreateStripeRoleAccount(formData: FormData) {
   const role = String(formData.get("role") ?? "");
   let url = "";
   try {
-    if (role !== "COLLECTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Collection, Tax or Operations.");
+    if (role !== "SUBSCRIPTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Subscription, Tax or Operations.");
     const { platformAccountId, savePlatformAccount } = await import("@/lib/platform-accounts");
     if (await platformAccountId("stripe", role)) throw new Error("That account is already saved. Use Finish setup if Stripe still needs details.");
     const { createStripePlatformRoleAccount, openConnectLink } = await import("@/lib/stripe-admin");
@@ -374,7 +374,7 @@ export async function actionFinishStripeRoleAccount(formData: FormData) {
   const role = String(formData.get("role") ?? "");
   let url = "";
   try {
-    if (role !== "COLLECTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Collection, Tax or Operations.");
+    if (role !== "SUBSCRIPTION" && role !== "TAX" && role !== "OPERATIONS") throw new Error("Choose Subscription, Tax or Operations.");
     const { platformAccountId } = await import("@/lib/platform-accounts");
     const accountId = await platformAccountId("stripe", role);
     if (!accountId) throw new Error("No account is saved for that role.");
@@ -391,7 +391,7 @@ export async function actionFinishStripeRoleAccount(formData: FormData) {
   redirect(url);
 }
 
-/** Move tax (and subscription amounts) that waited in Holding while a role account was missing. */
+/** Move tax (and subscription amounts) that waited in the Collaboration account while a role account was missing. */
 export async function actionMoveWaitingTax() {
   const session = await requireAdminAction("collab_finance.manage");
   const result = await catchUpHeldTax();

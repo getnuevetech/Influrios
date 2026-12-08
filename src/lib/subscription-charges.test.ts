@@ -65,7 +65,7 @@ describe("pay-link subscriptions on Airwallex", () => {
     process.env.AIRWALLEX_API_KEY = "key_test";
     clearAirwallexTokenCache();
     clearAirwallexMainAccountCache();
-    setPlatformAccountsForTests({ "airwallex:COLLECTION": "acct_collect", "airwallex:TAX": "acct_tax" });
+    setPlatformAccountsForTests({ "airwallex:SUBSCRIPTION": "acct_collect", "airwallex:TAX": "acct_tax" });
     let sessions = 0;
     const calls: { path: string; body: Record<string, unknown> }[] = [];
     const realFetch = globalThis.fetch;
@@ -123,7 +123,7 @@ describe("pay-link subscriptions on Airwallex", () => {
 
       // 2. The money: amount before tax to Collection, tax to Tax, with the tax details on the movement.
       const movements = await prisma.moneyMovement.findMany({ where: { subscriptionRef: `charge_${started.chargeId}` }, orderBy: { createdAt: "asc" } });
-      assert.deepEqual(movements.map((row) => [row.toRole, row.amountCents]), [["COLLECTION", 1900], ["TAX", 133]]);
+      assert.deepEqual(movements.map((row) => [row.toRole, row.amountCents]), [["SUBSCRIPTION", 1900], ["TAX", 133]]);
       assert.equal((movements[1]!.detailsJson as { taxCents: number }).taxCents, 133);
       // A repeated event moves nothing again.
       await applyAirwallexSubscriptionEvent(pay(started.chargeId, 20.33, `evt_first_${stamp}`));
@@ -187,7 +187,7 @@ describe("Airwallex subscriptions (gateway mode)", () => {
     process.env.AIRWALLEX_CLIENT_ID = "client_test";
     process.env.AIRWALLEX_API_KEY = "key_test";
     clearAirwallexTokenCache();
-    setPlatformAccountsForTests({ "airwallex:COLLECTION": "acct_collect", "airwallex:TAX": "acct_tax" });
+    setPlatformAccountsForTests({ "airwallex:SUBSCRIPTION": "acct_collect", "airwallex:TAX": "acct_tax" });
     const user = await prisma.user.create({ data: { email: `awsub-${stamp}@example.com`, role: "CREATOR", planTier: "STARTER" } });
     const subId = `sub_aw_${stamp}`;
     let status = "ACTIVE";
@@ -225,7 +225,7 @@ describe("Airwallex subscriptions (gateway mode)", () => {
       );
       assert.equal(invoice.handled && invoice.result, "split");
       const movements = await prisma.moneyMovement.findMany({ where: { subscriptionRef: `inv_inv_${stamp}` }, orderBy: { createdAt: "asc" } });
-      assert.deepEqual(movements.map((row) => [row.toRole, row.amountCents]), [["COLLECTION", 1900], ["TAX", 133]]);
+      assert.deepEqual(movements.map((row) => [row.toRole, row.amountCents]), [["SUBSCRIPTION", 1900], ["TAX", 133]]);
 
       status = "CANCELLED";
       await applyAirwallexSubscriptionEvent(

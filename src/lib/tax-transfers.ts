@@ -4,7 +4,7 @@
  *
  * Contract deals: all tax in the signed quote (business tax added to the price, influencer fee tax and
  * withholding taken from the influencer side) moves once the business payment is confirmed, because the
- * whole amount is then in Holding. One movement per liable party.
+ * whole amount is then in the Collaboration account. One movement per liable party.
  */
 import { prisma } from "@/lib/db";
 
@@ -149,7 +149,7 @@ export async function moveDealTaxToTaxAccount(fundingId: string) {
 
 /**
  * Funded deals whose signed tax has not all reached the Tax account, with what is still owed per party.
- * The hourly sweep moves these; the tax report shows them as waiting in Holding.
+ * The hourly sweep moves these; the tax report shows them as waiting in the Collaboration account.
  */
 export async function dealTaxOwing(limit = 1000) {
   const { TAX_TRANSFER_GATEWAYS } = await import("@/lib/providers");

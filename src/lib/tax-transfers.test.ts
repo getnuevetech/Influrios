@@ -139,8 +139,8 @@ describe("tax to the Tax account on Stripe", () => {
 
       const movements = await prisma.moneyMovement.findMany({ where: { fundingId: funding.id }, orderBy: { amountCents: "asc" } });
       assert.deepEqual(movements.map((row) => [row.kind, row.fromRole, row.toRole, row.status, row.amountCents]), [
-        ["tax_transfer", "HOLDING", "TAX", "settled", 500],
-        ["tax_transfer", "HOLDING", "TAX", "settled", 1_000],
+        ["tax_transfer", "COLLABORATION", "TAX", "settled", 500],
+        ["tax_transfer", "COLLABORATION", "TAX", "settled", 1_000],
       ]);
 
       // A repeat sends nothing and posts nothing twice.

@@ -1,7 +1,7 @@
 /**
  * Collab OS P7 — Influencer Mentorship (acquisition-adjacent).
  * Community mentoring by default. Paid mentoring is feature-flagged and must never
- * mix into Collaboration Holding unless explicitly enabled.
+ * mix into the Collaboration account unless explicitly enabled.
  */
 import { getCollabControlPlane, mentorshipEligibilityOk } from "@/lib/collab-control-plane";
 import { prisma } from "@/lib/db";
@@ -82,7 +82,7 @@ export function mentorProfileFields(input: {
 }
 
 /**
- * Hard invariant: mentorship money never enters Collaboration Holding unless paid mentoring is on.
+ * Hard invariant: mentorship money never enters the Collaboration account unless paid mentoring is on.
  * Community mentoring always returns isolated.
  */
 export function mentorshipFundsIsolated(input: {

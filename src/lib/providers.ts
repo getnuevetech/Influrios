@@ -94,7 +94,7 @@ export type ProviderExtra = {
   holdingAccountId?: string;
   operationsAccountId?: string;
   hostedFlowTemplate?: string;
-  /** Airwallex: the Influrios legal entity id, for further accounts (Collection, Tax, Operations). */
+  /** Airwallex: the Influrios legal entity id, for further accounts (Subscription, Tax, Operations). */
   legalEntityId?: string;
   /** Airwallex: industry category code sent when an influencer's ledger account is opened. */
   industryCategoryCode?: string;
@@ -378,7 +378,7 @@ export function gatewayCredentialLabels(code: string): { publicKey: string; secr
       return {
         publicKey: "Client id",
         secret: "API key",
-        note: "Pair credentials with the host: sandbox client id/API key → https://api.sandbox.airwallex.com ; live → https://api.airwallex.com. Mixed pairs return UNAUTHORIZED. Save the Influrios legal entity id to create the Collection, Tax and Operations accounts on Account roles, and the industry category code used for influencer payout accounts. Turn on the identity check only after the hosted flow template is saved and tested.",
+        note: "Pair credentials with the host: sandbox client id/API key → https://api.sandbox.airwallex.com ; live → https://api.airwallex.com. Mixed pairs return UNAUTHORIZED. Save the Influrios legal entity id to create the Subscription, Tax and Operations accounts on Account roles, and the industry category code used for influencer payout accounts. Turn on the identity check only after the hosted flow template is saved and tested.",
       };
     case "mpesa":
       return {
@@ -953,7 +953,7 @@ export function subscriptionModeFor(code: string, extra: ProviderExtra): Subscri
   return modes.includes("pay_link") ? "pay_link" : modes[0]!;
 }
 
-/** The subscription operations (payment pages and the Collection/Tax split) for a gateway, or null. */
+/** The subscription operations (payment pages and the Subscription/Tax split) for a gateway, or null. */
 export async function subscriptionGatewayOps(gateway: string) {
   const code = gateway.trim().toLowerCase();
   if (code === "airwallex") return (await import("@/lib/providers/airwallex-subscriptions")).airwallexSubscriptionOps;

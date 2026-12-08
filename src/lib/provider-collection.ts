@@ -205,7 +205,7 @@ export async function openFundingCollection(input: {
   }
 }
 
-/** Holding and operations account ids for a connected-account collection route. */
+/** Collaboration and Operations account ids for a connected-account collection route. */
 export async function routeHoldingAccounts(providerCode: string | null | undefined) {
   if (!isConnectedAccountCollectionProvider(providerCode)) {
     return { holdingAccountId: "", operationsAccountId: "" };

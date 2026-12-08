@@ -15,7 +15,7 @@ const ITEM_LABEL: Record<string, string> = {
   failed_movement: "Transfer failed",
 };
 
-const WALLET_LABEL: Record<string, string> = { MAIN: "Main (Holding)", COLLECTION: "Collection", TAX: "Tax", OPERATIONS: "Operations" };
+const WALLET_LABEL: Record<string, string> = { MAIN: "Collaboration (main)", COLLABORATION: "Collaboration", SUBSCRIPTION: "Subscription", COLLECTION: "Subscription", OPERATIONS: "Operations", TAX: "Tax" };
 
 function money(cents: number, currency: string) {
   try {

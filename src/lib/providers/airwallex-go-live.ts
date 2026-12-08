@@ -81,7 +81,7 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
     state: settings.holdingAccountId ? "pass" : "info",
     detail: settings.holdingAccountId
       ? `${settings.holdingAccountId}. Influrios logs in as this account for payments and the main wallet.`
-      : "Not saved. Needed when the API key is linked to several accounts: save the main account id as the Holding account id on Payment gateways.",
+      : "Not saved. Needed when the API key is linked to several accounts: save the main account id as the Collaboration account id on Payment gateways.",
   });
   let legalEntity = settings.legalEntityId;
   if (!legalEntity && login.ok) {
@@ -94,7 +94,7 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
     label: "Influrios legal entity",
     state: legalEntity ? "pass" : "fail",
     detail: legalEntity
-      ? `${legalEntity}${settings.legalEntityId ? " (saved)" : " (read from Airwallex)"}. Collection, Tax and Operations are opened under it.`
+      ? `${legalEntity}${settings.legalEntityId ? " (saved)" : " (read from Airwallex)"}. Subscription, Tax and Operations are opened under it.`
       : "Airwallex did not return the legal entity of the main account.",
   });
   checks.push({
@@ -104,26 +104,26 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
     detail: settings.industryCategoryCode ? "Saved." : "Save the industry category code on Payment gateways (used when an influencer's account is opened).",
   });
   const roles = await listPlatformAccounts("airwallex").catch(() => []);
-  const missing = (["COLLECTION", "TAX", "OPERATIONS"] as const).filter((role) => !roles.some((row) => row.role === role && row.externalAccountId));
-  const ids = [settings.holdingAccountId, ...roles.filter((row) => row.role !== "HOLDING").map((row) => row.externalAccountId)].filter(Boolean);
+  const missing = (["SUBSCRIPTION", "TAX", "OPERATIONS"] as const).filter((role) => !roles.some((row) => row.role === role && row.externalAccountId));
+  const ids = [settings.holdingAccountId, ...roles.filter((row) => row.role !== "COLLABORATION").map((row) => row.externalAccountId)].filter(Boolean);
   const shared = ids.length !== new Set(ids).size;
   checks.push({
     key: "separate_accounts",
-    label: "Holding, Collection, Tax and Operations are separate",
+    label: "Collaboration, Subscription, Operations and Tax are separate",
     state: shared ? "fail" : "pass",
     detail: shared
-      ? "Two roles use the same Airwallex account. Influrios keeps deal money (Holding), subscriptions (Collection), tax and fees in four separate accounts, as on Stripe. Create the missing account in Airwallex and save it."
+      ? "Two roles use the same Airwallex account. Influrios keeps deal money (Collaboration), subscriptions (Subscription), tax and fees in four separate accounts, as on Stripe. Create the missing account in Airwallex and save it."
       : "Each role has its own account.",
   });
   checks.push({
     key: "accounts",
-    label: "Collection, Tax and Operations accounts",
+    label: "Subscription, Tax and Operations accounts",
     state: missing.length === 0 ? "pass" : "fail",
     detail: missing.length === 0 ? "All three are saved." : `Create or save: ${missing.map((role) => role.charAt(0) + role.slice(1).toLowerCase()).join(", ")} (Account roles).`,
   });
   if (login.ok) {
     const unreadable: string[] = [];
-    for (const wallet of [{ role: "Main (Holding)", id: "" }, ...roles.filter((row) => row.role !== "HOLDING").map((row) => ({ role: row.role, id: row.externalAccountId }))]) {
+    for (const wallet of [{ role: "Collaboration (main)", id: "" }, ...roles.filter((row) => row.role !== "COLLABORATION").map((row) => ({ role: row.role, id: row.externalAccountId }))]) {
       const { airwallexSessionFor } = await import("@/lib/providers/airwallex-config");
       const account = wallet.id ? await airwallexSessionFor(wallet.id) : { ok: true as const, baseUrl: settings.baseUrl, token: login.token };
       const read = account.ok ? await getAirwallexBalances({ baseUrl: account.baseUrl, token: account.token }) : account;

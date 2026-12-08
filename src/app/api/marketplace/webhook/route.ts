@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
     if (introEvent.error !== "not_intro_fee") {
       return NextResponse.json({ error: introEvent.error }, { status: 400 });
     }
-    // Refunds: the ledger moves when Airwallex accepts the refund; the tax share goes back to Holding.
+    // Refunds: the ledger moves when Airwallex accepts the refund; the tax share goes back to the Collaboration account.
     const { applyAirwallexRefundEvent } = await import("@/lib/providers/airwallex-money");
     const refund = await applyAirwallexRefundEvent(body);
     if (refund.handled) return NextResponse.json({ ok: true, result: refund.result });

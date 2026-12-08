@@ -90,7 +90,7 @@ describe("subscription money follows the Influrios structure", () => {
       }
       return new Response(JSON.stringify({ error: { message: "unexpected" } }), { status: 404 });
     });
-    setPlatformAccountsForTests({ "stripe:COLLECTION": "acct_collectTest", "stripe:TAX": "acct_taxTest" });
+    setPlatformAccountsForTests({ "stripe:SUBSCRIPTION": "acct_collectTest", "stripe:TAX": "acct_taxTest" });
     try {
       const result = await splitSubscriptionInvoice(invoiceId);
       assert.equal(result.ok, true, JSON.stringify(result));
@@ -103,7 +103,7 @@ describe("subscription money follows the Influrios structure", () => {
       );
       const movements = await prisma.moneyMovement.findMany({ where: { subscriptionRef: invoiceId }, orderBy: { amountCents: "desc" } });
       assert.deepEqual(movements.map((row) => [row.kind, row.toRole, row.amountCents, row.status]), [
-        ["subscription_transfer", "COLLECTION", 2_000, "settled"],
+        ["subscription_transfer", "SUBSCRIPTION", 2_000, "settled"],
         ["tax_transfer", "TAX", 100, "settled"],
       ]);
       const taxDetails = movements[1]!.detailsJson as Record<string, unknown>;

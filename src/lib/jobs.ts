@@ -1400,7 +1400,7 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
       for (const row of missingFee) await recordStripeProcessingFee(row.id).catch(() => undefined);
     }
   }
-  // Hourly: move tax still sitting in Holding for funded Stripe deals to the Tax account.
+  // Hourly: move tax still sitting in the Collaboration account for funded Stripe deals to the Tax account.
   if (!onlyMilestoneId && now.getUTCMinutes() < 5) {
     await sweepUnmovedDealTax().catch(() => undefined);
     const { sweepGatewayFees, sweepGatewaySubscriptionMoney } = await import("@/lib/providers");
@@ -1414,7 +1414,7 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
       const { runDailyGatewayReconciliation } = await import("@/lib/providers");
       await runDailyGatewayReconciliation(now).catch(() => undefined);
     }
-    // Paid plan invoices: amount before tax to Collection, tax to Tax (backs up the invoice.paid webhook).
+    // Paid plan invoices: amount before tax to Subscription, tax to Tax (backs up the invoice.paid webhook).
     const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");
     await sweepSubscriptionInvoices().catch(() => undefined);
   }

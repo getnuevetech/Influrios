@@ -1,9 +1,9 @@
 /**
  * Contract money on Airwallex, following the Influrios structure:
- *   - the business pays on Airwallex's hosted page into the Holding wallet (the platform account);
+ *   - the business pays on Airwallex's hosted page into the Collaboration account (the platform account);
  *   - once paid, the deal's tax moves wallet-to-wallet to the Tax account;
  *   - on each milestone release, two movements: the influencer's net amount is paid to their own bank
- *     (from Holding for a ledger account; through their own wallet for a full account) and both fees
+ *     (from the Collaboration account for a ledger account; through their own wallet for a full account) and both fees
  *     move wallet-to-wallet to Operations;
  *   - each movement is recorded before Airwallex is called and settles on Airwallex's own status events.
  * A milestone counts as paid only when Airwallex reports the payout paid; a payout that fails, even
@@ -62,7 +62,7 @@ export async function openAirwallexDeposit(input: { fundingId: string; amountCen
   const created = await createAirwallexCheckoutSession({
     ...session,
     body: checkoutSessionBody({
-      // Holding is the main Influrios account.
+      // The Collaboration account is the main Influrios account.
       holdingAccountId: main.accountId,
       requestId: `deposit_${funding.id}_${open.length + 1}`,
       fundingId: funding.id,
@@ -165,7 +165,7 @@ export async function walletTransfer(input: {
   const row = await openMovement({
     gateway: "airwallex",
     kind: input.kind,
-    fromRole: input.fromRole ?? "HOLDING",
+    fromRole: input.fromRole ?? "COLLABORATION",
     toRole: input.toRole,
     toAccountId: input.destination,
     fundingId: input.fundingId,
@@ -178,7 +178,7 @@ export async function walletTransfer(input: {
   });
   if (movementDone(row)) return { ok: true as const, transferId: row.externalRef, movementId: row.id };
   const session = await auth();
-  // A role saved as the main account itself (e.g. Collection = the main account): the money is already
+  // A role saved as the main account itself (e.g. Subscription = the main account): the money is already
   // there, so nothing is sent and the movement is recorded as settled in place.
   if (session.ok) {
     const { getAirwallexMainAccountId } = await import("@/lib/providers/airwallex");
@@ -207,7 +207,7 @@ export async function walletTransfer(input: {
   return { ok: true as const, transferId: sent.transferId, movementId: row.id };
 }
 
-/** One party's deal tax, Holding → Tax account, with the tax details on the movement. */
+/** One party's deal tax, Collaboration → Tax account, with the tax details on the movement. */
 export async function moveTaxOnAirwallex(input: { fundingId: string; transfer: DealTaxTransfer }) {
   const tax = await platformAccountId("airwallex", "TAX");
   if (!tax) return { ok: false as const, error: "The Airwallex Tax account is not set." };
@@ -287,7 +287,7 @@ export async function sweepAirwallexFees(limit = 20) {
 
 // ---------- milestone release ----------
 
-/** Holding's available balance in a currency, in minor units; null when it cannot be read. */
+/** The Collaboration account's available balance in a currency, in minor units; null when it cannot be read. */
 async function holdingAvailable(currency: string) {
   const session = await auth();
   if (!session.ok) return null;
@@ -307,7 +307,7 @@ async function recipientAccount(slug: string) {
 
 /**
  * Release one milestone: each influencer's net amount to their bank, and the milestone's fees to
- * Operations. Sends nothing while Holding does not yet hold enough available money, so a payment
+ * Operations. Sends nothing while the Collaboration account does not yet hold enough available money, so a payment
  * Airwallex still holds back is never paid out early. A team milestone pays each member their share.
  */
 export async function releaseMilestoneOnAirwallex(input: {
@@ -364,7 +364,7 @@ export async function releaseMilestoneOnAirwallex(input: {
     const movement = await openMovement({
       gateway: "airwallex",
       kind: "influencer_payout",
-      fromRole: "HOLDING",
+      fromRole: "COLLABORATION",
       toRole: "INFLUENCER",
       toAccountId: link.externalAccountId,
       fundingId: funding.id,
@@ -524,7 +524,7 @@ export async function refundDealOnAirwallex(input: { fundingId: string; amountCe
   const row = await openMovement({
     gateway: "airwallex",
     kind: "refund",
-    fromRole: "HOLDING",
+    fromRole: "COLLABORATION",
     toRole: "BUSINESS",
     toAccountId: "",
     fundingId: funding.id,
@@ -555,7 +555,7 @@ export async function refundDealOnAirwallex(input: { fundingId: string; amountCe
 }
 
 /**
- * The share of the deal's tax that belongs to a refund goes back from the Tax account to Holding, so
+ * The share of the deal's tax that belongs to a refund goes back from the Tax account to the Collaboration account, so
  * the Tax account only keeps tax on money Influrios kept. If Airwallex refuses the transfer, the movement
  * stays failed and shows on reconciliation with the amount to move by hand.
  */
@@ -573,7 +573,7 @@ export async function reverseDealTaxOnAirwallex(input: { fundingId: string; refu
     gateway: "airwallex",
     kind: "tax_reversal",
     fromRole: "TAX",
-    toRole: "HOLDING",
+    toRole: "COLLABORATION",
     toAccountId: "",
     fundingId: funding.id,
     amountCents: share,

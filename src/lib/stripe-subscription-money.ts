@@ -1,9 +1,9 @@
 /**
- * Subscription money on Stripe, split per paid invoice: the amount before tax goes to the Collection
+ * Subscription money on Stripe, split per paid invoice: the amount before tax goes to the Subscription
  * account and the tax goes to the Tax account, each as its own transfer tied to the invoice's charge.
  *
  * New plan checkouts leave the payment in the platform balance and this split moves it. Subscriptions
- * started earlier sent the whole invoice to Collection; for those only the tax is pulled back from that
+ * started earlier sent the whole invoice to Subscription; for those only the tax is pulled back from that
  * transfer and sent to Tax. Every step is a tracked movement, so retries never move money twice.
  */
 import { prisma } from "@/lib/db";
@@ -23,13 +23,13 @@ export type InvoiceSplit = {
   taxCents: number;
   netCents: number;
   chargeId: string;
-  /** Set when the invoice was a destination charge: the whole amount already went to Collection. */
+  /** Set when the invoice was a destination charge: the whole amount already went to Subscription. */
   destinationTransferId: string;
   destinationAccount: string;
   taxLines: { amountCents: number; taxRateId: string; inclusive: boolean; taxableAmountCents: number | null }[];
 };
 
-/** Read what a paid invoice owes Collection and Tax. Null when it is not a paid subscription invoice with a charge. */
+/** Read what a paid invoice owes Subscription and Tax. Null when it is not a paid subscription invoice with a charge. */
 export function invoiceSplit(invoice: Record<string, unknown>): InvoiceSplit | null {
   if (invoice.status !== "paid") return null;
   const paid = Number(invoice.amount_paid);
@@ -107,7 +107,7 @@ async function tracked(
 }
 
 /**
- * Split one paid subscription invoice into Collection and Tax. Safe to call repeatedly (webhook and the
+ * Split one paid subscription invoice into Subscription and Tax. Safe to call repeatedly (webhook and the
  * hourly sweep both call it). A missing account leaves that part in the platform balance for a retry.
  */
 export async function splitSubscriptionInvoice(invoiceId: string) {
@@ -119,23 +119,23 @@ export async function splitSubscriptionInvoice(invoiceId: string) {
   if (!read.ok) return { ok: false as const, reason: read.error };
   const split = invoiceSplit(read.payload);
   if (!split) return { ok: true as const, skipped: "Not a paid subscription invoice." };
-  const [collection, tax] = await Promise.all([platformAccountId("stripe", "COLLECTION"), platformAccountId("stripe", "TAX")]);
+  const [collection, tax] = await Promise.all([platformAccountId("stripe", "SUBSCRIPTION"), platformAccountId("stripe", "TAX")]);
   const base = { subscriptionRef: split.invoiceId, currency: split.currency };
   const problems: string[] = [];
 
   if (split.destinationTransferId) {
-    // Older subscription: the whole invoice already went to Collection. Pull the tax back, then send it to Tax.
+    // Older subscription: the whole invoice already went to Subscription. Pull the tax back, then send it to Tax.
     if (split.taxCents > 0 && ACCOUNT.test(tax)) {
       const reversed = await tracked(
         {
           ...base,
           kind: "tax_reversal",
-          fromRole: "COLLECTION",
+          fromRole: "SUBSCRIPTION",
           toRole: "PLATFORM",
           toAccountId: "",
           amountCents: split.taxCents,
           idempotencyKey: `stripe:subtax-rev:${split.invoiceId}`,
-          details: { invoiceNumber: split.invoiceNumber, transferId: split.destinationTransferId, reason: "subscription tax sent to Collection" },
+          details: { invoiceNumber: split.invoiceNumber, transferId: split.destinationTransferId, reason: "subscription tax sent to Subscription" },
         },
         async () => {
           const body = new URLSearchParams({ amount: String(split.taxCents) });
@@ -167,7 +167,7 @@ export async function splitSubscriptionInvoice(invoiceId: string) {
             ...base,
             kind: "subscription_transfer",
             fromRole: "PLATFORM",
-            toRole: "COLLECTION",
+            toRole: "SUBSCRIPTION",
             toAccountId: collection,
             amountCents: split.netCents,
             idempotencyKey: `stripe:subnet:${split.invoiceId}`,

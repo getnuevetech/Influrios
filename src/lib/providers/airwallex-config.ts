@@ -129,9 +129,9 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
 }
 
 /**
- * A session for one Influrios account. Collection, Tax and Operations are other accounts in the same
+ * A session for one Influrios account. Subscription, Tax and Operations are other accounts in the same
  * Airwallex organisation, so Influrios logs in as that account (x-login-as) rather than acting on behalf
- * of a connected account. With no account id, the session is the main (Holding) account: its id is saved
+ * of a connected account. With no account id, the session is the main (Collaboration) account: its id is saved
  * on Payment gateways, because a key linked to several accounts only gets organisation-level access
  * unless the login names an account.
  */

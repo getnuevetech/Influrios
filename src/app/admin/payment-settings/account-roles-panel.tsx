@@ -15,10 +15,10 @@ const GATEWAYS = [
   { code: "airwallex", name: "Airwallex", placeholder: "Airwallex account id", holding: "The main Airwallex wallet." },
 ] as const;
 
-const ROLE_HELP: Record<Exclude<PlatformRole, "HOLDING">, string> = {
-  COLLECTION: "Receives subscription payments.",
+const ROLE_HELP: Record<Exclude<PlatformRole, "COLLABORATION">, string> = {
+  SUBSCRIPTION: "Receives subscription payments.",
   TAX: "Receives the tax on every transaction, moved as its own transfer.",
-  OPERATIONS: "Receives each released milestone's platform fees.",
+  OPERATIONS: "Receives Influrios's earned collaboration fees as each milestone is released.",
 };
 
 const PROOF_LABEL = {
@@ -56,21 +56,21 @@ export async function AccountRolesPanel() {
   const { stripeRoleAccountState } = await import("@/lib/stripe-admin");
   const stripeStates = Object.fromEntries(
     await Promise.all(
-      (["COLLECTION", "TAX", "OPERATIONS"] as const).map(async (role) => {
+      (["SUBSCRIPTION", "TAX", "OPERATIONS"] as const).map(async (role) => {
         const id = savedAccount("stripe", role);
         return [role, id ? await stripeRoleAccountState(id).catch(() => "unreadable" as const) : "missing"] as const;
       }),
     ),
-  ) as Record<"COLLECTION" | "TAX" | "OPERATIONS", "active" | "setup_needed" | "unreadable" | "missing">;
+  ) as Record<"SUBSCRIPTION" | "TAX" | "OPERATIONS", "active" | "setup_needed" | "unreadable" | "missing">;
   const { dealTaxOwing } = await import("@/lib/tax-transfers");
   const stripeTaxWaiting = (await dealTaxOwing().catch(() => [])).filter((row) => row.gateway === "stripe");
   // Each gateway stays folded unless something on it needs admin.
-  const roleList = ["COLLECTION", "TAX", "OPERATIONS"] as const;
+  const roleList = ["SUBSCRIPTION", "TAX", "OPERATIONS"] as const;
   const attention: Record<string, string[]> = {
     stripe: [
       ...roleList.filter((role) => stripeStates[role] === "missing").map((role) => `${PLATFORM_ROLE_LABELS[role]} account not set`),
       ...roleList.filter((role) => stripeStates[role] === "setup_needed").map((role) => `${PLATFORM_ROLE_LABELS[role]} account setup not finished`),
-      ...(stripeTaxWaiting.length ? ["tax waiting in Holding"] : []),
+      ...(stripeTaxWaiting.length ? ["tax waiting in the Collaboration account"] : []),
     ],
     airwallex: !airwallex
       ? []
@@ -97,11 +97,11 @@ export async function AccountRolesPanel() {
       <div className="rounded-2xl border border-border bg-white p-5 text-sm">
         <h3 className="font-display text-lg font-bold text-indigo">How money moves</h3>
         <p className="mt-1 text-muted">
-          The same structure on every gateway: Holding takes contract payments, Collection takes subscriptions, Tax takes the tax on
+          The same structure on every gateway: the Collaboration account takes collaboration payments, the Subscription account takes subscriptions, Tax takes the tax on
           every transaction, and Operations takes earned fees.
         </p>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">
-          <li>The business pays the full collaboration amount into Holding.</li>
+          <li>The business pays the full collaboration amount into the Collaboration account.</li>
           <li>Once the payment is confirmed, the deal&apos;s tax moves to the Tax account as its own transfer, with its details on the ledger.</li>
           <li>
             When a milestone is released, Stripe transfers the influencer&apos;s net amount for that milestone to their Stripe account,
@@ -132,9 +132,9 @@ export async function AccountRolesPanel() {
                   <span className="ml-1 hidden group-open:inline">· Hide</span>
                 </span>
               </summary>
-              <p className="mt-2 text-xs text-muted">Holding: {gateway.holding}</p>
+              <p className="mt-2 text-xs text-muted">Collaboration: {gateway.holding}</p>
               <ul className="mt-3 space-y-3">
-                {(["COLLECTION", "TAX", "OPERATIONS"] as const).map((role) => {
+                {(["SUBSCRIPTION", "TAX", "OPERATIONS"] as const).map((role) => {
                   const current = savedAccount(gateway.code, role);
                   return (
                     <li key={role}>
@@ -183,7 +183,7 @@ export async function AccountRolesPanel() {
                       {gateway.code === "stripe" && role === "TAX" && stripeTaxWaiting.length > 0 ? (
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                           <span>
-                            Tax from {stripeTaxWaiting.length} deal{stripeTaxWaiting.length === 1 ? "" : "s"} is waiting in Holding (
+                            Tax from {stripeTaxWaiting.length} deal{stripeTaxWaiting.length === 1 ? "" : "s"} is waiting in the Collaboration account (
                             {Object.entries(
                               stripeTaxWaiting.reduce<Record<string, number>>((sum, row) => ({ ...sum, [row.currency]: (sum[row.currency] ?? 0) + row.owedCents }), {}),
                             )
@@ -207,8 +207,8 @@ export async function AccountRolesPanel() {
               {gateway.code === "stripe" ? (
                 <p className="mt-3 text-xs text-muted">
                   Each must be an Influrios-owned connected account in this Stripe platform; saving checks with Stripe that it exists. Without a
-                  Tax account, tax stays in Holding and is retried every hour. Each paid plan invoice is split: the amount before tax goes to
-                  Collection and the tax to Tax. Subscriptions that already sent whole invoices to Collection have only their tax pulled back to Tax.
+                  Tax account, tax stays in the Collaboration account and is retried every hour. Each paid plan invoice is split: the amount before tax goes to
+                  the Subscription account and the tax to Tax. Subscriptions that already sent whole invoices to the Subscription account have only their tax pulled back to Tax.
                   The Stripe webhook needs the invoice.paid event; an hourly check covers the last three days either way.
                 </p>
               ) : (
@@ -217,7 +217,7 @@ export async function AccountRolesPanel() {
                     <p>Connect Airwallex on Providers first.</p>
                   ) : (
                     <>
-                      {(["COLLECTION", "TAX", "OPERATIONS"] as const).some((role) => !savedAccount("airwallex", role)) ? (
+                      {(["SUBSCRIPTION", "TAX", "OPERATIONS"] as const).some((role) => !savedAccount("airwallex", role)) ? (
                         <p>
                           Save the id of an account you already have in Airwallex (Settings → Entities → the account), or create one here: it is
                           opened under the Influrios legal entity
@@ -225,7 +225,7 @@ export async function AccountRolesPanel() {
                         </p>
                       ) : null}
                       <div className="flex flex-wrap gap-2">
-                        {(["COLLECTION", "TAX", "OPERATIONS"] as const)
+                        {(["SUBSCRIPTION", "TAX", "OPERATIONS"] as const)
                           .filter((role) => !savedAccount("airwallex", role))
                           .map((role) => (
                             <form key={role} action={actionCreateAirwallexRoleAccount}>

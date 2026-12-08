@@ -3,7 +3,7 @@
  *   - gateway: the gateway's own subscription service keeps the payment method and renews by itself;
  *   - pay_link: no card is saved anywhere. Influrios opens the gateway's payment page for each period and
  *     sends the subscriber a link a week before renewal; an unpaid period ends the plan after a short grace.
- * Every paid period is split the same way on every gateway: the amount before tax goes to the Collection
+ * Every paid period is split the same way on every gateway: the amount before tax goes to the Subscription
  * account and the tax to the Tax account. Nothing here names a gateway; providers.ts maps a gateway code to
  * its operations.
  */
@@ -55,7 +55,7 @@ export type SubscriptionGatewayOps = {
     title: string;
     email: string;
   }): Promise<{ ok: true; ref: string; url: string } | { ok: false; error: string }>;
-  /** Amount before tax to Collection, tax to Tax. Safe to call again. */
+  /** Amount before tax to Subscription, tax to Tax. Safe to call again. */
   splitPaid(split: PaidChargeSplit): Promise<{ ok: true } | { ok: false; error: string }>;
 };
 
@@ -173,7 +173,7 @@ async function applyBusinessPlan(sku: string, userId: string) {
 
 /**
  * The gateway reported a charge paid. Checked against the charge (amount with tax, currency), then the
- * plan starts or its period moves on, and the money is split to Collection and Tax.
+ * plan starts or its period moves on, and the money is split to Subscription and Tax.
  */
 export async function chargePaid(input: { chargeId: string; eventId: string; paymentId: string; totalCents: number; currency: string; paidAt?: Date }) {
   const charge = await prisma.subscriptionCharge.findUnique({ where: { id: input.chargeId } });
@@ -258,7 +258,7 @@ export async function chargePaid(input: { chargeId: string; eventId: string; pay
   return { ok: true as const, result: charge.kind === "first" ? "started" : "renewed" };
 }
 
-/** Collection and Tax transfers for one paid charge, with the tax details on the movement. */
+/** Subscription and Tax transfers for one paid charge, with the tax details on the movement. */
 export async function splitCharge(chargeId: string) {
   const charge = await prisma.subscriptionCharge.findUnique({ where: { id: chargeId } });
   if (!charge || charge.status !== "paid") return { ok: false as const, error: "Not a paid charge." };

@@ -1,22 +1,25 @@
 /**
  * Influrios-owned accounts on each gateway, by role. The Influrios payment structure is the same on every
- * gateway: Collection takes subscriptions, Holding takes contract money, Tax takes every tax amount, and
- * Operations takes earned fees. A gateway only carries the structure out.
+ * gateway, with four accounts: the Collaboration account takes collaboration payments, the Subscription
+ * account takes subscriptions, the Operations account takes Influrios's earned collaboration fees, and the
+ * Tax account takes every tax amount. A gateway only carries the structure out.
  */
 import { prisma } from "@/lib/db";
 
-export const PLATFORM_ROLES = ["COLLECTION", "HOLDING", "TAX", "OPERATIONS"] as const;
+export const PLATFORM_ROLES = ["COLLABORATION", "SUBSCRIPTION", "OPERATIONS", "TAX"] as const;
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
 
 export const PLATFORM_ROLE_LABELS: Record<PlatformRole, string> = {
-  COLLECTION: "Collection",
-  HOLDING: "Holding",
-  TAX: "Tax",
+  COLLABORATION: "Collaboration",
+  SUBSCRIPTION: "Subscription",
   OPERATIONS: "Operations",
+  TAX: "Tax",
 };
 
 export function asPlatformRole(value: string | null | undefined): PlatformRole | null {
-  const role = (value ?? "").trim().toUpperCase();
+  const raw = (value ?? "").trim().toUpperCase();
+  // Older names for the same accounts.
+  const role = raw === "HOLDING" ? "COLLABORATION" : raw === "COLLECTION" ? "SUBSCRIPTION" : raw;
   return (PLATFORM_ROLES as readonly string[]).includes(role) ? (role as PlatformRole) : null;
 }
 

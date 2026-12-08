@@ -167,7 +167,7 @@ async function trackedTransfer(
 }
 
 /**
- * Transfer one party's deal tax from the platform balance (Holding) to the Tax account, tied to the
+ * Transfer one party's deal tax from the platform balance (the Collaboration account) to the Tax account, tied to the
  * business charge, and post it to the ledger with the tax details. Safe to call repeatedly.
  */
 export async function moveTaxOnStripe(input: { fundingId: string; transfer: DealTaxTransfer }) {
@@ -201,7 +201,7 @@ export async function moveTaxOnStripe(input: { fundingId: string; transfer: Deal
   body.set("metadata[taxableBaseCents]", String(input.transfer.details.taxableBaseCents));
   const sent = await trackedTransfer(creds.secret, body, key, {
     kind: "tax_transfer",
-    fromRole: "HOLDING",
+    fromRole: "COLLABORATION",
     toRole: "TAX",
     fundingId: input.fundingId,
     details: { ...input.transfer.details, chargeId: charge.chargeId },
@@ -254,7 +254,7 @@ export async function settleFeesToOperations(input: { fundingId: string; milesto
       purpose: "platform_fees",
     }),
     `ops-${funding.id}-${due}-${input.milestoneId}`,
-    { kind: "fee_transfer", fromRole: "HOLDING", toRole: "OPERATIONS", fundingId: funding.id, milestoneId: input.milestoneId },
+    { kind: "fee_transfer", fromRole: "COLLABORATION", toRole: "OPERATIONS", fundingId: funding.id, milestoneId: input.milestoneId },
   );
   if (!sent.ok) {
     await audit("operations_fee_transfer_failed", funding.id, { milestoneId: input.milestoneId, amountCents: due, error: sent.error });
@@ -314,7 +314,7 @@ export async function releaseMilestoneOnStripe(input: { fundingId: string; miles
       purpose: "influencer_payout",
     }),
     `inf-${input.milestoneId}-${input.amountCents}`,
-    { kind: "influencer_payout", fromRole: "HOLDING", toRole: "INFLUENCER", fundingId: funding.id, milestoneId: input.milestoneId },
+    { kind: "influencer_payout", fromRole: "COLLABORATION", toRole: "INFLUENCER", fundingId: funding.id, milestoneId: input.milestoneId },
   );
   if (!sent.ok) {
     await audit("influencer_transfer_failed", funding.id, { milestoneId: input.milestoneId, amountCents: input.amountCents, error: sent.error });
@@ -413,7 +413,7 @@ export async function reverseDealTaxOnStripe(input: { fundingId: string; refundC
       gateway: "stripe",
       kind: "tax_reversal",
       fromRole: "TAX",
-      toRole: "HOLDING",
+      toRole: "COLLABORATION",
       toAccountId: "",
       fundingId: funding.id,
       amountCents: amount,

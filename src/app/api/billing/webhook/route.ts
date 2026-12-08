@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
 
   try {
     if (event.type === "invoice.paid") {
-      // Split the paid subscription invoice: amount before tax to Collection, tax to Tax.
+      // Split the paid subscription invoice: amount before tax to Subscription, tax to Tax.
       const { splitSubscriptionInvoice } = await import("@/lib/stripe-subscription-money");
       const split = await splitSubscriptionInvoice(String(object.id ?? "")).catch(() => null);
       await noteWebhook({
