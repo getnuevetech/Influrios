@@ -252,24 +252,13 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
               </label>
               {provider.code === "airwallex" ? (
                 <>
-                  <label className="block text-sm font-semibold text-indigo">
-                    Collaboration account id
-                    <input
-                      name="holdingAccountId"
-                      defaultValue={provider.holdingAccountId}
-                      disabled={!canEdit}
-                      className={inputClass}
-                    />
-                  </label>
-                  <label className="block text-sm font-semibold text-indigo">
-                    Operations account id
-                    <input
-                      name="operationsAccountId"
-                      defaultValue={provider.operationsAccountId}
-                      disabled={!canEdit}
-                      className={inputClass}
-                    />
-                  </label>
+                  <p className="text-sm text-muted sm:col-span-2">
+                    The Collaboration, Subscription, Operations and Tax accounts are saved on{" "}
+                    <Link href={paymentSettingsHref("roles")} className="font-semibold text-violet hover:underline">
+                      Account roles
+                    </Link>
+                    .
+                  </p>
                   <label className="block text-sm font-semibold text-indigo sm:col-span-2">
                     Hosted flow template id
                     <input

@@ -205,7 +205,10 @@ export async function actionSavePlatformAccount(formData: FormData) {
   const accountId = String(formData.get("accountId") ?? "").trim();
   const label = role ? PLATFORM_ROLE_LABELS[role] : "account";
   try {
-    if (!role || role === "COLLABORATION") throw new Error("Choose Subscription, Tax or Operations. Nothing was saved.");
+    if (!role) throw new Error("Choose an account. Nothing was saved.");
+    if (role === "COLLABORATION" && gateway !== "airwallex") {
+      throw new Error("On this gateway the Collaboration account is the platform balance itself. Nothing was saved.");
+    }
     if (!gateway) throw new Error("Choose a gateway. Nothing was saved.");
     if (accountId && gateway === "airwallex" && !/^acct_[A-Za-z0-9_-]{6,}$/.test(accountId)) {
       throw new Error("Enter an Airwallex account id that starts with acct_ (Airwallex: Settings → Account details). Nothing was saved.");
@@ -222,8 +225,11 @@ export async function actionSavePlatformAccount(formData: FormData) {
       // Influrios's structure on every gateway: Collaboration, Subscription, Operations and Tax are four separate accounts.
       const { listPlatformAccounts } = await import("@/lib/platform-accounts");
       const clash = (await listPlatformAccounts(gateway)).find((row) => row.role !== role && row.externalAccountId === accountId);
-      if (clash) throw new Error(`That account is already the ${PLATFORM_ROLE_LABELS[clash.role as keyof typeof PLATFORM_ROLE_LABELS] ?? clash.role} account. Each role needs its own account. Nothing was saved.`);
-      if (gateway === "airwallex") {
+      if (clash) {
+        const other = PLATFORM_ROLE_LABELS[clash.role as keyof typeof PLATFORM_ROLE_LABELS] ?? clash.role;
+        throw new Error(`That account is saved as the ${other} account. Each role needs its own account: save the ${other} account's own id first, then this one. Nothing was saved.`);
+      }
+      if (gateway === "airwallex" && role !== "COLLABORATION") {
         const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
         const settings = await loadAirwallexConfig().catch(() => null);
         if (settings?.holdingAccountId && settings.holdingAccountId === accountId) {

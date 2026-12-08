@@ -81,7 +81,7 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
     state: settings.holdingAccountId ? "pass" : "info",
     detail: settings.holdingAccountId
       ? `${settings.holdingAccountId}. Influrios logs in as this account for payments and the main wallet.`
-      : "Not saved. Needed when the API key is linked to several accounts: save the main account id as the Collaboration account id on Payment gateways.",
+      : "Not saved. Needed when the API key is linked to several accounts: save the main account id as the Collaboration account on Account roles.",
   });
   let legalEntity = settings.legalEntityId;
   if (!legalEntity && login.ok) {

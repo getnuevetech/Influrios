@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { airwallexEnvironment, airwallexSettingsFromSources } from "./airwallex-config";
+import { setPlatformAccountsForTests } from "../platform-accounts";
+import { airwallexEnvironment, airwallexSettingsFromSources, loadAirwallexConfig } from "./airwallex-config";
 
 describe("Airwallex settings", () => {
   it("reads the enabled admin row, including holding and operations accounts", () => {
@@ -42,5 +43,23 @@ describe("Airwallex settings", () => {
 
   it("returns nothing when neither source has a client id and API key", () => {
     assert.equal(airwallexSettingsFromSources({ env: {}, row: null }), null);
+  });
+
+  it("takes the Collaboration account saved on Account roles over older settings", async () => {
+    const saved = { id: process.env.AIRWALLEX_CLIENT_ID, key: process.env.AIRWALLEX_API_KEY, hold: process.env.AIRWALLEX_HOLDING_ACCOUNT_ID };
+    process.env.AIRWALLEX_CLIENT_ID = process.env.AIRWALLEX_CLIENT_ID || "env-client";
+    process.env.AIRWALLEX_API_KEY = process.env.AIRWALLEX_API_KEY || "env-key";
+    process.env.AIRWALLEX_HOLDING_ACCOUNT_ID = "acct_olderHolding1";
+    setPlatformAccountsForTests({ "airwallex:COLLABORATION": "acct_collabMain1" });
+    try {
+      const settings = await loadAirwallexConfig();
+      assert.equal(settings?.holdingAccountId, "acct_collabMain1");
+    } finally {
+      setPlatformAccountsForTests(null);
+      for (const [name, value] of [["AIRWALLEX_CLIENT_ID", saved.id], ["AIRWALLEX_API_KEY", saved.key], ["AIRWALLEX_HOLDING_ACCOUNT_ID", saved.hold]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 });

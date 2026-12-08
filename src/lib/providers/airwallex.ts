@@ -229,7 +229,7 @@ export async function loginAirwallex(input: {
     if (input.loginAs && /invalid account id format/i.test(read.error)) {
       return {
         ok: false,
-        error: `"${input.loginAs}" is not an Airwallex account id. Account ids start with acct_ (Airwallex: Settings → Account details). Fix the Collaboration account id on Payment gateways or the account on Account roles. Nothing was charged.`,
+        error: `"${input.loginAs}" is not an Airwallex account id. Account ids start with acct_ (Airwallex: Settings → Account details). Fix the account on Account roles. Nothing was charged.`,
       };
     }
     if (input.loginAs && /login_as_unauthorized|permission to login as/i.test(read.error)) {
@@ -514,7 +514,7 @@ export function humanizeAirwallexHttpError(status: number, body: string): string
     if (/insufficient permission/i.test(msg) || /insufficient_permission/i.test(code)) {
       return (
         "Airwallex: the API key is missing a permission for this (Developer → API keys). Influrios needs: account details and balances (read); " +
-        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). If the key is linked to several accounts, also save the main account id as the Collaboration account id on Payment gateways. Nothing was opened."
+        "payment acceptance, billing, payouts and beneficiaries, and connected accounts and transfers (read and write). If the key is linked to several accounts, also save the main account id as the Collaboration account on Account roles. Nothing was opened."
       );
     }
     const detail =

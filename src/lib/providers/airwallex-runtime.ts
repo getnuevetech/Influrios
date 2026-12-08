@@ -249,7 +249,7 @@ export async function airwallexWalletBalances() {
     // The main account read fine, so a refusal here is about this account, not the API key.
     const error =
       !wallet.accountId && !auth.settings.holdingAccountId && /permission|403/i.test(read.error)
-        ? "Save your main Airwallex account id as the Collaboration account id on Payment gateways → Airwallex. Your API key is linked to several accounts, so Influrios has to name the main account when it logs in."
+        ? "Save your main Airwallex account id as the Collaboration account on Account roles → Airwallex. Your API key is linked to several accounts, so Influrios has to name the main account when it logs in."
         : wallet.accountId && /UNAUTHORIZED|credentials|status 401|HTTP 401|403/i.test(read.error)
         ? `Airwallex does not let Influrios act for ${wallet.accountId}. It must be an account opened under this Influrios platform (Create … account in Airwallex), not an id from another Airwallex account.`
         : read.error;

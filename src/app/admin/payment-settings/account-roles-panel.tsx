@@ -11,11 +11,12 @@ import { maskAccountId, resolveSandboxDeploymentHost, stripeCapabilityStatus } f
 import { listPlatformAccounts, PLATFORM_ROLE_LABELS, type PlatformRole } from "@/lib/platform-accounts";
 
 const GATEWAYS = [
-  { code: "stripe", name: "Stripe", placeholder: "acct_…", holding: "The Stripe platform balance (the Collaborations account)." },
-  { code: "airwallex", name: "Airwallex", placeholder: "Airwallex account id", holding: "The main Airwallex wallet." },
+  { code: "stripe", name: "Stripe", placeholder: "acct_…", holding: "the Stripe platform balance." },
+  { code: "airwallex", name: "Airwallex", placeholder: "Airwallex account id", holding: "the main Airwallex account." },
 ] as const;
 
-const ROLE_HELP: Record<Exclude<PlatformRole, "COLLABORATION">, string> = {
+const ROLE_HELP: Record<PlatformRole, string> = {
+  COLLABORATION: "Receives collaboration payments; influencer payouts are paid from it. On Airwallex, the main account.",
   SUBSCRIPTION: "Receives subscription payments.",
   TAX: "Receives the tax on every transaction, moved as its own transfer.",
   OPERATIONS: "Receives Influrios's earned collaboration fees as each milestone is released.",
@@ -68,13 +69,14 @@ export async function AccountRolesPanel() {
   const roleList = ["SUBSCRIPTION", "TAX", "OPERATIONS"] as const;
   const attention: Record<string, string[]> = {
     stripe: [
-      ...roleList.filter((role) => stripeStates[role] === "missing").map((role) => `${PLATFORM_ROLE_LABELS[role]} account not set`),
-      ...roleList.filter((role) => stripeStates[role] === "setup_needed").map((role) => `${PLATFORM_ROLE_LABELS[role]} account setup not finished`),
+      ...roleList.filter((role) => stripeStates[role as "SUBSCRIPTION"] === "missing").map((role) => `${PLATFORM_ROLE_LABELS[role]} account not set`),
+      ...roleList.filter((role) => stripeStates[role as "SUBSCRIPTION"] === "setup_needed").map((role) => `${PLATFORM_ROLE_LABELS[role]} account setup not finished`),
       ...(stripeTaxWaiting.length ? ["tax waiting in the Collaboration account"] : []),
     ],
     airwallex: !airwallex
       ? []
       : [
+          ...(airwallex.holdingAccountId ? [] : ["Collaboration account not set"]),
           ...roleList.filter((role) => !savedAccount("airwallex", role)).map((role) => `${PLATFORM_ROLE_LABELS[role]} account not set`),
           ...(airwallexBalances && !airwallexBalances.ok ? ["balances could not be read"] : []),
           ...(airwallexBalances?.ok ? airwallexBalances.wallets.filter((wallet) => wallet.error).map((wallet) => `${PLATFORM_ROLE_LABELS[wallet.role as PlatformRole] ?? wallet.role} account cannot be read`) : []),
@@ -132,10 +134,10 @@ export async function AccountRolesPanel() {
                   <span className="ml-1 hidden group-open:inline">· Hide</span>
                 </span>
               </summary>
-              <p className="mt-2 text-xs text-muted">Collaboration: {gateway.holding}</p>
+              {gateway.code === "stripe" ? <p className="mt-2 text-xs text-muted">Collaboration account: {gateway.holding}</p> : null}
               <ul className="mt-3 space-y-3">
-                {(["SUBSCRIPTION", "TAX", "OPERATIONS"] as const).map((role) => {
-                  const current = savedAccount(gateway.code, role);
+                {(gateway.code === "airwallex" ? (["COLLABORATION", "SUBSCRIPTION", "OPERATIONS", "TAX"] as const) : (["SUBSCRIPTION", "OPERATIONS", "TAX"] as const)).map((role) => {
+                  const current = savedAccount(gateway.code, role) || (gateway.code === "airwallex" && role === "COLLABORATION" ? (airwallex?.holdingAccountId ?? "") : "");
                   return (
                     <li key={role}>
                       <p className="font-semibold text-indigo">
@@ -156,16 +158,16 @@ export async function AccountRolesPanel() {
                           Save {PLATFORM_ROLE_LABELS[role]} account
                         </button>
                       </form>
-                      {gateway.code === "stripe" ? (
+                      {gateway.code === "stripe" && role !== "COLLABORATION" ? (
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-                          {stripeStates[role] === "missing" ? (
+                          {stripeStates[role as "SUBSCRIPTION"] === "missing" ? (
                             <form action={actionCreateStripeRoleAccount}>
                               <input type="hidden" name="role" value={role} />
                               <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
                                 Create {PLATFORM_ROLE_LABELS[role]} account in Stripe
                               </button>
                             </form>
-                          ) : stripeStates[role] === "setup_needed" ? (
+                          ) : stripeStates[role as "SUBSCRIPTION"] === "setup_needed" ? (
                             <>
                               <span className="font-semibold text-amber-800">Stripe still needs the Influrios details before this account can receive transfers.</span>
                               <form action={actionFinishStripeRoleAccount}>
@@ -173,7 +175,7 @@ export async function AccountRolesPanel() {
                                 <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">Finish setup in Stripe</button>
                               </form>
                             </>
-                          ) : stripeStates[role] === "active" ? (
+                          ) : stripeStates[role as "SUBSCRIPTION"] === "active" ? (
                             <span className="font-semibold text-emerald-800">Receives transfers.</span>
                           ) : (
                             <span className="text-muted">Stripe status could not be read.</span>
