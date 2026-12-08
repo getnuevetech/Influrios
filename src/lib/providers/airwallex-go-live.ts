@@ -63,7 +63,7 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
       : `Create a webhook to https://influrios.com/api/marketplace/webhook for: ${AIRWALLEX_WEBHOOK_EVENTS.join(", ")}; then save its secret.`,
   });
   const lastEvent = await prisma.processedWebhook
-    .findFirst({ where: { provider: { in: ["marketplace:airwallex", "airwallex"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } })
+    .findFirst({ where: { provider: { in: ["marketplace:airwallex", "airwallex", "airwallex:received"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } })
     .catch(() => null);
   const recentMovement = await prisma.moneyMovement.findFirst({ where: { gateway: "airwallex", status: "settled" }, orderBy: { settledAt: "desc" }, select: { settledAt: true } }).catch(() => null);
   const lastSeen = [lastEvent?.createdAt, recentMovement?.settledAt].filter((value): value is Date => Boolean(value)).sort((a, b) => b.getTime() - a.getTime())[0];
