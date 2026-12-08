@@ -566,18 +566,23 @@ export async function reverseDealTaxOnAirwallex(input: { fundingId: string; refu
   }
   const { createAirwallexWalletTransfer, getAirwallexMainAccountId } = await import("@/lib/providers/airwallex");
   const main = await getAirwallexMainAccountId(session);
-  const sent = main.ok
-    ? await createAirwallexWalletTransfer({
-        ...session,
-        onBehalfOf: tax,
+  // The Tax account is another account in the organisation: the transfer is made logged in as it.
+  const { airwallexSessionFor } = await import("@/lib/providers/airwallex-config");
+  const taxSession = await airwallexSessionFor(tax);
+  const sent = !main.ok
+    ? main
+    : !taxSession.ok
+      ? taxSession
+      : await createAirwallexWalletTransfer({
+        baseUrl: taxSession.baseUrl,
+        token: taxSession.token,
         requestId: key,
         destination: main.accountId,
         amountMinor: share,
         currency: funding.currency,
         reason: "transfer_to_own_account",
         reference: `Tax back for refund ${input.refundRef}`.slice(0, 140),
-      })
-    : main;
+      });
   if (!sent.ok) {
     await markMovementFailed(row.id, `Move ${share} (minor units) from the Tax account to the main account by hand: ${sent.error}`);
     return { ok: false as const, error: sent.error };

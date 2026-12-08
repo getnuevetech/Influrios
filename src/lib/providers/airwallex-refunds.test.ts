@@ -31,7 +31,11 @@ function useAirwallex(handler: (path: string, body: Record<string, unknown>, hea
     const parsed = new URL(String(url));
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    if (parsed.pathname.endsWith("/authentication/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+    if (parsed.pathname.endsWith("/authentication/login")) {
+      // Logging in as another account in the organisation gives that account's own token.
+      const loginAs = ((init?.headers ?? {}) as Record<string, string>)["x-login-as"];
+      return new Response(JSON.stringify({ token: loginAs ? `tok:${loginAs}` : "tok" }), { status: 200 });
+    }
     return handler(parsed.pathname + parsed.search, body, headers, init?.method ?? "GET") ?? new Response(JSON.stringify({ message: "unexpected" }), { status: 404 });
   }) as typeof fetch;
   return () => {
@@ -145,7 +149,9 @@ describe("refunds on Airwallex", () => {
       // Half the deal was refunded, so half the tax (250) goes back from Tax to the main wallet.
       const back = calls.filter((call) => call.path.endsWith("/connected_account_transfers/create"));
       assert.equal(back.length, 1);
-      assert.equal(back[0]!.headers["x-on-behalf-of"], "acct_taxWallet");
+      // Logged in as the Tax account (another account in the organisation), not acting on its behalf.
+      assert.equal(back[0]!.headers.authorization, "Bearer tok:acct_taxWallet");
+      assert.equal(back[0]!.headers["x-on-behalf-of"], undefined);
       assert.equal(back[0]!.body.destination, "acct_main");
       assert.equal(back[0]!.body.amount, "2.50");
       const reversal = await prisma.ledgerEntry.findFirstOrThrow({ where: { fundingId: funding.id, kind: "tax_reversed" } });

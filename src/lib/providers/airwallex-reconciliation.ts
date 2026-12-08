@@ -73,7 +73,11 @@ export async function reconcileAirwallexDay(dayInput: Date) {
   const results: { wallet: string; status: string; items: Item[]; entries: number; matched: number; fees: Record<string, number>; error: string }[] = [];
   for (const wallet of wallets) {
     // Two extra days so a transfer sent late in the day is still found when it posts.
-    const history = await listAirwallexBalanceHistory({ ...session, from: day, to: new Date(end.getTime() + 2 * DAY), onBehalfOf: wallet.accountId || undefined });
+    const { airwallexSessionFor } = await import("@/lib/providers/airwallex-config");
+    const account = wallet.accountId ? await airwallexSessionFor(wallet.accountId) : { ok: true as const, ...session };
+    const history = account.ok
+      ? await listAirwallexBalanceHistory({ baseUrl: account.baseUrl, token: account.token, from: day, to: new Date(end.getTime() + 2 * DAY) })
+      : account;
     if (!history.ok) {
       results.push({ wallet: wallet.wallet, status: "error", items: [], entries: 0, matched: 0, fees: {}, error: history.error });
       continue;
