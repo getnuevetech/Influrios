@@ -206,6 +206,8 @@ export async function loginAirwallex(input: {
   baseUrl: string;
   clientId: string;
   apiKey: string;
+  /** Another account in the same Airwallex organisation to act as (x-login-as). */
+  loginAs?: string;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
 }): Promise<{ ok: true; token: string; expiresAt: number } | { ok: false; error: string }> {
@@ -214,11 +216,19 @@ export async function loginAirwallex(input: {
     path: "/api/v1/authentication/login",
     method: "POST",
     body: {},
-    headers: { "x-client-id": input.clientId, "x-api-key": input.apiKey },
+    headers: { "x-client-id": input.clientId, "x-api-key": input.apiKey, ...(input.loginAs ? { "x-login-as": input.loginAs } : {}) },
     fetchImpl: input.fetchImpl,
     sleep: input.sleep,
   });
-  if (!read.ok) return { ok: false, error: read.error.replace("Nothing was opened.", "Nothing was charged.") };
+  if (!read.ok) {
+    if (input.loginAs && /login_as_unauthorized|permission to login as/i.test(read.error)) {
+      return {
+        ok: false,
+        error: `The Airwallex API key cannot act for ${input.loginAs}. In Airwallex, give the API key access to every account in the Influrios organisation (Developer → API keys), then try again.`,
+      };
+    }
+    return { ok: false, error: read.error.replace("Nothing was opened.", "Nothing was charged.") };
+  }
   const token = typeof read.payload.token === "string" ? read.payload.token : "";
   if (!token) return { ok: false, error: "Airwallex did not return a token. Nothing was charged." };
   const expires = Date.parse(String(read.payload.expires_at ?? ""));
@@ -230,8 +240,8 @@ export async function loginAirwallex(input: {
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
 /** A cached access token per account and key; a new login only when it is near expiry or the key changed. */
-export async function airwallexToken(input: { baseUrl: string; clientId: string; apiKey: string; fetchImpl?: typeof fetch; now?: number }) {
-  const key = `${normalizeAirwallexBaseUrl(input.baseUrl)}|${input.clientId}|${createHmac("sha256", "influrios").update(input.apiKey).digest("hex")}`;
+export async function airwallexToken(input: { baseUrl: string; clientId: string; apiKey: string; loginAs?: string; fetchImpl?: typeof fetch; now?: number }) {
+  const key = `${normalizeAirwallexBaseUrl(input.baseUrl)}|${input.clientId}|${createHmac("sha256", "influrios").update(input.apiKey).digest("hex")}|${input.loginAs ?? ""}`;
   const now = input.now ?? Date.now();
   const cached = tokenCache.get(key);
   if (cached && cached.expiresAt > now) return { ok: true as const, token: cached.token };

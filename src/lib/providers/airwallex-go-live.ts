@@ -106,14 +106,16 @@ export async function airwallexGoLiveChecks(now = new Date()): Promise<GoLiveChe
   if (login.ok) {
     const unreadable: string[] = [];
     for (const wallet of [{ role: "Main (Holding)", id: "" }, ...roles.filter((row) => row.role !== "HOLDING").map((row) => ({ role: row.role, id: row.externalAccountId }))]) {
-      const read = await getAirwallexBalances({ baseUrl: settings.baseUrl, token: login.token, onBehalfOf: wallet.id || undefined });
+      const { airwallexSessionFor } = await import("@/lib/providers/airwallex-config");
+      const account = wallet.id ? await airwallexSessionFor(wallet.id) : { ok: true as const, baseUrl: settings.baseUrl, token: login.token };
+      const read = account.ok ? await getAirwallexBalances({ baseUrl: account.baseUrl, token: account.token }) : account;
       if (!read.ok) unreadable.push(wallet.role);
     }
     checks.push({
       key: "balances",
       label: "Wallet balances readable",
       state: unreadable.length === 0 ? "pass" : "fail",
-      detail: unreadable.length === 0 ? "Every wallet's balance can be read." : `Could not read: ${unreadable.join(", ")}. Check the key's permissions and the saved account ids.`,
+      detail: unreadable.length === 0 ? "Every wallet's balance can be read." : `Could not read: ${unreadable.join(", ")}. The API key needs access to every account in the Influrios organisation, and the saved account ids must be those accounts.`,
     });
   }
   const failed = await prisma.moneyMovement.count({ where: { gateway: "airwallex", status: "failed" } }).catch(() => 0);

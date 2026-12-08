@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/provider-secrets";
 import { readProviderExtra } from "@/lib/providers";
-import { AIRWALLEX_SANDBOX_URL, normalizeAirwallexBaseUrl } from "@/lib/providers/airwallex";
+import { AIRWALLEX_SANDBOX_URL, airwallexToken, normalizeAirwallexBaseUrl } from "@/lib/providers/airwallex";
 
 export type AirwallexSettings = {
   clientId: string;
@@ -126,4 +126,17 @@ export async function loadAirwallexConfig(): Promise<AirwallexSettings | null> {
   } catch {
     return airwallexSettingsFromSources({ row: null });
   }
+}
+
+/**
+ * A session for one Influrios account. Collection, Tax and Operations are other accounts in the same
+ * Airwallex organisation, so Influrios logs in as that account (x-login-as) rather than acting on behalf
+ * of a connected account. With no account id, the session is the main account the key belongs to.
+ */
+export async function airwallexSessionFor(accountId?: string) {
+  const settings = await loadAirwallexConfig();
+  if (!settings) return { ok: false as const, error: "Airwallex is not connected." };
+  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: accountId || undefined });
+  if (!login.ok) return login;
+  return { ok: true as const, baseUrl: settings.baseUrl, token: login.token };
 }

@@ -232,7 +232,14 @@ export async function airwallexWalletBalances() {
   const wallets = [{ role: "HOLDING", accountId: "" }, ...accounts.map((row) => ({ role: row.role, accountId: row.externalAccountId }))];
   const rows = [];
   for (const wallet of wallets) {
-    const read = await getAirwallexBalances({ baseUrl: auth.settings.baseUrl, token: auth.token, onBehalfOf: wallet.accountId || undefined });
+    // Collection, Tax and Operations are other accounts in the organisation: log in as each one.
+    const { airwallexSessionFor } = await import("@/lib/providers/airwallex-config");
+    const account = wallet.accountId ? await airwallexSessionFor(wallet.accountId) : { ok: true as const, baseUrl: auth.settings.baseUrl, token: auth.token };
+    if (!account.ok) {
+      rows.push({ ...wallet, balances: [], error: account.error });
+      continue;
+    }
+    const read = await getAirwallexBalances({ baseUrl: account.baseUrl, token: account.token });
     if (read.ok) {
       // Airwallex lists every currency it supports; only currencies holding money are worth showing.
       const balances = read.balances.filter((row) => row.totalCents !== 0 || row.availableCents !== 0 || row.pendingCents !== 0 || row.reservedCents !== 0);
