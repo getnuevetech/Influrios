@@ -62,7 +62,7 @@ export async function splitAirwallexSubscriptionPayment(split: PaidChargeSplit):
         currency: split.currency,
         subscriptionRef: split.ref,
         key: `subnet_${key}`.slice(0, 50),
-        reason: "subscription",
+        reason: "transfer_to_own_account",
         reference: `Subscription ${split.ref}`.slice(0, 140),
         details: { chargeId: split.details.chargeId, paymentId: split.details.paymentId, invoiceId: split.details.invoiceId },
       });
@@ -81,7 +81,7 @@ export async function splitAirwallexSubscriptionPayment(split: PaidChargeSplit):
         currency: split.currency,
         subscriptionRef: split.ref,
         key: `subtax_${key}`.slice(0, 50),
-        reason: "tax",
+        reason: "transfer_to_own_account",
         reference: `Subscription tax ${split.ref}`.slice(0, 140),
         details: split.details,
       });

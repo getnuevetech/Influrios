@@ -158,7 +158,7 @@ export async function walletTransfer(input: {
   fromRole?: string;
   milestoneId?: string;
   key: string;
-  reason: string;
+  reason: import("@/lib/providers/airwallex").AirwallexTransferReason;
   reference: string;
   details?: Record<string, unknown>;
 }) {
@@ -221,7 +221,7 @@ export async function moveTaxOnAirwallex(input: { fundingId: string; transfer: D
     currency: input.transfer.currency,
     fundingId: input.fundingId,
     key,
-    reason: "tax",
+    reason: "transfer_to_own_account",
     reference: `Tax ${input.transfer.party} ${input.fundingId}`,
     details: input.transfer.details,
   });
@@ -268,7 +268,7 @@ export async function settleAirwallexFees(fundingId: string) {
     currency: funding.currency,
     fundingId,
     key: `ops_${fundingId}_${settledCount + 1}`.slice(0, 50),
-    reason: "fee",
+    reason: "transfer_to_own_account",
     reference: `Fees ${fundingId}`,
   });
   return sent.ok ? { ok: true as const, sentCents: fees } : sent;
@@ -373,7 +373,7 @@ export async function releaseMilestoneOnAirwallex(input: {
         destination: link.externalAccountId,
         amountMinor: recipient.amountCents,
         currency: funding.currency,
-        reason: "marketplace_payout",
+        reason: "professional_business_services",
         reference: `Milestone ${input.milestoneId}`,
       });
       if (!toWallet.ok) {
