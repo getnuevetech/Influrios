@@ -13,13 +13,26 @@ import { prisma } from "@/lib/db";
 
 export type FeeMethod = "percent" | "fixed" | "percent_plus_fixed" | "waived" | "tiered" | "custom_enterprise";
 export type FeePayer = "brand" | "creator" | "split";
-export const FEE_PURPOSES = ["business_platform_fee", "influencer_platform_fee", "platform_activation", "legacy"] as const;
+export const FEE_PURPOSES = [
+  "business_platform_fee",
+  "influencer_platform_fee",
+  "platform_activation",
+  "peer_collaboration_fee",
+  "peer_platform_fee",
+  "legacy",
+] as const;
+
+/** Fees on a paired collaboration between influencers (no business): shared by the members. */
+export const PEER_FEE_PURPOSES = ["peer_collaboration_fee", "peer_platform_fee"] as const;
+export type PeerFeePurpose = (typeof PEER_FEE_PURPOSES)[number];
 export type FeePurpose = (typeof FEE_PURPOSES)[number];
 
 export const FEE_PURPOSE_LABELS: Record<FeePurpose, string> = {
   business_platform_fee: "Business Platform Fee",
   influencer_platform_fee: "Influencer Platform Fee",
   platform_activation: "Platform Activation Fee",
+  peer_collaboration_fee: "Paired Collaboration Fee (influencers share it)",
+  peer_platform_fee: "Paired Platform Fee (influencers share it)",
   legacy: "Legacy, not used on a new deal",
 };
 
@@ -127,6 +140,7 @@ export function asFeePurpose(value: string | undefined | null): FeePurpose {
 export function feeRuleSide(rule: { payer?: string | null; purpose?: string | null }): "business" | "influencer" | null {
   if (rule.payer === "split") return null;
   if (rule.purpose === "platform_activation") return null;
+  if ((PEER_FEE_PURPOSES as readonly string[]).includes(rule.purpose ?? "")) return null;
   if (rule.purpose === "business_platform_fee" && rule.payer === "brand") return "business";
   if (rule.purpose === "influencer_platform_fee" && rule.payer === "creator") return "influencer";
   if (rule.purpose === "legacy" || rule.purpose == null || rule.purpose === "") {
@@ -138,6 +152,7 @@ export function feeRuleSide(rule: { payer?: string | null; purpose?: string | nu
 
 export function feeRulePurposeLabel(rule: { payer?: string | null; purpose?: string | null }) {
   if (rule.purpose === "platform_activation" && rule.payer === "brand") return FEE_PURPOSE_LABELS.platform_activation;
+  if (rule.purpose === "peer_collaboration_fee" || rule.purpose === "peer_platform_fee") return FEE_PURPOSE_LABELS[rule.purpose];
   const side = feeRuleSide(rule);
   if (side === "business") return FEE_PURPOSE_LABELS.business_platform_fee;
   if (side === "influencer") return FEE_PURPOSE_LABELS.influencer_platform_fee;
@@ -266,6 +281,9 @@ export function feeRuleDraft(input: {
   }
   if (purpose === "influencer_platform_fee" && payer !== "creator") {
     return { ok: false, error: "An influencer platform fee is deducted from the influencer." };
+  }
+  if ((purpose === "peer_collaboration_fee" || purpose === "peer_platform_fee") && payer !== "split") {
+    return { ok: false, error: "A paired collaboration fee is shared by the influencers: choose Split as the payer." };
   }
   const percent = integerText(input.percentBps ?? "");
   const needsPercent = method === "percent" || method === "percent_plus_fixed";
@@ -915,7 +933,23 @@ export function feeRuleRateLabel(rule: Pick<CollaborationFeeRule, "method" | "pe
 
 /** Activation is its own slot. A wildcard activation rule must not win a general quote. */
 export function excludeActivationRules(rules: CollaborationFeeRule[]) {
-  return rules.filter((rule) => rule.purpose !== "platform_activation");
+  return rules.filter((rule) => rule.purpose !== "platform_activation" && !(PEER_FEE_PURPOSES as readonly string[]).includes(rule.purpose));
+}
+
+/**
+ * The fee of one paired-collaboration kind for a value: the best matching active rule with that purpose
+ * (highest priority, then most specific jurisdiction). No rule means no fee of that kind.
+ */
+export async function resolvePeerFee(purpose: PeerFeePurpose, ctx: { jurisdiction: string; valueCents: number; asOf?: string }) {
+  const rows = await prisma.collaborationFeeRule.findMany({ where: { purpose, active: true } });
+  const asOf = ctx.asOf ?? now();
+  const rules = rows
+    .map(ruleFromRow)
+    .filter((rule) => rule.effectiveFrom <= asOf && (rule.jurisdiction === "*" || rule.jurisdiction === ctx.jurisdiction))
+    .filter((rule) => (rule.minGrossCents == null || ctx.valueCents >= rule.minGrossCents) && (rule.maxGrossCents == null || ctx.valueCents <= rule.maxGrossCents))
+    .sort((a, b) => b.priority - a.priority || (b.jurisdiction === "*" ? 0 : 1) - (a.jurisdiction === "*" ? 0 : 1));
+  const rule = rules[0] ?? null;
+  return { rule, feeCents: rule ? calculateFeeCents(rule, ctx.valueCents) : 0 };
 }
 
 export function pickWinningRule(rules: CollaborationFeeRule[], ctx: FeeResolveContext, asOf: string) {
