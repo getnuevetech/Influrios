@@ -50,7 +50,8 @@ describe("influencer pairing", () => {
     assert.equal(d.enabled, true);
     assert.equal(d.autoNotify, false);
     const s = normalizePairingSettings({ minScore: 10, maxPerInfluencer: 99, autoNotify: true });
-    assert.equal(s.minScore, 70);
+    assert.equal(s.minScore, 40);
+    assert.equal(d.allowTrios, true);
     assert.equal(s.maxPerInfluencer, 10);
     assert.equal(s.autoNotify, true);
   });

@@ -3076,20 +3076,29 @@ model InfluencerPairing {
   /// Why the two could work together. Written by the assigned AI provider when one is set, else by the rules.
   explanation       String    @default("")
   explanationSource String    @default("rules")
-  /// suggested | notified | connected | declined | dismissed
+  /// suggested | notified | connected | declined | dismissed | expired
   status            String    @default("suggested")
-  /// interested | not_now | null, per side
+  /// interested | not_now | null, per member
   aResponse         String?
   bResponse         String?
+  /// Third member of a group of three; null for a pair.
+  cSlug             String?
+  cResponse         String?
+  /// The members' slugs, sorted and joined with ":". One row per group.
+  groupKey          String    @unique
+  /// The opportunity report all members see (benefits, reach, business and earning opportunities).
+  reportJson        Json      @default("{}")
   notifiedAt        DateTime?
   connectedAt       DateTime?
+  /// An unanswered suggestion closes on this date.
+  expiresAt         DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  @@unique([aSlug, bSlug])
   @@index([status, score])
   @@index([aSlug])
   @@index([bSlug])
+  @@index([cSlug])
 }
 
 /// An Influrios-owned account on one gateway, by role. The main platform account is Holding and needs no
