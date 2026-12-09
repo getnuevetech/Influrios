@@ -12,6 +12,7 @@ export async function actionSavePairingSettings(formData: FormData) {
   await savePairingSettings({
     enabled: formData.get("enabled") === "on",
     autoNotify: formData.get("autoNotify") === "on",
+    allowTrios: formData.get("allowTrios") === "on",
     minScore: Number(formData.get("minScore")),
     maxPerInfluencer: Number(formData.get("maxPerInfluencer")),
   });
