@@ -305,13 +305,18 @@ export async function ensureOwnedBusinessWorkspace(
     email: user.email,
     industry: opts?.industry,
   });
-  await prisma.businessProfile.upsert({
+  const profile = {
     where: { userId: uid },
     create: { userId: uid, name: fields.name, industry: fields.industry || null },
     update: {
       ...(fields.name ? { name: fields.name } : {}),
       ...(fields.industry ? { industry: fields.industry } : {}),
     },
+  };
+  // Two first loads at once can both try to create the profile; the second one simply updates.
+  await prisma.businessProfile.upsert(profile).catch(async (error) => {
+    if (!isUnique(error)) throw error;
+    await prisma.businessProfile.upsert(profile);
   });
   try {
     const created = await prisma.businessWorkspace.create({

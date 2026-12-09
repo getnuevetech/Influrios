@@ -54,7 +54,9 @@ export async function SiteHeader() {
   try {
     const directory = await getDirectory();
     const nav = directory.menus.filter((item) => item.menu === "header" && item.visible);
-    if (nav.length) links = nav;
+    // One link per destination, even if the menu table holds the same item more than once.
+    const unique = nav.filter((item, index) => nav.findIndex((other) => other.href === item.href) === index);
+    if (unique.length) links = unique;
   } catch (error) {
     rethrowIfNextDynamicError(error);
     console.error("site header", error);

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { actionVerifyDraft } from "@/app/claim/actions";
-import { getDraft } from "@/lib/claim";
+import { getAccountSession } from "@/lib/accounts";
+import { getDraft, verifyDraftForVerifiedAccount } from "@/lib/claim";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Verify your channel" };
@@ -20,6 +21,9 @@ export default async function ClaimVerifyPage({ params, searchParams }: Props) {
   if (draft.stage === "verified" || draft.stage === "published") {
     redirect(`/claim/publish/${draft.id}`);
   }
+  // Signed in with this same email, already verified: no second code.
+  const account = await getAccountSession();
+  if (account && (await verifyDraftForVerifiedAccount(draft.id, account))) redirect(`/claim/publish/${draft.id}`);
 
   const mailed = draft.verificationDelivery === "email";
 

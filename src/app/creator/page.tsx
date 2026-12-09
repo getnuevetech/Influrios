@@ -117,6 +117,7 @@ export default async function CreatorHomePage({
         socialConnected: connected > 0 || Boolean(params.welcome),
         payoutReady: home.payoutReady,
         payoutState: home.payoutState,
+        publishHref: home.publishHref,
       }).map((reminder) => (
         <section
           key={reminder.id}

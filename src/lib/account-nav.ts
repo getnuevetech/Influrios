@@ -42,6 +42,8 @@ export function openSetupReminders(input: {
   payoutReady: boolean;
   /** Six-state payout status; only setup required and action required ask for something. */
   payoutState?: PayoutState;
+  /** Where to publish the profile (the claim step it is at). */
+  publishHref?: string;
 }): SetupReminder[] {
   const reminders: SetupReminder[] = [];
   if (!input.emailVerified) {
@@ -58,7 +60,7 @@ export function openSetupReminders(input: {
       id: "profile",
       title: "Publish your profile",
       detail: "Your public card is not live yet.",
-      href: "/dashboard",
+      href: input.publishHref || "/claim",
       action: "Continue",
     });
   }

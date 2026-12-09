@@ -273,9 +273,11 @@ async function ensureDirectory() {
     }
   }
 
-  if ((await prisma.siteMenuItem.count()) === 0) {
-    await prisma.siteMenuItem.createMany({ data: DEFAULT_MENUS });
-  }
+  // Several first page loads can arrive together; the lock makes only one of them write the menus.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('influrios:default-menus'))`;
+    if ((await tx.siteMenuItem.count()) === 0) await tx.siteMenuItem.createMany({ data: DEFAULT_MENUS });
+  });
 
   if ((await prisma.specialtySynonym.count()) === 0) {
     for (const synonym of DEFAULT_SYNONYMS) {

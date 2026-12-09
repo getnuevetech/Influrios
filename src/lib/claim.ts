@@ -929,6 +929,27 @@ export async function verifyDraft(draftId: string, code: string): Promise<ClaimD
   return draft;
 }
 
+/**
+ * The signed-in account already verified this email, so the claim needs no second code. Only when the
+ * claim's email is that account's email; anything else still verifies by code.
+ */
+export async function verifyDraftForVerifiedAccount(draftId: string, account: { email: string; emailVerifiedAt: Date | null }) {
+  const draft = await getDraft(draftId);
+  if (!draft || !account.emailVerifiedAt) return null;
+  if (!draft.email || draft.email.trim().toLowerCase() !== account.email.trim().toLowerCase()) return null;
+  const verified = advanceClaimStage(draft.stage, "verify");
+  if (!verified.ok) return null;
+  draft.stage = verified.stage;
+  draft.verifiedAt = new Date().toISOString();
+  draft.updatedAt = draft.verifiedAt;
+  await writeDraft(draft);
+  const { recordVerificationAttempt } = await import("@/lib/claim-persist");
+  await recordVerificationAttempt({ draft, channel: "EMAIL", success: true, detail: "signed-in account already verified this email" });
+  const { ensureAccountFromClaimDraft } = await import("@/lib/accounts");
+  await ensureAccountFromClaimDraft({ draftId: draft.id, email: draft.email, name: draft.ownerName ?? draft.displayName, verifiedAt: draft.verifiedAt });
+  return draft;
+}
+
 async function signedDraftIdFromCookie(): Promise<string | null> {
   const jar = await cookies();
   const raw = jar.get(COOKIE_NAME)?.value;
