@@ -38,6 +38,14 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
               Influencer collaboration page (/collab-ideas) is on
             </label>
             <label className="flex items-center gap-2 text-sm text-indigo">
+              <input type="checkbox" name="businessIntakeEnabled" defaultChecked={settings.businessIntakeEnabled} />
+              Business campaign brief page (/campaign-brief) is on
+            </label>
+            <label className="flex items-center gap-2 text-sm text-indigo">
+              <input type="checkbox" name="businessReviewEnabled" defaultChecked={settings.businessReviewEnabled} />
+              Businesses can request introductions (reviewed in Marketing › Business page)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-indigo">
               <input type="checkbox" name="demoAccountsEnabled" defaultChecked={settings.demoAccountsEnabled} />
               Demo accounts appear in Possible collaborations
             </label>

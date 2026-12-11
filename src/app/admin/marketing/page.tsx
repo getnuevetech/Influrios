@@ -63,6 +63,13 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           · <Link href="/admin/marketing/influencer" className="text-violet underline">Saved ideas</Link>
         </p>
         <p className="text-sm text-muted">
+          Business page <code>/campaign-brief</code>:{" "}
+          <span className={settings.businessIntakeEnabled ? "font-semibold text-[#146C3A]" : "font-semibold text-[#9A5B00]"}>
+            {settings.businessIntakeEnabled ? "on" : "off"}
+          </span>{" "}
+          · <Link href="/admin/marketing/business" className="text-violet underline">Briefs and introduction requests</Link>
+        </p>
+        <p className="text-sm text-muted">
           Demo accounts in Possible collaborations:{" "}
           <span className={settings.demoAccountsEnabled ? "font-semibold text-[#146C3A]" : "font-semibold text-[#9A5B00]"}>
             {settings.demoAccountsEnabled ? "on" : "off"}

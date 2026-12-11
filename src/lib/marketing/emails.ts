@@ -59,6 +59,19 @@ export const MARKETING_EMAILS: Template[] = [
     url: "card_url",
   },
   {
+    key: "brief_saved",
+    label: "Campaign brief saved (service)",
+    kind: "notice",
+    subject: "Your campaign brief is saved",
+    title: "Your brief is saved",
+    body: [
+      "Your influencer campaign brief is saved until {{end_date}}. Open it any time from this email to edit it or request introductions.",
+      "Finish signup to run the campaign on Influrios.",
+    ],
+    cta: "Open my brief",
+    url: "card_url",
+  },
+  {
     key: "saved",
     label: "Day 0: Card saved",
     kind: "notice",
