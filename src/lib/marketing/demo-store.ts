@@ -143,7 +143,7 @@ function startOfDay(now: Date) {
 }
 
 /** Whether today's AI allowance for the marketing pages has room, and records one run when it does. */
-async function takeAiRun(funnel: "influencer" | "business" | "global", now = new Date()) {
+async function takeAiRun(funnel: "card" | "influencer" | "business" | "global", now = new Date()) {
   const settings = await getIntakeSettings();
   const used = await prisma.marketingEvent.count({ where: { eventType: "ai_run", createdAt: { gte: startOfDay(now) } } }).catch(() => Number.MAX_SAFE_INTEGER);
   if (used >= settings.aiDailyRuns) return null;
@@ -201,7 +201,7 @@ export async function marketingPossibleCollaborations(
 export async function marketingPairReport(
   visitor: MarketingVisitor,
   demoId: string,
-  options: { funnel: "influencer" | "global"; useAi?: boolean },
+  options: { funnel: "card" | "influencer" | "global"; useAi?: boolean },
 ): Promise<OpportunityReport | null> {
   const demos = await activeDemoProfiles();
   const demo = demos.find((row) => row.id === demoId && row.kind === "influencer");
@@ -212,4 +212,26 @@ export async function marketingPairReport(
   const settings = await takeAiRun(options.funnel);
   if (!settings) return rules;
   return withTimeout(writeOpportunityReport(members, rules), settings.aiTimeoutMs, rules);
+}
+
+/**
+ * Card page: the main AI pipeline's text for the "You × influencer" idea, behind cardAiIdeasEnabled.
+ * Kept on the draft or Card once the provider has written it, so a reload does not ask again. Returns
+ * null when the switch is off, the allowance is used up or only the rules text came back.
+ */
+export async function cardIdeasReport(
+  owner: { kind: "draft" | "card"; id: string; cached: unknown },
+  visitor: MarketingVisitor,
+  partnerId: string,
+): Promise<OpportunityReport | null> {
+  const cached = owner.cached as OpportunityReport | null;
+  if (cached?.source === "provider" && cached.contentIdeas?.length) return cached;
+  const settings = await getIntakeSettings();
+  if (!settings.cardAiIdeasEnabled) return null;
+  const report = await marketingPairReport(visitor, partnerId, { funnel: "card", useAi: true }).catch(() => null);
+  if (report?.source !== "provider" || !report.contentIdeas?.length) return null;
+  const data = { ideasReport: report as object };
+  if (owner.kind === "draft") await prisma.marketingCardDraft.update({ where: { id: owner.id }, data }).catch(() => undefined);
+  else await prisma.marketingCard.update({ where: { id: owner.id }, data }).catch(() => undefined);
+  return report;
 }

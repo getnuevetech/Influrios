@@ -9,7 +9,7 @@ import { daysLeft } from "@/lib/marketing/lifecycle";
 import { categoryImageFor, SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
 import { resolveCountry } from "@/lib/countries";
 import { possibleCollaborations, POSSIBLE_COLLABORATIONS_LINE, POSSIBLE_COLLABORATIONS_TITLE, type MarketingVisitor } from "@/lib/marketing/demo";
-import { activeDemoProfiles } from "@/lib/marketing/demo-store";
+import { activeDemoProfiles, cardIdeasReport } from "@/lib/marketing/demo-store";
 import { ideaCards, type IdeasInput } from "@/lib/marketing/ideas";
 import { getLandingContent, type LandingContent } from "@/lib/marketing/content";
 import { demoExamples } from "@/lib/marketing/examples";
@@ -94,7 +94,7 @@ function Panel({ children }: { children: React.ReactNode }) {
   return <div className="w-full max-w-md space-y-4 rounded-3xl bg-[#F4F1FB] p-7 text-[#1B1464] shadow-2xl shadow-black/30 sm:p-9">{children}</div>;
 }
 
-type IdeaPhoto = { key: string; image: string; avatar?: string; title: string; pairing: string; line: string; kind: string; href: string };
+type IdeaPhoto = { key: string; image: string; avatar?: string; title: string; pairing: string; line: string; kind: string; href: string; detail?: string };
 
 const IMAGE_FALLBACK_FIELDS = ["lifestyle", "business", "photography", "entertainment", "education", "travel"];
 
@@ -137,6 +137,7 @@ function PhotoIdeas({ heading, line, ideas, refineHref }: { heading: string; lin
                   <span className="min-w-0">{idea.pairing}</span>
                 </p>
                 <p className="text-sm text-white/80">{idea.line}</p>
+                {idea.detail ? <p className="mt-2 line-clamp-2 text-sm text-white/90">{idea.detail}</p> : null}
               </div>
               {idea.href ? (
                 <Link href={idea.href} className={`inline-flex rounded-xl px-4 py-2 text-sm font-bold ${LIME}`}>Explore idea</Link>
@@ -162,6 +163,7 @@ function ideasHref(input: { platform: string; handle: string; specialty: string;
 async function cardIdeas(
   card: { name: string; platform: string; handle: string; specialty: string; locationCountry: string; locationCity: string },
   ideasOn: boolean,
+  owner?: { kind: "draft" | "card"; id: string; cached: unknown },
 ): Promise<IdeaPhoto[]> {
   const specialty = card.specialty || "lifestyle";
   const country = resolveCountry(card.locationCountry)?.code ?? "";
@@ -195,9 +197,13 @@ async function cardIdeas(
     usedImages.add(image);
     return image;
   };
+  // The creator idea gets its words from the main AI pipeline when the Card AI switch is on.
+  const creator = picks.find((idea) => idea.partner.kind === "influencer");
+  const report = owner && creator ? await cardIdeasReport(owner, visitor, creator.partner.id) : null;
   return picks.map((idea) => {
     const business = idea.partner.kind === "business";
     return {
+      detail: report && idea === creator ? report.contentIdeas[0] : undefined,
       key: idea.partner.id,
       image: imageFor(idea.partner.id),
       avatar: idea.partner.image,
@@ -253,7 +259,7 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
     const card = account.card;
     const link = await cardLinkFor(card.name);
     const live = account.stage === "temporary" && card.status === "live";
-    const ideas = await cardIdeas(card, settings.influencerIntakeEnabled);
+    const ideas = await cardIdeas(card, settings.influencerIntakeEnabled, { kind: "card", id: card.id, cached: card.ideasReport });
     return (
       <ResultShell>
         <ResultHeading title="Your Influrios Card" pill={live ? "Live" : "Offline"} />
@@ -337,7 +343,7 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
       locationCity: draft.locationCity,
       locationCountry: draft.locationCountry,
     };
-    const ideas = await cardIdeas(preview, settings.influencerIntakeEnabled);
+    const ideas = await cardIdeas(preview, settings.influencerIntakeEnabled, { kind: "draft", id: draft.id, cached: draft.ideasReport });
     return (
       <ResultShell>
         <ResultHeading title="Your Influrios Card" pill="Private preview" />
