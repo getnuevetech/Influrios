@@ -3647,6 +3647,46 @@ model IntakeSettings {
   /// Optional existing discount code shown in the signup reminders. Blank shows none.
   reminderOfferCode String   @default("")
   remindersPaused   Boolean  @default(false)
+  /// Demo profiles appear in "Possible collaborations" on the collaboration pages only when on.
+  demoAccountsEnabled Boolean @default(false)
   updatedBy         String   @default("")
   updatedAt         DateTime @updatedAt
+}
+
+/// Example influencers and businesses used only in "Possible collaborations" on the marketing pages.
+/// Never a member account, never shown with a profile page or verified mark.
+/// Kept until archived or deleted in Marketing > Demo accounts.
+model MarketingDemoProfile {
+  id          String   @id @default(cuid())
+  /// influencer | business
+  kind        String
+  /// Set on rows from the built-in set, so loading it again updates instead of duplicating.
+  seedKey     String?  @unique
+  displayName String
+  /// Fictional handle ending in _demo. Never linked to a real account.
+  handle      String
+  title       String   @default("")
+  bio         String   @default("")
+  specialties String[]
+  city        String   @default("")
+  /// ISO country code.
+  country     String
+  languages   String[]
+  /// [{ platform, followers }] for influencers. Business rows leave it empty.
+  socials     Json     @default("[]")
+  offer       String   @default("")
+  need        String   @default("")
+  /// Business rows: typical budget for one collaboration, in whole USD.
+  budgetMin   Int      @default(0)
+  budgetMax   Int      @default(0)
+  /// Picks the illustrated avatar drawn in code. imageUrl overrides it when an admin sets one.
+  avatarSeed  String   @default("")
+  imageUrl    String   @default("")
+  /// active | archived
+  status      String   @default("active")
+  updatedBy   String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([kind, status])
 }

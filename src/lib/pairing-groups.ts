@@ -7,8 +7,8 @@
  *   - opportunityReport: the rules version of the report both (or all three) influencers see. The AI
  *     provider writes a richer one when it is set; this is the fallback and the facts it is given.
  */
-import { scoreCreatorPair } from "@/lib/matching";
-import { specialtyLabel, type SeedCreator } from "@/lib/seed-data";
+import { complementaryHits, scoreCreatorPair } from "@/lib/matching";
+import { SPECIALTY_TAXONOMY, specialtyLabel, type SeedCreator, type SeedSocial } from "@/lib/seed-data";
 
 export type GroupMember = SeedCreator;
 
@@ -284,4 +284,105 @@ export function mergeProviderReport(rules: OpportunityReport, provider: unknown,
     memberBenefits: benefits,
     source: "provider",
   };
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Business ↔ influencer fit. Added beside the influencer rules above, which it does not change: the
+ * same signals (fields of play, place and language, platforms, audience size) read from a business's
+ * side, plus whether the influencer's likely fee fits the business's budget. Used by the marketing
+ * collaboration pages; the AI ranking for a business goes through matchCreatorsForBrief, as in the app.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type BusinessPartner = {
+  slug: string;
+  displayName: string;
+  title: string;
+  bio: string;
+  specialties: string[];
+  locationCity: string;
+  locationCountry: string;
+  languages: string[];
+  /** Platforms the business wants content on. Empty means any. */
+  platforms: SeedSocial["platform"][];
+  /** Typical budget for one collaboration, in whole currency units. 0 and 0 means not given. */
+  budget: { low: number; high: number; currency: string };
+  need?: string;
+};
+
+export type BusinessFit = {
+  score: number;
+  factors: { category: number; audience: number; platform: number; budget: number };
+  /** The influencer's likely fee for one sponsored post, from the same benchmark as the group report. */
+  estimatedFee: { low: number; high: number; currency: string };
+  reasons: string[];
+};
+
+function parentSpecialty(slug: string) {
+  for (const parent of SPECIALTY_TAXONOMY) {
+    if (parent.slug === slug || parent.children?.some((child) => child.slug === slug)) return parent.slug;
+  }
+  return slug;
+}
+
+/** Likely fee for one sponsored post: the group report's per-1,000 benchmark, without the group bonus. */
+export function estimatedPostFee(creator: GroupMember, currency = "USD") {
+  const audience = audienceOf(creator);
+  return {
+    low: Math.round((audience / 1000) * PER_THOUSAND.low),
+    high: Math.round((audience / 1000) * PER_THOUSAND.high),
+    currency,
+  };
+}
+
+/**
+ * How well an influencer fits a business, 0–100. Unlike two influencers, the same field is the best
+ * case here (a skincare brand wants a skincare creator), and a related or complementary field is next.
+ * Null when they cannot work together: no shared country and no shared language.
+ */
+export function businessFit(business: BusinessPartner, creator: GroupMember): BusinessFit | null {
+  if (business.slug === creator.slug || !creator.openToCollab) return null;
+  if (!canWorkTogether(business as unknown as GroupMember, creator)) return null;
+  const exact = business.specialties.filter((slug) => creator.specialties.includes(slug));
+  const businessParents = new Set(business.specialties.map(parentSpecialty));
+  const related = creator.specialties.filter((slug) => !exact.includes(slug) && businessParents.has(parentSpecialty(slug)));
+  const complementary = complementaryHits(business.specialties, creator.specialties);
+  const category = exact.length ? 100 : related.length ? 80 : complementary.length ? 55 : 0;
+  if (category === 0) return null;
+  const sameCountry = country(business as unknown as GroupMember) === country(creator);
+  const sameCity = sameCountry && Boolean(business.locationCity) && business.locationCity.toLowerCase() === creator.locationCity.toLowerCase();
+  const sharedLanguage = [...languages(creator)].some((value) => languages(business as unknown as GroupMember).has(value));
+  const audience = Math.min(100, (sameCity ? 60 : sameCountry ? 45 : 0) + (sharedLanguage ? 40 : 0));
+  const wanted = business.platforms;
+  const onWanted = wanted.length ? creator.socials.filter((social) => wanted.includes(social.platform)).length : 0;
+  const platform = wanted.length ? Math.round((Math.min(onWanted, wanted.length) / wanted.length) * 100) : creator.socials.length ? 60 : 0;
+  const fee = estimatedPostFee(creator, business.budget.currency || "USD");
+  let budget = 60; // budget not given: neutral
+  if (business.budget.high > 0) {
+    if (fee.low <= business.budget.high && fee.high >= business.budget.low) budget = 100;
+    else if (fee.low > business.budget.high) budget = Math.max(0, Math.round(100 - ((fee.low - business.budget.high) / Math.max(1, business.budget.high)) * 100));
+    else budget = Math.max(30, Math.round(100 - ((business.budget.low - fee.high) / Math.max(1, business.budget.low)) * 70));
+  }
+  const score = Math.round(category * 0.4 + audience * 0.25 + budget * 0.2 + platform * 0.15);
+  const reasons: string[] = [];
+  if (exact.length) reasons.push(`Same field: ${specialtyLabel(exact[0]!)}`);
+  else if (related.length) reasons.push(`Related field: ${specialtyLabel(related[0]!)}`);
+  else reasons.push(`Complementary fields: ${complementary[0]}`);
+  if (sameCity) reasons.push(`Same city: ${creator.locationCity}`);
+  else if (sameCountry) reasons.push(`Same country: ${creator.locationCountry}`);
+  else if (sharedLanguage) reasons.push("Shared language for the campaign");
+  if (wanted.length && onWanted) reasons.push(`On ${creator.socials.filter((social) => wanted.includes(social.platform)).map((social) => platformLabel(social.platform)).join(", ")}`);
+  if (business.budget.high > 0 && budget === 100) reasons.push("Likely fee fits the budget");
+  return { score, factors: { category, audience, platform, budget }, estimatedFee: fee, reasons };
+}
+
+function platformLabel(platform: string) {
+  return platform === "X" ? "X" : platform.charAt(0) + platform.slice(1).toLowerCase();
+}
+
+/** Influencers for a business, best first, at or above minScore. */
+export function rankCreatorsForBusiness(business: BusinessPartner, creators: readonly GroupMember[], minScore = 0) {
+  return creators
+    .map((creator) => ({ creator, fit: businessFit(business, creator) }))
+    .filter((row): row is { creator: GroupMember; fit: BusinessFit } => Boolean(row.fit && row.fit.score >= minScore))
+    .sort((a, b) => b.fit.score - a.fit.score || a.creator.slug.localeCompare(b.creator.slug));
 }
