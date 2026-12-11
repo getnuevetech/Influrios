@@ -52,6 +52,8 @@ export type IdeaCard = {
   /** Example range, never a promise. */
   budget: string;
   why: string[];
+  /** The budget as numbers, for the pairing card's bar; absent when the pairing has no fee. */
+  money?: { label: string; low: number; high: number };
 };
 
 function money(low: number, high: number) {
@@ -99,6 +101,7 @@ function businessIdea(input: IdeasInput, partner: PossiblePartner, index: number
     timeline: deal.timeline,
     budget: partner.money ? `Example budget: ${money(partner.money.low, partner.money.high)}` : "Example budget agreed with the brand",
     why: partner.reasons,
+    money: partner.money && partner.money.high > 0 ? { label: "Example budget", low: partner.money.low, high: partner.money.high } : undefined,
   };
 }
 
@@ -116,6 +119,7 @@ function creatorIdea(input: IdeasInput, partner: PossiblePartner, report?: Oppor
     timeline: "2 to 3 weeks",
     budget: deal && deal.high > 0 ? `Example brand-deal value: ${money(deal.low, deal.high)}` : "Grows both audiences; brand deals can follow",
     why: report?.whyCollaborate?.length ? [...partner.reasons.slice(0, 2), report.whyCollaborate[0]!] : partner.reasons,
+    money: deal && deal.high > 0 ? { label: "Brand-deal value", low: deal.low, high: deal.high } : undefined,
   };
 }
 

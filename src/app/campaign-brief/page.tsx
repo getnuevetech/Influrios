@@ -8,7 +8,10 @@ import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, formatFollowers, specialtyLabel } from "@/lib/seed-data";
-import { CollabPhotoCard } from "@/components/marketing/collab-photo-card";
+import { PairingCard, PlanDetails, VisualIconSvg } from "@/components/marketing/pairing-card";
+import { initialsOf } from "@/components/marketing/idea-pairing";
+import { timelineSegments, whyBadges, type DeliverableTile, type VisualIcon } from "@/lib/marketing/pairing-visual";
+import { resolveCountry } from "@/lib/countries";
 import { photoPicker } from "@/lib/marketing/result-photos";
 import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
@@ -207,68 +210,180 @@ async function Entry({ error, params }: { error: string; params: Params }) {
   );
 }
 
-function PairingCard({ card, image, brand }: { card: BrandPairing; image: string; brand: string }) {
-  const money = card.partner.money && card.partner.money.high > 0 ? `$${card.partner.money.low.toLocaleString("en-US")} to $${card.partner.money.high.toLocaleString("en-US")}` : "Agreed with the influencer";
+/** What each goal asks of an influencer, as icon tiles. */
+const GOAL_TILES: Record<CampaignGoal, DeliverableTile[]> = {
+  awareness: [
+    { icon: "reel", count: "2", label: "Short videos" },
+    { icon: "story", count: "3", label: "Stories" },
+    { icon: "post", count: "1", label: "Post" },
+  ],
+  launch: [
+    { icon: "video", count: "1", label: "First look" },
+    { icon: "reel", count: "1", label: "Review" },
+    { icon: "story", count: "3", label: "Launch stories" },
+  ],
+  sales: [
+    { icon: "video", count: "1", label: "Review video" },
+    { icon: "story", count: "3", label: "Stories + link" },
+    { icon: "code", count: "1", label: "Promo code" },
+  ],
+  visits: [
+    { icon: "event", count: "1", label: "Visit" },
+    { icon: "reel", count: "1", label: "Reel" },
+    { icon: "story", count: "3", label: "Stories" },
+  ],
+  content: [
+    { icon: "post", count: "6", label: "Photos" },
+    { icon: "video", count: "2", label: "Videos" },
+    { icon: "rights", count: "30d", label: "Usage rights" },
+  ],
+};
+
+const GOAL_SHORT: Record<CampaignGoal, string> = { awareness: "Awareness", launch: "Launch buzz", sales: "Sales", visits: "Foot traffic", content: "Brand content" };
+const BRIEF_WEEKS = 4;
+
+function goalOf(value: string): CampaignGoal {
+  return (CAMPAIGN_GOALS.some(([key]) => key === value) ? value : "awareness") as CampaignGoal;
+}
+
+function PairingView({ card, image, brand, goal, action }: { card: BrandPairing; image: string; brand: string; goal: CampaignGoal; action: React.ReactNode }) {
+  const first = card.partner.displayName.split(" ")[0] ?? card.partner.displayName;
+  const city = card.partner.place.split(", ")[0] ?? "";
   return (
-    <CollabPhotoCard
+    <PairingCard
       tone="light"
       image={image}
       kind="Influencer fit"
-      title={card.partner.displayName}
-      pairing={card.pairing}
-      meta={[card.partner.field, card.partner.place].filter(Boolean).join(" · ")}
-      you={{ initials: brand.slice(0, 2).toUpperCase() }}
-      partnerImage={card.partner.image}
-      idea={`Their part: ${card.role.charAt(0).toLowerCase()}${card.role.slice(1)}.`}
-      facts={[
-        ["Example fee per post", money],
-        ["Audience", card.partner.followers ? `${formatFollowers(card.partner.followers)} followers` : "Growing"],
-      ]}
-      why={card.why.join(" · ")}
-      accent="#D7F53A"
+      you={{ name: brand, field: "Your brand", initials: initialsOf(brand), brand: true }}
+      partner={{ name: first, field: card.partner.field, image: card.partner.image }}
+      title={city ? `${first} · ${city}` : card.partner.displayName}
+      line={`${card.role}.`}
+      deliverables={GOAL_TILES[goal]}
+      timeline={{ text: `${BRIEF_WEEKS} weeks`, segments: timelineSegments(BRIEF_WEEKS, ["Brief", "Create", goal === "launch" ? "Launch" : "Post"]) }}
+      money={card.partner.money && card.partner.money.high > 0 ? { label: "Example fee per post", low: card.partner.money.low, high: card.partner.money.high } : null}
+      reach={[{ name: first, value: card.partner.followers }]}
+      badges={whyBadges(card.why)}
+      details={
+        <PlanDetails
+          rows={[
+            ["Their part", card.role],
+            ["Fee", card.fee],
+            ["Audience", card.partner.followers ? `${formatFollowers(card.partner.followers)} followers` : "Growing"],
+            ["Why they fit", card.why.join(" · ")],
+            ["Where", card.partner.place],
+          ]}
+        />
+      }
+      action={action}
     />
   );
 }
 
-/** Board 04's example brief, as the visitor's own editable brief. */
-function BriefCard({ brief, image, pill, brandLine, draftId, edited }: { brief: Record<string, string>; image: string; pill: string; brandLine: string; draftId: string; edited: boolean }) {
-  const cell = "w-full resize-y rounded-lg border border-transparent bg-transparent px-2 py-1.5 -mx-2 text-base text-[#3F4668] outline-none transition hover:border-[#D9DDEB] focus:border-[#4B2BD6] focus:bg-white focus:ring-2 focus:ring-[#E4DDFF]";
+/** The brief at a glance (approved mockup): tiles and a week strip first, the editable text behind a toggle. */
+function BriefGlance({
+  brief,
+  image,
+  pill,
+  brandLine,
+  draftId,
+  edited,
+  goal,
+  audience,
+  matches,
+  budget,
+  timing,
+}: {
+  brief: Record<string, string>;
+  image: string;
+  pill: string;
+  brandLine: string;
+  draftId: string;
+  edited: boolean;
+  goal: CampaignGoal;
+  audience: string;
+  matches: number;
+  budget: string;
+  timing: string;
+}) {
+  const cell = "w-full resize-y rounded-lg border border-[#E7EAF3] bg-white px-3 py-2 text-base text-[#3F4668] outline-none transition focus:border-[#4B2BD6] focus:ring-2 focus:ring-[#E4DDFF]";
+  const tiles: [VisualIcon, string, string][] = [
+    ["rocket", "Goal", GOAL_SHORT[goal]],
+    ["target", "Audience", audience],
+    ["people", "Influencers", matches ? `${matches} matches` : "Lining up"],
+    ["cash", "Budget", budget],
+  ];
   return (
-    <form action={actionEditBrief} className="overflow-hidden rounded-3xl border border-[#E7EAF3] bg-white shadow-sm">
-      <input type="hidden" name="r" value={draftId} />
-      <div className="relative aspect-[768/240] w-full overflow-hidden">
+    <div className="overflow-hidden rounded-3xl border border-[#E7EAF3] bg-white shadow-[0_8px_24px_rgba(27,20,100,0.08)]">
+      <div className="relative aspect-[768/220] w-full overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_35%]" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
         <p className="absolute bottom-3 left-6 text-sm font-semibold text-white drop-shadow">{brandLine}</p>
       </div>
-      <div className="space-y-4 p-6 sm:p-8">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-block rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">{pill}</span>
-          <span className="text-sm text-[#5B6283]">Click any line to edit it.</span>
-        </div>
+      <div className="space-y-5 p-6 sm:p-8">
+        <span className="inline-block rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">{pill}</span>
+        <h2 className={`font-display text-3xl font-bold sm:text-4xl ${NAVY}`}>{brief.title}</h2>
         {edited ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Changes saved.</p> : null}
-        <label className="block">
-          <span className="sr-only">Campaign</span>
-          <input name="title" defaultValue={brief.title} className={`${cell} font-display !text-3xl font-bold !text-[#1B1464] sm:!text-4xl`} />
-        </label>
-        <dl className="divide-y divide-[#E7EAF3]">
-          {BRIEF_FIELDS.filter(([key]) => key !== "title").map(([key, text]) => (
-            <div key={key} className="grid gap-1 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
-              <dt className={`pt-1.5 font-semibold ${NAVY}`}>
-                <label htmlFor={`brief-${key}`}>{text}</label>
-              </dt>
-              <dd>
-                <textarea id={`brief-${key}`} name={key} defaultValue={brief[key]} rows={key === "openQuestions" || key === "deliverables" || key === "influencerFit" ? 3 : 2} className={cell} />
-              </dd>
-            </div>
+        <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {tiles.map(([icon, term, text]) => (
+            <li key={term} className="flex flex-col gap-1 rounded-2xl bg-[#F6F4FD] p-4">
+              <VisualIconSvg name={icon} size={28} className="text-[#4B2BD6]" />
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6283]">{term}</span>
+              <span className={`font-bold ${NAVY}`}>{text}</span>
+            </li>
           ))}
-        </dl>
-        <button type="submit" className={`${PRIMARY} !px-5 !py-2.5`}>
-          Save changes
-        </button>
+        </ul>
+        <div className="grid items-center gap-4 lg:grid-cols-[minmax(0,22rem)_1fr]">
+          <ul className="grid grid-cols-3 gap-3" aria-label="Deliverables per influencer">
+            {GOAL_TILES[goal].map((tile) => (
+              <li key={tile.label} className="flex flex-col items-center rounded-2xl bg-[#F1EDFF] px-1.5 py-3 text-center text-[#4B2BD6]">
+                <VisualIconSvg name={tile.icon} size={26} />
+                <span className={`font-display text-2xl font-bold ${NAVY}`}>{tile.count}</span>
+                <span className="text-xs font-semibold text-[#3F4668]">{tile.label}</span>
+              </li>
+            ))}
+          </ul>
+          <div>
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#5B6283]">
+              <VisualIconSvg name="clock" size={15} />
+              Timeline · {BRIEF_WEEKS} weeks{timing ? ` · starts ${timing.toLowerCase()}` : ""}
+            </p>
+            <div className="flex h-8 gap-[3px] overflow-hidden rounded-xl text-xs font-bold text-[#1E0B2B]">
+              {timelineSegments(BRIEF_WEEKS, ["Brief", "Create", goal === "launch" ? "Launch" : "Post"]).map((segment, index) => (
+                <span key={segment.label} className={`flex items-center justify-center ${["bg-[#A78BFA]", "bg-[#D7F53A]", "bg-[#FF8FB1]"][index]}`} style={{ flex: segment.weeks }}>
+                  {segment.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+        <details className="group rounded-2xl border border-[#E7EAF3]" open={edited}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-semibold text-[#4B2BD6] [&::-webkit-details-marker]:hidden">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path d="M4 20h4L19 9l-4-4L4 16z" />
+            </svg>
+            <span className="group-open:hidden">Edit brief text</span>
+            <span className="hidden group-open:inline">Close the brief text</span>
+          </summary>
+          <form action={actionEditBrief} className="space-y-3 border-t border-[#E7EAF3] p-4">
+            <input type="hidden" name="r" value={draftId} />
+            {BRIEF_FIELDS.map(([key, text]) => (
+              <label key={key} className={label}>
+                {text}
+                {key === "title" ? (
+                  <input name={key} defaultValue={brief[key]} className={`${cell} mt-1`} />
+                ) : (
+                  <textarea name={key} defaultValue={brief[key]} rows={key === "openQuestions" || key === "deliverables" || key === "influencerFit" ? 3 : 2} className={`${cell} mt-1`} />
+                )}
+              </label>
+            ))}
+            <button type="submit" className={`${PRIMARY} !px-5 !py-2.5`}>
+              Save changes
+            </button>
+          </form>
+        </details>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -321,7 +436,8 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
 
   const brief = briefFor(draft);
   const result = await briefPartners(draft);
-  const cards = brandPairings(draft.goal as CampaignGoal, result.influencers);
+  const goal = goalOf(draft.goal);
+  const cards = brandPairings(goal, result.influencers);
   const saved = Boolean(draft.accountId && account && draft.accountId === account.id);
   const review = saved && account ? await reviewRequestFor(draft.id, account.id) : null;
   const photo = photoPicker(await activeDemoProfiles().catch(() => []), draft.specialty);
@@ -339,13 +455,18 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
         </div>
         <Steps current={saved ? (review ? 3 : 2) : 2} />
         <div id="brief" className="scroll-mt-24 grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <BriefCard
+          <BriefGlance
             brief={brief}
             image={heroImage}
             pill={saved ? "Saved brief" : "Private draft"}
             brandLine={`For ${draft.brandName} · ${specialtyLabel(draft.specialty)}`}
             draftId={draft.id}
             edited={Boolean(one(params, "edited"))}
+            goal={goal}
+            audience={[specialtyLabel(draft.specialty), draft.city || resolveCountry(draft.country)?.name || draft.country].filter(Boolean).join(" · ")}
+            matches={cards.length}
+            budget={draft.budgetMax > 0 ? `$${draft.budgetMin.toLocaleString("en-US")}–$${draft.budgetMax.toLocaleString("en-US")} each` : "Open"}
+            timing={TIMINGS.find(([value]) => value && value === draft.timing)?.[1] ?? ""}
           />
 
           <div id="save" className="scroll-mt-24 h-fit space-y-4 rounded-3xl bg-[#F4F1FF] p-7 lg:sticky lg:top-24">
@@ -451,7 +572,18 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
           {cards.length ? (
             <ul className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
               {cards.map((card) => (
-                <PairingCard key={card.partner.id} card={card} image={photo(card.partner.id)} brand={draft.brandName} />
+                <PairingView
+                  key={card.partner.id}
+                  card={card}
+                  image={photo(card.partner.id)}
+                  brand={draft.brandName}
+                  goal={goal}
+                  action={
+                    <a href="#save" className={`block w-full text-center ${PRIMARY}`}>
+                      {saved && settings.businessReviewEnabled ? "Request introductions" : "Shortlist"}
+                    </a>
+                  }
+                />
               ))}
             </ul>
           ) : (

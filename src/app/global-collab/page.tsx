@@ -11,7 +11,9 @@ import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/market
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
 import { getLandingContent } from "@/lib/marketing/content";
-import { CollabPhotoCard } from "@/components/marketing/collab-photo-card";
+import { PairingCard, PlanDetails, VisualIconSvg } from "@/components/marketing/pairing-card";
+import { initialsOf } from "@/components/marketing/idea-pairing";
+import { compactCount, deliverableTiles, timelineSegments, timelineWeeks, whyBadges, type DeliverableTile } from "@/lib/marketing/pairing-visual";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { photoPicker } from "@/lib/marketing/result-photos";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
@@ -245,58 +247,85 @@ function ConceptTitle({ text }: { text: string }) {
   );
 }
 
-/** Board 05's slanted photo strip: one panel per place, joined by the dashed route. */
-function RouteStrip({ stops }: { stops: { name: string; image: string }[] }) {
-  const n = stops.length;
+type Stop = { place: string; who: string; image: string; face?: string; initials: string };
+
+/** Board 05 route (approved mockup): a slanted photo per place, the person there pinned under it, joined by the dashed path. */
+function RoutePins({ stops }: { stops: Stop[] }) {
   return (
-    <div className="relative aspect-[1852/1060] w-full overflow-hidden">
-      {stops.map((stop, index) => {
-        const left = (index / n) * 100;
-        const right = ((index + 1) / n) * 100;
-        const slant = 6;
-        const clip = `polygon(${index === 0 ? left + slant : left + slant}% 0, ${right + (index === n - 1 ? 0 : slant)}% 0, ${right}% 100%, ${left}% 100%)`;
-        return (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={stop.name} src={stop.image} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ clipPath: clip, objectPosition: `${(index / Math.max(1, n - 1)) * 100}% 40%` }} />
-        );
-      })}
-      {stops.slice(1).map((stop, index) => {
-        const x = ((index + 1) / n) * 100;
-        return <span key={stop.name} aria-hidden className="absolute inset-y-0 w-2 bg-[#24093A]" style={{ left: `${x}%`, transform: "skewX(-3.4deg) translateX(-50%)", transformOrigin: "bottom" }} />;
-      })}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#24093A]/70 via-transparent to-transparent" />
-      <svg className="absolute inset-x-[10%] bottom-[18%] h-16 w-[80%]" viewBox="0 0 600 60" fill="none" preserveAspectRatio="none" aria-hidden>
-        <path d="M0 30 C 80 0, 150 60, 230 30 S 380 0, 460 30 S 560 55, 600 25" stroke="#A78BFA" strokeWidth="5" strokeDasharray="12 10" strokeLinecap="round" />
+    <div className="relative">
+      <svg className="absolute inset-x-[8%] top-[45%] hidden h-24 w-[84%] md:block" viewBox="0 0 1000 120" preserveAspectRatio="none" fill="none" aria-hidden>
+        <path d="M0 70 C 140 0, 260 130, 380 60 S 640 0, 760 70 S 900 110, 1000 60" stroke="#A78BFA" strokeWidth="5" strokeDasharray="14 12" strokeLinecap="round" />
       </svg>
-      {stops.map((stop, index) => (
-        <CityTag key={stop.name} name={stop.name} className="bottom-[5%] -translate-x-1/2" style={{ left: `${((index + 0.5) / n) * 100}%` }} />
-      ))}
+      <ol className={`relative grid gap-6 ${stops.length === 3 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
+        {stops.map((stop) => (
+          <li key={stop.place + stop.who} className="flex flex-col items-center">
+            <div className="aspect-[300/190] w-full max-w-sm bg-cover bg-center" style={{ backgroundImage: `url("${stop.image}")`, clipPath: "polygon(8% 0, 100% 0, 92% 100%, 0 100%)" }} aria-hidden />
+            {stop.face ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={stop.face} alt="" width={96} height={96} className="relative z-10 -mt-14 h-24 w-24 rounded-full border-4 border-white bg-white object-cover shadow-xl shadow-black/40" />
+            ) : (
+              <span className="relative z-10 -mt-14 flex h-24 w-24 items-center justify-center rounded-full border-4 border-white bg-gradient-to-br from-[#D7F53A] to-[#A3E635] font-display text-3xl font-bold text-[#1E0B2B] shadow-xl shadow-black/40" aria-hidden>
+                {stop.initials}
+              </span>
+            )}
+            <span className="mt-2 -rotate-3 px-4 py-0.5 font-display text-2xl font-extrabold text-[#24093A] shadow-lg" style={{ background: CORAL }}>
+              {stop.place}
+            </span>
+            <span className="mt-1 font-semibold text-white/85">{stop.who}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
 
-function RoleCard({ tag, partner, you, idea, image, business }: { tag: string; partner: PossiblePartner | null; you: string; idea: string; image: string; business?: boolean }) {
+function RoleCard({ tag, partner, you, youField, home, idea, image, business, tiles, weeks, creatorsReach }: { tag: string; partner: PossiblePartner | null; you: string; youField: string; home: string; idea: string; image: string; business?: boolean; tiles: DeliverableTile[]; weeks: number; creatorsReach: number }) {
   if (!partner)
     return (
-      <li className="flex min-h-[20rem] flex-col items-start justify-center gap-4 rounded-3xl border-2 border-dashed border-white/25 p-6">
+      <li className="flex min-h-[20rem] flex-col items-start justify-center gap-4 rounded-[28px] border-2 border-dashed border-white/25 p-6">
         <span className="-rotate-3 px-3 py-0.5 font-display text-lg font-extrabold text-[#24093A]" style={{ background: CORAL }}>
           {tag}
         </span>
         <p className="text-white/80">This role is still open. Partners in {tag} appear here as influencers there join Influrios.</p>
       </li>
     );
+  const city = partner.place.split(", ")[0] ?? "";
+  const first = partner.displayName.split(" ")[0] ?? partner.displayName;
   return (
-    <CollabPhotoCard
+    <PairingCard
       image={image}
       kind={business ? "Brand partner" : "Creator partner"}
       tag={tag}
-      title={business ? partner.displayName : `${partner.displayName.split(" ")[0]} in ${partner.place.split(", ")[0]}`}
-      pairing={`You × ${business ? partner.displayName : partner.handle}`}
-      meta={[partner.field, partner.place].filter(Boolean).join(" · ")}
-      you={{ initials: initials(you) }}
-      partnerImage={partner.image}
-      idea={idea}
-      why={partner.reasons.join(" · ")}
+      cross={CORAL}
+      you={{ name: `You · ${home}`, field: youField, initials: initials(you) }}
+      partner={{
+        name: business ? partner.displayName : city ? `${first} · ${city}` : first,
+        field: business ? `${partner.field} brand` : partner.field,
+        image: business && partner.image.startsWith("data:") ? undefined : partner.image,
+        initials: initialsOf(partner.displayName),
+        brand: business,
+      }}
+      title={business ? `Backed by ${partner.displayName}` : `${first} in ${city || tag}`}
+      line={idea}
+      deliverables={tiles}
+      timeline={{ text: `${weeks} weeks`, segments: timelineSegments(weeks, business ? ["Deal", "Series", "Wrap"] : ["Plan", "Film", "Post"]) }}
+      money={business && partner.money && partner.money.high > 0 ? { label: "Example budget", low: partner.money.low, high: partner.money.high } : null}
+      reach={business ? [{ name: "Creators", value: creatorsReach }, { name: first, value: partner.followers }] : [{ name: first, value: partner.followers }]}
+      badges={whyBadges(partner.reasons)}
+      action={
+        <a href="#save" className={`block w-full rounded-xl px-4 py-3 text-center font-bold ${LIME}`}>
+          Make this real
+        </a>
+      }
+      details={
+        <PlanDetails
+          rows={[
+            ["The idea", idea],
+            ["Where", partner.place],
+            ["Why it fits", partner.reasons.join(" · ")],
+          ]}
+        />
+      }
     />
   );
 }
@@ -356,83 +385,105 @@ export default async function GlobalCollabPage({ searchParams }: { searchParams:
   const homeImage = photo("", [concept.specialty]);
   const roleImages = plan.roles.map((role) => (role.partner ? photo(role.partner.id) : photo("", ["travel"])));
   const businessImage = plan.business ? photo(plan.business.id) : "";
-  const stops = [{ name: home, image: homeImage }, ...plan.roles.map((role, index) => ({ name: role.countryName, image: roleImages[index]! }))];
+  const stops: Stop[] = [
+    { place: home, who: you === "You" ? "You" : you, image: homeImage, initials: initials(you) },
+    ...plan.roles.map((role, index) => ({
+      place: role.countryName,
+      who: role.partner?.displayName.split(" ")[0] ?? "Open role",
+      image: roleImages[index]!,
+      face: role.partner?.image,
+      initials: role.partner ? initialsOf(role.partner.displayName) : "?",
+    })),
+  ];
+  const weeks = timelineWeeks(plan.timeline);
+  const planTiles = deliverableTiles(plan.deliverables);
+  // Each creator makes one of the per-country pieces.
+  const creatorTiles = planTiles.map((tile, index) => (index === 0 && /one (per|filmed)|each of/i.test(plan.deliverables[0] ?? "") ? { ...tile, count: tile.count.endsWith("d") ? "1d" : "1" } : tile));
+  const creatorsReach = plan.roles.reduce((sum, role) => sum + (role.partner?.followers ?? 0), 0);
+  const places = plan.roles.length + 1;
+  const businessTiles: DeliverableTile[] = [
+    { icon: "reel", count: "1", label: "Sponsored reel" },
+    { icon: "code", count: "1", label: "Customer code" },
+    { icon: "post", count: String(places), label: "Shares" },
+  ];
+  const stats: DeliverableTile[] = [
+    ...planTiles.slice(0, 2),
+    { icon: "globe", count: String(places), label: "Countries" },
+    { icon: "chat", count: concept.language.slice(0, 2).toUpperCase(), label: concept.language },
+    { icon: "clock", count: String(weeks), label: "Weeks" },
+    ...(creatorsReach ? [{ icon: "people" as const, count: compactCount(creatorsReach), label: "Partner reach" }] : []),
+  ];
 
   return (
     <section className="relative overflow-hidden text-white" style={{ background: PLUM }}>
-      <Brush className="-left-10 top-16 w-72" />
-      <Brush className="-right-10 top-[42rem] w-80" />
-      <div className="relative mx-auto max-w-[90rem] space-y-12 px-4 py-12 sm:px-8">
-        {/* Board 05 layout: the concept as the headline, the countries as a slanted photo route. */}
-        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,34rem)_1fr]">
-          <div className="relative z-10 space-y-5">
-            <p className="text-sm font-semibold uppercase tracking-wider text-[#D7F53A]">
-              {home} → {plan.roles.map((role) => role.countryName).join(" + ")} · {specialtyLabel(concept.specialty)}
-            </p>
-            <span className="inline-block rounded-full bg-[#4C1D95] px-5 py-1.5 text-lg font-bold">{saved ? "Your saved concept" : "Your concept"}</span>
-            <ConceptTitle text={plan.title} />
-            <p className="text-xl text-white/85">{plan.summary}</p>
-            {report?.source === "provider" && report.contentIdeas[0] ? <p className="text-white/80">{report.contentIdeas[0]}</p> : null}
-            <ul className="flex flex-wrap gap-2">
-              {[concept.language, formatLabel(concept.format), plan.timeline].map((chip) => (
-                <li key={chip} className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-semibold ring-1 ring-white/20">
-                  {chip}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <RouteStrip stops={stops} />
+      <Brush className="-left-16 -top-2 w-64" />
+      <Brush className="-right-10 bottom-24 w-80" />
+      <div className="relative mx-auto max-w-[90rem] space-y-10 px-4 py-12 sm:px-8">
+        {/* Approved mockup: the concept as the headline, the people on a photo route, the plan as icon tiles. */}
+        <div className="relative z-10 space-y-4">
+          <p className="text-sm font-semibold uppercase tracking-wider text-[#D7F53A]">
+            {home} → {plan.roles.map((role) => role.countryName).join(" + ")} · {specialtyLabel(concept.specialty)}
+          </p>
+          <span className="inline-block rounded-full bg-[#4C1D95] px-5 py-1.5 text-lg font-bold">{saved ? "Your saved concept" : "Your concept"}</span>
+          <ConceptTitle text={plan.title} />
+          <p className="max-w-3xl text-xl text-white/85">{plan.summary}</p>
+          {report?.source === "provider" && report.contentIdeas[0] ? <p className="max-w-3xl text-white/80">{report.contentIdeas[0]}</p> : null}
         </div>
+        <RoutePins stops={stops} />
+        <ul className="grid grid-cols-3 gap-3 md:grid-cols-6" aria-label="The plan">
+          {stats.map((tile) => (
+            <li key={tile.label} className="flex flex-col items-center rounded-2xl bg-white/[0.08] px-2 py-4 text-center text-[#FF8F8F]">
+              <VisualIconSvg name={tile.icon} size={26} />
+              <span className="font-display text-3xl font-bold text-white">{tile.count}</span>
+              <span className="text-xs font-semibold">{tile.label}</span>
+            </li>
+          ))}
+        </ul>
         <ErrorNote message={error && !step ? error : ""} />
 
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_26rem]">
-          <div className="space-y-10">
-            <div className="rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/15 sm:p-8">
-              <h2 className="font-display text-2xl font-bold">What everyone makes</h2>
-              <ol className="mt-5 grid gap-4 sm:grid-cols-3">
-                {plan.deliverables.map((item, index) => (
-                  <li key={item} className="flex gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display font-extrabold text-[#24093A]" style={{ background: CORAL }}>
-                      {index + 1}
-                    </span>
-                    <span className="pt-1.5 text-white/90">{item}</span>
-                  </li>
-                ))}
-              </ol>
+          <div className="space-y-6">
+            <div>
+              <h2 className="font-display text-4xl font-bold tracking-tight">{POSSIBLE_COLLABORATIONS_TITLE}</h2>
+              <p className="mt-1 text-white/75">{POSSIBLE_COLLABORATIONS_LINE}</p>
             </div>
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-display text-4xl font-bold tracking-tight">{POSSIBLE_COLLABORATIONS_TITLE}</h2>
-                <p className="mt-1 text-white/75">{POSSIBLE_COLLABORATIONS_LINE}</p>
-              </div>
-              <ul className="grid gap-6 md:grid-cols-2">
-                {plan.roles.map((role, index) => (
-                  <RoleCard
-                    key={role.country}
-                    tag={role.countryName}
-                    partner={role.partner}
-                    you={you}
-                    image={roleImages[index]!}
-                    idea={
-                      index === 0 && report?.source === "provider" && report.contentIdeas[1]
-                        ? report.contentIdeas[1]
-                        : `You film the ${field} story in ${home}; ${role.partner?.displayName.split(" ")[0] ?? "your partner"} films the same idea in ${role.countryName}, as ${format}.`
-                    }
-                  />
-                ))}
-                {plan.business ? (
-                  <RoleCard
-                    key={plan.business.id}
-                    business
-                    tag={`Brand in ${plan.business.place.split(", ").pop() ?? ""}`}
-                    partner={plan.business}
-                    you={you}
-                    image={businessImage}
-                    idea={`${plan.business.displayName} could back the series and share it with its customers across borders.`}
-                  />
-                ) : null}
-              </ul>
-            </div>
+            <ul className="grid gap-6 md:grid-cols-2">
+              {plan.roles.map((role, index) => (
+                <RoleCard
+                  key={role.country}
+                  tag={role.countryName}
+                  partner={role.partner}
+                  you={you}
+                  youField={specialtyLabel(concept.specialty)}
+                  home={home}
+                  image={roleImages[index]!}
+                  tiles={creatorTiles}
+                  weeks={weeks}
+                  creatorsReach={creatorsReach}
+                  idea={
+                    index === 0 && report?.source === "provider" && report.contentIdeas[1]
+                      ? report.contentIdeas[1]
+                      : `Same ${field} idea, filmed by ${role.partner?.displayName.split(" ")[0] ?? "your partner"} in ${role.countryName}, as ${format}.`
+                  }
+                />
+              ))}
+              {plan.business ? (
+                <RoleCard
+                  key={plan.business.id}
+                  business
+                  tag={`Brand in ${plan.business.place.split(", ").pop() ?? ""}`}
+                  partner={plan.business}
+                  you={you}
+                  youField={specialtyLabel(concept.specialty)}
+                  home={home}
+                  image={businessImage}
+                  tiles={businessTiles}
+                  weeks={weeks}
+                  creatorsReach={creatorsReach}
+                  idea={`${plan.business.displayName} sponsors the series and shares it with its customers.`}
+                />
+              ) : null}
+            </ul>
           </div>
 
           <div id="save" className="h-fit scroll-mt-24 space-y-4 rounded-3xl bg-[#F4F1FB] p-7 text-[#1B1464] shadow-2xl shadow-black/30 lg:sticky lg:top-24">

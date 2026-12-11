@@ -11,7 +11,8 @@ import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
 import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { demoExamples } from "@/lib/marketing/examples";
-import { CollabPhotoCard } from "@/components/marketing/collab-photo-card";
+import { PairingCard } from "@/components/marketing/pairing-card";
+import { ideaPairingProps } from "@/components/marketing/idea-pairing";
 import { photoPicker } from "@/lib/marketing/result-photos";
 import { resolveCountry } from "@/lib/countries";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
@@ -213,8 +214,7 @@ function initials(handle: string) {
   return handle.replace(/^@/, "").slice(0, 2).toUpperCase();
 }
 
-function IdeaCardView({ card, visitor, image, saved, intakeId }: { card: IdeaCard; visitor: string; image: string; saved: boolean; intakeId: string }) {
-  const business = card.partner.kind === "business";
+function IdeaCardView({ card, visitor, specialty, image, saved, intakeId }: { card: IdeaCard; visitor: string; specialty: string; image: string; saved: boolean; intakeId: string }) {
   const action = saved ? (
     <form action={actionIdeasFinishSignup}>
       <input type="hidden" name="r" value={intakeId} />
@@ -227,25 +227,7 @@ function IdeaCardView({ card, visitor, image, saved, intakeId }: { card: IdeaCar
       Make this real
     </a>
   );
-  return (
-    <CollabPhotoCard
-      image={image}
-      kind={business ? "Brand deal" : "Creator collab"}
-      title={card.title}
-      pairing={card.pairing}
-      meta={[card.partner.field, card.partner.place].filter(Boolean).join(" · ")}
-      you={{ initials: initials(visitor) }}
-      partnerImage={card.partner.image}
-      idea={card.idea}
-      chips={card.deliverables}
-      facts={[
-        ["Timeline", card.timeline],
-        ["Budget", card.budget],
-      ]}
-      why={card.why.join(" · ")}
-      action={action}
-    />
-  );
+  return <PairingCard {...ideaPairingProps(card, { image, you: { name: "You", field: specialty, initials: initials(visitor) } })} action={action} />;
 }
 
 /** Board 02's Card, worded for this page: who the ideas are for. */
@@ -476,7 +458,7 @@ export default async function CollabIdeasPage({ searchParams }: { searchParams: 
           {ordered.length ? (
             <ul className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
               {ordered.map((card) => (
-                <IdeaCardView key={card.partner.id} card={card} visitor={visitor} image={photo(card.partner.id)} saved={saved} intakeId={intake.id} />
+                <IdeaCardView key={card.partner.id} card={card} visitor={visitor} specialty={specialtyLabel(intake.specialty)} image={photo(card.partner.id)} saved={saved} intakeId={intake.id} />
               ))}
             </ul>
           ) : (
