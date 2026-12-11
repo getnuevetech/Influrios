@@ -123,7 +123,7 @@ export async function getGuestDraft(id: string, guestKeyHash: string) {
 // Email codes
 // ---------------------------------------------------------------------------
 
-function appOrigin() {
+export function appOrigin() {
   const env = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "").trim().replace(/\/$/, "");
   return env || "http://localhost:3000";
 }
@@ -145,7 +145,7 @@ export async function cardLinkFor(name: string) {
   return `https://${await shortHost()}/${name}`;
 }
 
-function emailVars(input: Partial<MarketingEmailVars>): MarketingEmailVars {
+export function emailVars(input: Partial<MarketingEmailVars>): MarketingEmailVars {
   const origin = appOrigin();
   return {
     first_name: "",
@@ -161,7 +161,7 @@ function emailVars(input: Partial<MarketingEmailVars>): MarketingEmailVars {
   };
 }
 
-async function sendMarketingEmail(to: string, key: string, vars: MarketingEmailVars) {
+export async function sendMarketingEmail(to: string, key: string, vars: MarketingEmailVars) {
   const rendered = renderMarketingEmail(key, vars, appHosts());
   const { sendMail } = await import("@/lib/mail");
   return sendMail({ to, subject: rendered.subject, text: rendered.text, html: rendered.html });
@@ -202,7 +202,7 @@ export async function sendReturnCode(input: { email: string; guestKeyHash: strin
 // Accounts and sessions
 // ---------------------------------------------------------------------------
 
-async function newSession(accountId: string, deleteAfter: Date) {
+export async function newSession(accountId: string, deleteAfter: Date) {
   const token = randomBytes(32).toString("base64url");
   const cap = addDays(new Date(), MARKETING_SESSION_DAYS);
   const expiresAt = cap.getTime() < deleteAfter.getTime() ? cap : deleteAfter;
@@ -505,6 +505,8 @@ export type SweepReport = { drafts: number; codes: number; sessions: number; mov
 export async function runMarketingSweep(now = new Date()): Promise<SweepReport> {
   const report: SweepReport = { drafts: 0, codes: 0, sessions: 0, moved: 0, disabled: 0, deleted: 0, emails: 0 };
   report.drafts = (await prisma.marketingCardDraft.deleteMany({ where: { expiresAt: { lte: now } } })).count;
+  // Unsaved collaboration results expire like Card drafts; saved ones go with their account.
+  report.drafts += (await prisma.marketingInfluencerIntake.deleteMany({ where: { accountId: null, expiresAt: { lte: now } } })).count;
   report.codes = (await prisma.marketingCode.deleteMany({ where: { expiresAt: { lte: addDays(now, -1) } } })).count;
   report.sessions = (await prisma.marketingSession.deleteMany({ where: { expiresAt: { lte: now } } })).count;
   const accounts = await prisma.marketingAccount.findMany({ select: { id: true }, orderBy: { createdAt: "asc" }, take: 2000 });

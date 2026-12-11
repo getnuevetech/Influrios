@@ -46,6 +46,19 @@ export const MARKETING_EMAILS: Template[] = [
     facts: [["Verification code", "{{verification_code}}"]],
   },
   {
+    key: "ideas_saved",
+    label: "Collaboration ideas saved (service)",
+    kind: "notice",
+    subject: "Your collaboration ideas are saved",
+    title: "Your ideas are saved",
+    body: [
+      "Your collaboration ideas are saved until {{end_date}}. Open them any time from this email.",
+      "Finish signup to work with partners like these on Influrios.",
+    ],
+    cta: "Open my ideas",
+    url: "card_url",
+  },
+  {
     key: "saved",
     label: "Day 0: Card saved",
     kind: "notice",

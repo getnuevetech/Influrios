@@ -67,7 +67,7 @@ function specialtyOverlap(a: string[], b: string[]): number {
   return a.filter((s) => setB.has(s)).length;
 }
 
-function complementaryHits(a: string[], b: string[]): string[] {
+export function complementaryHits(a: string[], b: string[]): string[] {
   const hits: string[] = [];
   for (const sa of a) {
     const comps = COMPLEMENTARY[sa] ?? [];

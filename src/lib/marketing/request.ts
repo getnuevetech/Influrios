@@ -48,12 +48,12 @@ export async function currentMarketingAccount() {
 }
 
 /** The email typed on the return page, kept for 15 minutes so the code step does not put it in the address bar. */
-export async function rememberReturnEmail(email: string) {
+export async function rememberReturnEmail(email: string, path = "/get-your-card") {
   (await cookies()).set(RETURN_EMAIL_COOKIE, email, {
     httpOnly: true,
     secure: await secure(),
     sameSite: "lax",
-    path: "/get-your-card",
+    path,
     maxAge: 15 * 60,
   });
 }
@@ -62,6 +62,6 @@ export async function returnEmail() {
   return (await cookies()).get(RETURN_EMAIL_COOKIE)?.value ?? "";
 }
 
-export async function clearReturnEmail() {
-  (await cookies()).delete({ name: RETURN_EMAIL_COOKIE, path: "/get-your-card" });
+export async function clearReturnEmail(path = "/get-your-card") {
+  (await cookies()).delete({ name: RETURN_EMAIL_COOKIE, path });
 }

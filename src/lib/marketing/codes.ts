@@ -9,7 +9,7 @@ import { createHash, createHmac, randomInt, timingSafeEqual } from "crypto";
 import { requireAuthSecret } from "@/lib/app-secret";
 import { prisma } from "@/lib/db";
 
-export const CHALLENGE_PURPOSES = ["card_save", "card_return"] as const;
+export const CHALLENGE_PURPOSES = ["card_save", "card_return", "ideas_save", "ideas_return"] as const;
 export type ChallengePurpose = (typeof CHALLENGE_PURPOSES)[number];
 
 export const CODE_TTL_MINUTES = 15;

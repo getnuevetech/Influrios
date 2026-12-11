@@ -3529,6 +3529,7 @@ model MarketingAccount {
   drafts          MarketingCardDraft[]
   sessions        MarketingSession[]
   emailSends      MarketingEmailSend[]
+  ideas           MarketingInfluencerIntake[]
 
   @@index([stage, endsAt])
   @@index([deleteAfter])
@@ -3647,6 +3648,79 @@ model IntakeSettings {
   /// Optional existing discount code shown in the signup reminders. Blank shows none.
   reminderOfferCode String   @default("")
   remindersPaused   Boolean  @default(false)
+  /// Demo profiles appear in "Possible collaborations" on the collaboration pages only when on.
+  demoAccountsEnabled Boolean @default(false)
+  /// The influencer collaboration page (/collab-ideas).
+  influencerIntakeEnabled Boolean @default(false)
   updatedBy         String   @default("")
   updatedAt         DateTime @updatedAt
+}
+
+/// Example influencers and businesses used only in "Possible collaborations" on the marketing pages.
+/// Never a member account, never shown with a profile page or verified mark.
+/// Kept until archived or deleted in Marketing > Demo accounts.
+model MarketingDemoProfile {
+  id          String   @id @default(cuid())
+  /// influencer | business
+  kind        String
+  /// Set on rows from the built-in set, so loading it again updates instead of duplicating.
+  seedKey     String?  @unique
+  displayName String
+  /// Fictional handle ending in _demo. Never linked to a real account.
+  handle      String
+  title       String   @default("")
+  bio         String   @default("")
+  specialties String[]
+  city        String   @default("")
+  /// ISO country code.
+  country     String
+  languages   String[]
+  /// [{ platform, followers }] for influencers. Business rows leave it empty.
+  socials     Json     @default("[]")
+  offer       String   @default("")
+  need        String   @default("")
+  /// Business rows: typical budget for one collaboration, in whole USD.
+  budgetMin   Int      @default(0)
+  budgetMax   Int      @default(0)
+  /// Picks the illustrated avatar drawn in code. imageUrl overrides it when an admin sets one.
+  avatarSeed  String   @default("")
+  imageUrl    String   @default("")
+  /// active | archived
+  status      String   @default("active")
+  updatedBy   String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([kind, status])
+}
+
+/// One visit to the influencer collaboration page (/collab-ideas): what the visitor entered and the
+/// partners they were shown. A guest row expires after the draft days; saving with an email code links
+/// it to a MarketingAccount, and it is deleted with that account.
+model MarketingInfluencerIntake {
+  id           String            @id @default(cuid())
+  guestKeyHash String
+  ipHash       String            @default("")
+  accountId    String?
+  account      MarketingAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform     String
+  handle       String
+  specialty    String
+  /// ISO country code.
+  country      String
+  city         String            @default("")
+  /// Demo profile ids shown, in order, so a reload shows the same partners.
+  partnerIds   String[]
+  /// Text written for the top pairing by the main AI pipeline, kept so it is not asked for again.
+  report       Json?
+  savedAt      DateTime?
+  expiresAt    DateTime
+  source       String            @default("")
+  campaign     String            @default("")
+  medium       String            @default("")
+  createdAt    DateTime          @default(now())
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@index([ipHash, createdAt])
 }

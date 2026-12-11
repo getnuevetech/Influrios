@@ -55,6 +55,20 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         <p className="text-sm text-muted">
           Temporary accounts: {live} live, {offline} offline · <Link href="/admin/marketing/accounts" className="text-violet underline">See all</Link>
         </p>
+        <p className="text-sm text-muted">
+          Influencer page <code>/collab-ideas</code>:{" "}
+          <span className={settings.influencerIntakeEnabled ? "font-semibold text-[#146C3A]" : "font-semibold text-[#9A5B00]"}>
+            {settings.influencerIntakeEnabled ? "on" : "off"}
+          </span>{" "}
+          · <Link href="/admin/marketing/influencer" className="text-violet underline">Saved ideas</Link>
+        </p>
+        <p className="text-sm text-muted">
+          Demo accounts in Possible collaborations:{" "}
+          <span className={settings.demoAccountsEnabled ? "font-semibold text-[#146C3A]" : "font-semibold text-[#9A5B00]"}>
+            {settings.demoAccountsEnabled ? "on" : "off"}
+          </span>{" "}
+          · <Link href="/admin/marketing/demo-accounts" className="text-violet underline">Manage</Link>
+        </p>
       </section>
       <section className="card-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
