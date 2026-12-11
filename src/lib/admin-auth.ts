@@ -98,6 +98,8 @@ export const ADMIN_PERMISSIONS = [
   "support.reply",
   "wallet.view",
   "wallet.edit",
+  "marketing.view",
+  "marketing.edit",
   "billing.edit",
   "contracts.void",
   "contracts.delete",
@@ -145,7 +147,8 @@ export type AdminModule =
   | "discounts"
   | "payouts"
   | "support"
-  | "wallet";
+  | "wallet"
+  | "marketing";
 
 export const ADMIN_PERMISSION_GROUPS: {
   module: AdminModule;
@@ -535,6 +538,15 @@ export const ADMIN_PERMISSION_GROUPS: {
     permissions: [
       { id: "wallet.view", label: "View wallet passes", hint: "See setup status" },
       { id: "wallet.edit", label: "Edit wallet passes", hint: "Upload and remove credentials" },
+    ],
+  },
+  {
+    module: "marketing",
+    label: "Marketing",
+    description: "Marketing landing pages, temporary accounts and their reminder emails",
+    permissions: [
+      { id: "marketing.view", label: "View marketing", hint: "Funnel, temporary accounts and emails" },
+      { id: "marketing.edit", label: "Edit marketing", hint: "Switches, retention days, offers, disable and delete temporary accounts" },
     ],
   },
 ];

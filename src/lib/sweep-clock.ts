@@ -15,6 +15,7 @@ export const SWEEP_JOB_KINDS = [
   "quote_expiry_sweep",
   "subscription_renewal_sweep",
   "influencer_pairing_sweep",
+  "marketing_sweep",
 ] as const;
 
 export type SweepJobKind = (typeof SWEEP_JOB_KINDS)[number];

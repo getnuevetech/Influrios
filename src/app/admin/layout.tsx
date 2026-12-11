@@ -40,6 +40,15 @@ const SIDE_GROUPS: SideGroup[] = [
     ],
   },
   {
+    name: "Marketing",
+    links: [
+      { href: "/admin/marketing", label: "Marketing overview", module: "marketing", icon: "stats" },
+      { href: "/admin/marketing/accounts", label: "Temporary accounts", module: "marketing", icon: "accounts" },
+      { href: "/admin/marketing/emails", label: "Marketing emails", module: "marketing", icon: "invites" },
+      { href: "/admin/marketing/settings", label: "Marketing settings", module: "marketing", icon: "value" },
+    ],
+  },
+  {
     name: "Members & access",
     links: [
       { href: "/admin/accounts", label: "Influencer accounts", module: "accounts", icon: "accounts" },

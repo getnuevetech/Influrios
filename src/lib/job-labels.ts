@@ -13,6 +13,7 @@ const JOB_LABELS: Record<string, string> = {
   quote_expiry_sweep: "Expire unsigned quotes",
   subscription_renewal_sweep: "Subscription renewals",
   influencer_pairing_sweep: "Influencer pairing",
+  marketing_sweep: "Marketing temporary accounts",
   verification_email: "Verification email",
   claim_verification_email: "Profile claim email",
   password_reset_email: "Password reset email",
