@@ -1,3 +1,4 @@
+import { PeerCollaborationPanel } from "@/app/admin/payment-settings/peer-collaboration-panel";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdminCorridorsPanel } from "@/app/admin/corridors/corridors-panel";
@@ -123,6 +124,7 @@ export default async function PaymentSettingsPage({
       {section === "fees" ? (
         <>
           {canCommerce ? <AdminFeesPanel searchParams={panelParams} /> : null}
+          {canCommerce ? <PeerCollaborationPanel canManage={canCommerce} /> : null}
           {canSwitches ? <PaymentSwitchesPanel searchParams={panelParams} /> : null}
         </>
       ) : null}

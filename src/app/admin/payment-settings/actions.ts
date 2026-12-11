@@ -407,3 +407,21 @@ export async function actionMoveWaitingTax() {
   revalidatePath("/admin/payment-settings");
   redirect(`/admin/payment-settings?section=roles&saved=tax-moved&moved=${result?.moved ?? 0}`);
 }
+
+/** Fees & policies: minimum value and default fee split for paired collaborations. */
+export async function actionSavePeerSettings(formData: FormData) {
+  const session = await requireAdminAction("commerce.manage");
+  const { getPeerSettings, PEER_CURRENCY, savePeerSettings } = await import("@/lib/peer-collaboration");
+  const before = await getPeerSettings();
+  const minimum = Math.round(Number(formData.get("minimumValue") ?? 0) * 100);
+  if (!Number.isFinite(minimum) || minimum < 0) {
+    redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent("Enter a minimum value of 0 or more. Nothing was saved.")}`);
+  }
+  const splitMethod = formData.get("splitMethod") === "equal" ? "equal" : "audience";
+  const after = await savePeerSettings({ splitMethod, minimumValueCents: { ...before.minimumValueCents, [PEER_CURRENCY]: minimum } });
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "peer_collaboration.settings_saved", objectType: "PlatformSetting", objectId: "peer.collaboration", before: before as never, after: after as never } })
+    .catch(() => undefined);
+  revalidatePath("/admin/payment-settings");
+  redirect("/admin/payment-settings?section=fees&saved=peer");
+}

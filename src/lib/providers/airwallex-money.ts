@@ -110,6 +110,21 @@ function paymentEvent(body: string): PaymentEvent | null {
 export async function applyAirwallexPayment(body: string) {
   const event = paymentEvent(body);
   if (!event) return { handled: false as const };
+  if (event.fundingId.startsWith("peer_")) {
+    // A member's share of the fees on a paired collaboration (no business, no deal hold).
+    if (event.name !== "payment_intent.succeeded") return { handled: true as const, result: "ignored" };
+    const member = await prisma.peerCollaborationMember.findFirst({ where: { paymentRef: event.fundingId } });
+    if (!member) return { handled: true as const, result: "unknown_peer_payment" };
+    if (event.currency !== "USD" || event.amountCents !== member.chargeCents + member.taxCents) {
+      await prisma.auditLog
+        .create({ data: { actor: "airwallex", action: "airwallex.peer_payment_mismatch", objectType: "PeerCollaborationMember", objectId: member.id, after: event as never } })
+        .catch(() => undefined);
+      return { handled: true as const, result: "mismatch" };
+    }
+    const { confirmPeerPayment } = await import("@/lib/peer-collaboration");
+    const confirmed = await confirmPeerPayment({ memberId: member.id, gateway: "airwallex", paymentRef: event.fundingId });
+    return { handled: true as const, result: confirmed.ok ? "peer_paid" : "peer_failed" };
+  }
   if (event.name !== "payment_intent.succeeded") return { handled: true as const, result: "ignored" };
   const deposit = await prisma.fundingDeposit.findFirst({
     where: { fundingId: event.fundingId, method: "card", status: { in: ["gateway_opened", "confirmed"] } },

@@ -3397,3 +3397,69 @@ model BusinessVerificationDocument {
 
   @@index([verificationId])
 }
+
+/// A collaboration between 2–3 influencers with no business paying. It is valued (at a minimum) only so
+/// value-based fees can be worked out; the value is never charged. Each member pays their share of the
+/// collaboration fee and the platform fee when they sign.
+model PeerCollaboration {
+  id                String                    @id @default(cuid())
+  /// The suggested group it came from, when it came from Influencer Pairings.
+  pairingId         String?
+  title             String
+  /// What the members will make together, and who does what.
+  scope             String
+  currency          String
+  /// Country whose fee rules apply (the member who set it up).
+  jurisdiction      String
+  /// Valued only, never charged: admin's minimum or the report's low estimate, whichever is higher.
+  valueCents        Int
+  /// minimum | estimate
+  valueBasis        String                    @default("minimum")
+  /// audience | equal | members (the members' own split, accepted by every member)
+  splitSource       String                    @default("audience")
+  /// The split a member proposed, in basis points per member (member order), while others decide.
+  proposedSplitJson Json?
+  /// Fee lines frozen when the contract is issued.
+  feesJson          Json                      @default("[]")
+  /// agreeing_split | signing | active | completed | cancelled
+  status            String                    @default("signing")
+  contractId        String?
+  createdByUserId   String
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  members           PeerCollaborationMember[]
+
+  @@index([status, createdAt])
+  @@index([pairingId])
+}
+
+model PeerCollaborationMember {
+  id                  String            @id @default(cuid())
+  peerCollaborationId String
+  peerCollaboration   PeerCollaboration @relation(fields: [peerCollaborationId], references: [id], onDelete: Cascade)
+  slug                String
+  userId              String?
+  displayName         String
+  sortOrder           Int               @default(0)
+  /// Followers counted for the audience split when the collaboration was set up.
+  audience            Int               @default(0)
+  /// This member's share of the fees, in basis points.
+  shareBps            Int               @default(0)
+  /// What this member does in the collaboration.
+  role                String            @default("")
+  /// Answer to a proposed split: true accepted, false declined, null not answered.
+  splitAccepted       Boolean?
+  /// This member's share of the fees (and tax on them), charged when they sign.
+  chargeCents         Int               @default(0)
+  taxCents            Int               @default(0)
+  gateway             String            @default("")
+  paymentRef          String            @default("")
+  signedAt            DateTime?
+  paidAt              DateTime?
+
+  @@unique([peerCollaborationId, slug])
+  @@index([userId])
+  @@index([paymentRef])
+}
