@@ -59,7 +59,7 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
             </label>
             <label className="flex items-center gap-2 text-sm text-indigo">
               <input type="checkbox" name="demoAccountsEnabled" defaultChecked={settings.demoAccountsEnabled} />
-              Demo accounts appear in Possible collaborations
+              Use the demo accounts managed in Marketing › Demo accounts (when off or empty, the built-in demo set is used)
             </label>
           </div>
           <div className="space-y-3">

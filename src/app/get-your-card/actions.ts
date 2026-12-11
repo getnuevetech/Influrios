@@ -59,6 +59,7 @@ export async function actionBuildCard(formData: FormData) {
   if (!parsed.ok) back({ error: parsed.error });
   const specialtyRaw = text(formData, "specialty", 60);
   const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
+  if (!specialty) back({ error: "Choose your area of specialty.", handle: text(formData, "handle", 200), platform: platformHint });
   const countryRaw = text(formData, "country", 80);
   const country = countryRaw ? resolveCountry(countryRaw)?.name ?? "" : "";
   const displayName = text(formData, "displayName", 80) || parsed.displayName;
@@ -199,6 +200,9 @@ export async function actionConnectSocial(formData: FormData) {
     proto: headerStore.get("x-forwarded-proto") ?? "https",
     host: headerStore.get("x-forwarded-host") ?? headerStore.get("host"),
   });
+  const specialtyRaw = text(formData, "specialty", 60);
+  const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
+  if (!specialty) back({ error: "Choose your area of specialty, then connect your account." });
   const guest = await guestKeyHash();
   if (!guest) back({ error: "Turn on cookies to connect your account." });
   const state = randomBytes(24).toString("base64url");
@@ -211,6 +215,10 @@ export async function actionConnectSocial(formData: FormData) {
       ipHash: await requestIpHash(),
       platform: started.platform,
       redirectUri: started.redirectUri,
+      specialty,
+      locationCity: text(formData, "city", 80),
+      locationCountry: resolveCountry(text(formData, "country", 80))?.name ?? "",
+      displayName: text(formData, "displayName", 80),
       source: text(formData, "utm_source", 80),
       campaign: text(formData, "utm_campaign", 80),
       medium: text(formData, "utm_medium", 80),
