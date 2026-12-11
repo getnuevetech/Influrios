@@ -469,3 +469,29 @@ export async function reverseDealTaxOnStripe(input: { fundingId: string; refundC
   }
   return { ok: true as const, reversedCents: done };
 }
+
+/**
+ * Move money Influrios collected in the platform balance (the Collaboration account) to one of its own
+ * accounts (Operations for fees, Tax for tax), tied to the charge when known. Recorded as a money
+ * movement first; safe to repeat with the same key.
+ */
+export async function transferPlatformFunds(input: {
+  kind: "fee_transfer" | "tax_transfer";
+  toRole: "OPERATIONS" | "TAX";
+  destination: string;
+  amountCents: number;
+  currency: string;
+  ref: string;
+  key: string;
+  chargeId?: string;
+}) {
+  if (!ACCOUNT.test(input.destination) || input.amountCents <= 0) return { ok: false as const, error: "Nothing to move." };
+  const { stripeCredentials } = await import("@/lib/stripe-admin");
+  const creds = await stripeCredentials().catch(() => null);
+  if (!creds?.ok) return { ok: false as const, error: "Stripe is not connected." };
+  const body = new URLSearchParams({ amount: String(input.amountCents), currency: input.currency.toLowerCase(), destination: input.destination });
+  if (input.chargeId) body.set("source_transaction", input.chargeId);
+  body.set("metadata[purpose]", input.kind);
+  body.set("metadata[ref]", input.ref.slice(0, 450));
+  return trackedTransfer(creds.secret, body, input.key, { kind: input.kind, fromRole: "COLLABORATION", toRole: input.toRole, subscriptionRef: input.ref });
+}
