@@ -3529,6 +3529,7 @@ model MarketingAccount {
   drafts          MarketingCardDraft[]
   sessions        MarketingSession[]
   emailSends      MarketingEmailSend[]
+  ideas           MarketingInfluencerIntake[]
 
   @@index([stage, endsAt])
   @@index([deleteAfter])
@@ -3649,6 +3650,8 @@ model IntakeSettings {
   remindersPaused   Boolean  @default(false)
   /// Demo profiles appear in "Possible collaborations" on the collaboration pages only when on.
   demoAccountsEnabled Boolean @default(false)
+  /// The influencer collaboration page (/collab-ideas).
+  influencerIntakeEnabled Boolean @default(false)
   updatedBy         String   @default("")
   updatedAt         DateTime @updatedAt
 }
@@ -3689,4 +3692,35 @@ model MarketingDemoProfile {
   updatedAt   DateTime @updatedAt
 
   @@index([kind, status])
+}
+
+/// One visit to the influencer collaboration page (/collab-ideas): what the visitor entered and the
+/// partners they were shown. A guest row expires after the draft days; saving with an email code links
+/// it to a MarketingAccount, and it is deleted with that account.
+model MarketingInfluencerIntake {
+  id           String            @id @default(cuid())
+  guestKeyHash String
+  ipHash       String            @default("")
+  accountId    String?
+  account      MarketingAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform     String
+  handle       String
+  specialty    String
+  /// ISO country code.
+  country      String
+  city         String            @default("")
+  /// Demo profile ids shown, in order, so a reload shows the same partners.
+  partnerIds   String[]
+  /// Text written for the top pairing by the main AI pipeline, kept so it is not asked for again.
+  report       Json?
+  savedAt      DateTime?
+  expiresAt    DateTime
+  source       String            @default("")
+  campaign     String            @default("")
+  medium       String            @default("")
+  createdAt    DateTime          @default(now())
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@index([ipHash, createdAt])
 }

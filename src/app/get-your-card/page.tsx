@@ -7,6 +7,7 @@ import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/market
 import { cardLinkFor, getGuestDraft } from "@/lib/marketing/store";
 import { daysLeft } from "@/lib/marketing/lifecycle";
 import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
+import { resolveCountry } from "@/lib/countries";
 import {
   actionBuildCard,
   actionFinishSignup,
@@ -233,18 +234,18 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
             <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
               {field(
                 "Platform",
-                <select name="platform" className={inputClass} defaultValue="INSTAGRAM">
+                <select name="platform" className={inputClass} defaultValue={PLATFORMS.some(([value]) => value === one(params, "platform")) ? one(params, "platform") : "INSTAGRAM"}>
                   {PLATFORMS.map(([value, label]) => (
                     <option key={value} value={value}>{label}</option>
                   ))}
                 </select>,
               )}
-              {field("Your handle", <input name="handle" required placeholder="@yourname" className={inputClass} />)}
+              {field("Your handle", <input name="handle" required placeholder="@yourname" defaultValue={one(params, "handle")} className={inputClass} />)}
             </div>
             {field("Name on your Card", <input name="displayName" placeholder="Optional" className={inputClass} />)}
             {field(
               "Specialty",
-              <select name="specialty" className={inputClass} defaultValue="">
+              <select name="specialty" className={inputClass} defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""}>
                 <option value="">Choose one</option>
                 {SPECIALTY_TAXONOMY.map((row) => (
                   <option key={row.slug} value={row.slug}>{row.name}</option>
@@ -252,8 +253,8 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
               </select>,
             )}
             <div className="grid gap-3 sm:grid-cols-2">
-              {field("City", <input name="city" placeholder="Optional" className={inputClass} />)}
-              {field("Country", <CountrySelect name="country" placeholder="Optional" />)}
+              {field("City", <input name="city" placeholder="Optional" defaultValue={one(params, "city")} className={inputClass} />)}
+              {field("Country", <CountrySelect name="country" placeholder="Optional" defaultValue={resolveCountry(one(params, "country"))?.name ?? ""} />)}
             </div>
             <button type="submit" className="btn-primary w-full">Create my Card</button>
           </form>

@@ -34,6 +34,10 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
               Card page (/get-your-card) is on
             </label>
             <label className="flex items-center gap-2 text-sm text-indigo">
+              <input type="checkbox" name="influencerIntakeEnabled" defaultChecked={settings.influencerIntakeEnabled} />
+              Influencer collaboration page (/collab-ideas) is on
+            </label>
+            <label className="flex items-center gap-2 text-sm text-indigo">
               <input type="checkbox" name="demoAccountsEnabled" defaultChecked={settings.demoAccountsEnabled} />
               Demo accounts appear in Possible collaborations
             </label>
