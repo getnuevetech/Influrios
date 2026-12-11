@@ -47,6 +47,7 @@ export function RequestEditor(props: {
   const [deliverables, setDeliverables] = useState(props.deliverables);
   const [specialty, setSpecialty] = useState(props.specialty);
   const [budget, setBudget] = useState(props.budget);
+  const [budgetCurrency, setBudgetCurrency] = useState(props.currency);
   const [deadline, setDeadline] = useState(props.deadline);
   const [block, setBlock] = useState("");
   const chosen = props.creators.filter((creator) => selected.includes(creator.slug));
@@ -235,7 +236,7 @@ export function RequestEditor(props: {
           {mode === "public" ? "Public budget (estimate)" : "Proposed gross per influencer"}
           <span className="mt-1 flex gap-2">
             <input name="budget" required inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="1,000" className="w-full rounded-xl border border-[#E4E9F5] px-3 py-2 font-normal" />
-            <select name="budgetCurrency" defaultValue={props.currency} className="rounded-xl border border-[#E4E9F5] px-2 py-2 font-normal">
+            <select name="budgetCurrency" value={budgetCurrency} onChange={(event) => setBudgetCurrency(event.target.value)} className="rounded-xl border border-[#E4E9F5] px-2 py-2 font-normal">
               {props.currencies.map((code) => (
                 <option key={code}>{code}</option>
               ))}
@@ -272,7 +273,7 @@ export function RequestEditor(props: {
           <div className="flex justify-between gap-3 px-4 py-3"><dt className="text-[#667085]">Brief</dt><dd className="font-semibold text-[#1B1464]">{title || "Untitled"}</dd></div>
           <div className="flex justify-between gap-3 px-4 py-3"><dt className="text-[#667085]">Visibility</dt><dd className="font-semibold text-[#1B1464]">{mode === "private" ? "Private invitations" : "Public opportunity"}</dd></div>
           <div className="flex justify-between gap-3 px-4 py-3"><dt className="text-[#667085]">{mode === "public" ? "Invited directly" : "Recipients"}</dt><dd className="text-right font-semibold text-[#1B1464]">{chosen.length ? chosen.map((creator) => creator.name).join(", ") : mode === "public" ? "No one (open applications only)" : "None yet"}</dd></div>
-          <div className="flex justify-between gap-3 px-4 py-3"><dt className="text-[#667085]">Estimate</dt><dd className="font-semibold text-[#1B1464]">{budget ? `${props.currency} ${budget}` : "Not set"}</dd></div>
+          <div className="flex justify-between gap-3 px-4 py-3"><dt className="text-[#667085]">Estimate</dt><dd className="font-semibold text-[#1B1464]">{budget ? `${budgetCurrency} ${budget}` : "Not set"}</dd></div>
           <div className="flex justify-between gap-3 px-4 py-3"><dt className="text-[#667085]">Respond by</dt><dd className="font-semibold text-[#1B1464]">{deadline || "Not set"}</dd></div>
         </dl>
         <p className="text-xs text-[#98A2B3]">

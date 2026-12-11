@@ -43,7 +43,7 @@ describe("fee disclosure (W3.12)", () => {
     });
     assert.match(campaign, /Gross: \$4,200\.00/);
     assert.match(campaign, /Platform fee: \$630\.00/);
-    assert.match(campaign, /Business pays: \$4,830\.00/);
+    assert.match(campaign, /Business pays before tax: \$4,830\.00/);
     assert.equal(campaign.toLowerCase().includes("cents"), false);
     assert.match(summary, /Fee schedule/);
     assert.equal(summary.includes("·"), false);

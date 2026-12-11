@@ -875,7 +875,7 @@ export default async function ContractWizardPage({ searchParams }: Props) {
                     <div>
                       <dt className="text-muted">Tax</dt>
                       <dd className="font-bold text-amber-800">
-                        Not set up for {jurisdictionCode}. This agreement can&apos;t be sent until an admin adds the tax rule.
+                        Not set up for {jurisdictionCode}: {fundedTax.error} This agreement can&apos;t be sent until an admin adds it.
                       </dd>
                     </div>
                   ) : null}
@@ -884,7 +884,6 @@ export default async function ContractWizardPage({ searchParams }: Props) {
                       <dt className="text-muted">Tax</dt>
                       <dd className="font-bold text-indigo">
                         {formatContractMoney(fundedTax.lines.find((line) => line.label === "Tax")?.amountCents ?? 0, plan.contractCurrency)}
-                        {fundedTax.lines.find((line) => line.label === "Tax")?.reason ? ` · ${fundedTax.lines.find((line) => line.label === "Tax")?.reason}` : ""}
                       </dd>
                     </div>
                   ) : null}
