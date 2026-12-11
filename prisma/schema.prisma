@@ -3494,6 +3494,8 @@ model MarketingCardDraft {
   accountId       String?
   account         MarketingAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   expiresAt       DateTime
+  /// Card page "Possible collaborations" text from the main AI pipeline, kept so it is not asked for again.
+  ideasReport     Json?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -3561,6 +3563,8 @@ model MarketingCard {
   followers       Int               @default(0)
   /// True when the handle came from the network's own sign-in, not typed.
   socialConnected Boolean           @default(false)
+  /// Card page "Possible collaborations" text from the main AI pipeline, kept so it is not asked for again.
+  ideasReport     Json?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
   shortLink       MarketingShortLink?
@@ -3670,6 +3674,8 @@ model IntakeSettings {
   /// Card page: optional "Connect Instagram, TikTok or YouTube" sign-in. Needs the marketing callback
   /// registered in each provider console, so it is off until that is done.
   socialConnectEnabled Boolean @default(false)
+  /// Card page: the main AI pipeline writes the idea text for the creator collaboration. Off by default.
+  cardAiIdeasEnabled Boolean @default(false)
   /// "Request introductions" on a saved brief, reviewed in Marketing admin.
   businessReviewEnabled Boolean @default(false)
   updatedBy         String   @default("")

@@ -78,6 +78,7 @@ export type IntakeSwitches = {
   businessIntakeEnabled: boolean;
   globalIntakeEnabled: boolean;
   socialConnectEnabled: boolean;
+  cardAiIdeasEnabled: boolean;
   /** "Request introductions" on saved briefs, reviewed in Marketing admin. */
   businessReviewEnabled: boolean;
   remindersPaused: boolean;
@@ -92,6 +93,7 @@ export const INTAKE_SWITCH_DEFAULTS: IntakeSwitches = {
   businessIntakeEnabled: false,
   globalIntakeEnabled: false,
   socialConnectEnabled: false,
+  cardAiIdeasEnabled: false,
   businessReviewEnabled: false,
   remindersPaused: false,
   reminderOfferCode: "",
@@ -117,6 +119,7 @@ export async function getIntakeSettings(): Promise<IntakeSettingsView> {
     businessIntakeEnabled: row?.businessIntakeEnabled ?? INTAKE_SWITCH_DEFAULTS.businessIntakeEnabled,
     globalIntakeEnabled: row?.globalIntakeEnabled ?? INTAKE_SWITCH_DEFAULTS.globalIntakeEnabled,
     socialConnectEnabled: row?.socialConnectEnabled ?? INTAKE_SWITCH_DEFAULTS.socialConnectEnabled,
+    cardAiIdeasEnabled: row?.cardAiIdeasEnabled ?? INTAKE_SWITCH_DEFAULTS.cardAiIdeasEnabled,
     businessReviewEnabled: row?.businessReviewEnabled ?? INTAKE_SWITCH_DEFAULTS.businessReviewEnabled,
     remindersPaused: row?.remindersPaused ?? INTAKE_SWITCH_DEFAULTS.remindersPaused,
     reminderOfferCode: row?.reminderOfferCode ?? INTAKE_SWITCH_DEFAULTS.reminderOfferCode,
@@ -144,6 +147,7 @@ export async function saveIntakeSettings(values: IntakeSettingsValues & IntakeSw
     businessIntakeEnabled: values.businessIntakeEnabled,
     globalIntakeEnabled: values.globalIntakeEnabled,
     socialConnectEnabled: values.socialConnectEnabled,
+    cardAiIdeasEnabled: values.cardAiIdeasEnabled,
     businessReviewEnabled: values.businessReviewEnabled,
     remindersPaused: values.remindersPaused,
     reminderOfferCode: values.reminderOfferCode,
@@ -153,7 +157,7 @@ export async function saveIntakeSettings(values: IntakeSettingsValues & IntakeSw
     create: { id: "default", ...data, updatedBy: actor },
     update: { ...data, updatedBy: actor },
   });
-  const keys = [...INTAKE_SETTING_KEYS, "cardIntakeEnabled", "demoAccountsEnabled", "influencerIntakeEnabled", "businessIntakeEnabled", "globalIntakeEnabled", "socialConnectEnabled", "businessReviewEnabled", "remindersPaused", "reminderOfferCode"] as const;
+  const keys = [...INTAKE_SETTING_KEYS, "cardIntakeEnabled", "demoAccountsEnabled", "influencerIntakeEnabled", "businessIntakeEnabled", "globalIntakeEnabled", "socialConnectEnabled", "cardAiIdeasEnabled", "businessReviewEnabled", "remindersPaused", "reminderOfferCode"] as const;
   const changed = keys.filter((key) => before[key] !== values[key]);
   if (changed.length) {
     await prisma.auditLog.create({
