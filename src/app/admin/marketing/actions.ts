@@ -1,0 +1,97 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireAdminAction } from "@/app/admin/guard";
+import { prisma } from "@/lib/db";
+import { renderMarketingEmail } from "@/lib/marketing/emails";
+import { INTAKE_SETTING_KEYS, parseIntakeSettings, parseOfferCode, saveIntakeSettings } from "@/lib/marketing/settings";
+import { deleteMarketingAccount, disableMarketingAccount, runMarketingSweep } from "@/lib/marketing/store";
+
+function back(path: string, params: Record<string, string>): never {
+  redirect(`${path}?${new URLSearchParams(params).toString()}`);
+}
+
+export async function actionSaveMarketingSettings(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const parsed = parseIntakeSettings(Object.fromEntries(INTAKE_SETTING_KEYS.map((key) => [key, formData.get(key)])));
+  if (!parsed.ok) back("/admin/marketing/settings", { error: parsed.problems.join(" ") });
+  const offer = parseOfferCode(formData.get("reminderOfferCode"));
+  if (!offer.ok) back("/admin/marketing/settings", { error: offer.problem });
+  if (offer.code) {
+    // Codes are stored upper case (normalizeDiscountCode). The offer is only shown in emails, never applied here.
+    const exists = await prisma.discountOffer.findFirst({ where: { normalizedCode: offer.code }, select: { id: true } }).catch(() => null);
+    if (!exists) back("/admin/marketing/settings", { error: `No discount code ${offer.code} exists. Create it under Discount codes first.` });
+  }
+  await saveIntakeSettings(
+    {
+      ...parsed.values,
+      cardIntakeEnabled: formData.get("cardIntakeEnabled") === "on",
+      remindersPaused: formData.get("remindersPaused") === "on",
+      reminderOfferCode: offer.code,
+    },
+    session.email,
+  );
+  revalidatePath("/admin/marketing/settings");
+  back("/admin/marketing/settings", { saved: "1" });
+}
+
+async function audit(actor: string, action: string, objectId: string) {
+  await prisma.auditLog
+    .create({ data: { actor, action, objectType: "MarketingAccount", objectId } })
+    .catch(() => undefined);
+}
+
+export async function actionDisableMarketingAccount(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const id = String(formData.get("id") ?? "");
+  await disableMarketingAccount(id).catch(() => undefined);
+  await audit(session.email, "marketing_account_disabled", id);
+  back("/admin/marketing/accounts", { done: "disabled" });
+}
+
+export async function actionDeleteMarketingAccount(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const id = String(formData.get("id") ?? "");
+  if (String(formData.get("confirm") ?? "") !== "delete") back("/admin/marketing/accounts", { error: "Type delete to confirm." });
+  await deleteMarketingAccount(id).catch(() => undefined);
+  await audit(session.email, "marketing_account_deleted", id);
+  back("/admin/marketing/accounts", { done: "deleted" });
+}
+
+export async function actionRunMarketingSweep() {
+  await requireAdminAction("marketing.edit");
+  const report = await runMarketingSweep();
+  back("/admin/marketing", { swept: JSON.stringify(report) });
+}
+
+export async function actionTestMarketingEmail(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const key = String(formData.get("key") ?? "");
+  const origin = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  let host = "localhost";
+  try {
+    host = new URL(origin).hostname;
+  } catch {
+    /* default */
+  }
+  const rendered = renderMarketingEmail(
+    key,
+    {
+      first_name: "Amara",
+      card_url: `${origin}/card-preview?name=example`,
+      card_link: "https://inflr.me/example",
+      finish_url: `${origin}/get-your-card?step=return`,
+      end_date: "2027-03-11",
+      delete_date: "2027-04-10",
+      offer_code: "WELCOME10",
+      unsubscribe_url: `${origin}/get-your-card?step=unsubscribe`,
+      support_url: `${origin}/support`,
+      verification_code: "123456",
+    },
+    [host],
+  );
+  const { sendMail } = await import("@/lib/mail");
+  const sent = await sendMail({ to: session.email, subject: `[Test] ${rendered.subject}`, text: rendered.text, html: rendered.html });
+  back("/admin/marketing/emails", sent.ok ? { sent: key } : { error: sent.error });
+}

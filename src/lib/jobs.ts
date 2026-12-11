@@ -233,6 +233,12 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await runPairingSweep();
     return;
   }
+  if (kind === "marketing_sweep") {
+    // Temporary marketing accounts: drafts, codes, moves to member accounts, day-90 disable, deletion and reminders.
+    const { runMarketingSweep } = await import("@/lib/marketing/store");
+    await runMarketingSweep();
+    return;
+  }
   if (kind === "collab_notification") {
     if (!data.to || !data.subject || !data.text) {
       throw new Error("Collaboration notification job is missing a recipient or copy.");

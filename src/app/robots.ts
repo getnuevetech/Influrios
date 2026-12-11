@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin", "/api", "/account", "/claim/", "/business/", "/creator", "/dashboard", "/collaboration/", "/payments", "/billing", "/myfiles", "/notifications"],
+        disallow: ["/admin", "/api", "/account", "/claim/", "/business/", "/creator", "/dashboard", "/collaboration/", "/payments", "/billing", "/myfiles", "/notifications", "/card-preview"],
       },
     ],
     sitemap: "https://influrios.com/sitemap.xml",

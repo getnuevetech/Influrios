@@ -28,6 +28,7 @@ export function InfluencerCardView({
   compact = false,
   hideCta = false,
   linkLabel = null,
+  qrSrc,
 }: {
   creator: SeedCreator;
   entitlements?: EntitlementLimits;
@@ -35,6 +36,8 @@ export function InfluencerCardView({
   compact?: boolean;
   hideCta?: boolean;
   linkLabel?: string | null;
+  /** Optional QR image address. Left out, the Card uses its own /api/qr image as before. */
+  qrSrc?: string;
 }) {
   const entitlements =
     entitlementOverride ??
@@ -129,7 +132,7 @@ export function InfluencerCardView({
           <div className={`relative mx-auto flex items-center justify-center rounded-2xl bg-white ${compact ? "mt-3 p-2" : "mt-4 p-3"}`} style={{ width: qrPx + 24 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={`/api/qr/${creator.slug}?size=512&logo=1&v=2`}
+              src={qrSrc ?? `/api/qr/${creator.slug}?size=512&logo=1&v=2`}
               alt={`${creator.displayName} Influrios QR code`}
               width={qrPx}
               height={qrPx}

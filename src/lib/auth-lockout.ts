@@ -12,6 +12,7 @@ export type AuthLockScope =
   | "account-verify"
   | "claim-verify"
   | "password-reset"
+  | "intake-code"
   | "intelligence-export";
 
 type Bucket = {

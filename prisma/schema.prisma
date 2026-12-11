@@ -3463,3 +3463,190 @@ model PeerCollaborationMember {
   @@index([userId])
   @@index([paymentRef])
 }
+
+// ---------------------------------------------------------------------------
+// Marketing intakes (growth landing pages). A separate marketing store: no row
+// here points at a main account, Card or short link, and deleting these rows
+// never touches the main tables.
+// ---------------------------------------------------------------------------
+
+/// A Card being built on /get-your-card before the visitor saves it with an email code. Unsaved drafts are deleted after the guest draft window.
+model MarketingCardDraft {
+  id              String            @id @default(cuid())
+  /// Hash of the guest browser id. Only that browser can read or save the draft.
+  guestKeyHash    String
+  ipHash          String            @default("")
+  displayName     String
+  platform        String
+  handle          String
+  avatarUrl       String            @default("")
+  specialty       String            @default("")
+  locationCity    String            @default("")
+  locationCountry String            @default("")
+  source          String            @default("")
+  campaign        String            @default("")
+  medium          String            @default("")
+  /// Set once the draft is saved into a temporary account.
+  accountId       String?
+  account         MarketingAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  expiresAt       DateTime
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([guestKeyHash, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([expiresAt])
+}
+
+/// A temporary marketing account. It is not a member account and cannot sign in anywhere outside the marketing pages.
+model MarketingAccount {
+  id              String                  @id @default(cuid())
+  /// influencer | business
+  kind            String                  @default("influencer")
+  /// Needed to send the reminders. Deleted with the account.
+  email           String
+  emailHash       String                  @unique
+  displayName     String                  @default("")
+  /// temporary | disabled
+  stage           String                  @default("temporary")
+  startedAt       DateTime                @default(now())
+  /// UTC end of the temporary window, fixed when it starts.
+  endsAt          DateTime
+  disabledAt      DateTime?
+  /// Every marketing row for this account is deleted after this time.
+  deleteAfter     DateTime
+  /// The claim draft opened by "Finish signup", used to find the new member Card.
+  claimDraftId    String                  @default("")
+  claimSlug       String                  @default("")
+  finishStartedAt DateTime?
+  source          String                  @default("")
+  campaign        String                  @default("")
+  medium          String                  @default("")
+  lastSeenAt      DateTime?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  card            MarketingCard?
+  drafts          MarketingCardDraft[]
+  sessions        MarketingSession[]
+  emailSends      MarketingEmailSend[]
+
+  @@index([stage, endsAt])
+  @@index([deleteAfter])
+}
+
+/// The temporary Card. Its name is also its short link name (inflr.me/{name}).
+model MarketingCard {
+  id              String              @id @default(cuid())
+  accountId       String              @unique
+  account         MarketingAccount    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name            String              @unique
+  displayName     String
+  platform        String
+  handle          String
+  avatarUrl       String              @default("")
+  specialty       String              @default("")
+  locationCity    String              @default("")
+  locationCountry String              @default("")
+  /// live | disabled
+  status          String              @default("live")
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  shortLink       MarketingShortLink?
+}
+
+/// The temporary Card's short link. Resolved only when no main short link has the same name.
+model MarketingShortLink {
+  id        String        @id @default(cuid())
+  cardId    String        @unique
+  card      MarketingCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  slug      String        @unique
+  visits    Int           @default(0)
+  createdAt DateTime      @default(now())
+}
+
+/// Sign-in on the marketing pages only. The cookie holds a random token; only its hash is stored.
+model MarketingSession {
+  id        String           @id @default(cuid())
+  accountId String
+  account   MarketingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tokenHash String           @unique
+  expiresAt DateTime
+  createdAt DateTime         @default(now())
+
+  @@index([accountId])
+}
+
+/// One-time email code. Only a hash of the code is stored.
+model MarketingCode {
+  id           String    @id @default(cuid())
+  /// card_save | card_return
+  purpose      String
+  /// The draft (card_save) or the email hash (card_return) the code is for.
+  subjectId    String
+  email        String
+  emailHash    String
+  codeHash     String
+  attempts     Int       @default(0)
+  /// Hash of the browser that asked. A code entered in another browser is refused.
+  guestKeyHash String    @default("")
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([purpose, subjectId, createdAt])
+  @@index([emailHash, createdAt])
+  @@index([expiresAt])
+}
+
+/// One row per reminder email. The unique key stops a second send of the same email.
+model MarketingEmailSend {
+  id        String           @id @default(cuid())
+  accountId String
+  account   MarketingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  emailKey  String
+  /// sent | skipped | failed
+  status    String           @default("sent")
+  detail    String           @default("")
+  createdAt DateTime         @default(now())
+
+  @@unique([accountId, emailKey])
+}
+
+/// Opt-out for the signup reminders only, by email hash. Expiry and recovery notices are service messages.
+model MarketingEmailPreference {
+  emailHash String   @id
+  reminders Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+/// Marketing funnel milestones. Never holds an email, handle or code.
+model MarketingEvent {
+  id        String   @id @default(cuid())
+  /// card | influencer | business | global
+  funnel    String
+  eventType String
+  dedupeKey String?  @unique
+  source    String   @default("")
+  campaign  String   @default("")
+  medium    String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([funnel, eventType, createdAt])
+}
+
+/// Switches, retention and AI limits for the marketing pages. One row, edited in Marketing admin.
+model IntakeSettings {
+  id                String   @id @default("default")
+  cardIntakeEnabled Boolean  @default(false)
+  guestDraftDays    Int      @default(7)
+  temporaryDays     Int      @default(90)
+  recoveryDays      Int      @default(30)
+  aiTimeoutMs       Int      @default(12000)
+  aiMaxTokens       Int      @default(1500)
+  aiDailyRuns       Int      @default(500)
+  /// Optional existing discount code shown in the signup reminders. Blank shows none.
+  reminderOfferCode String   @default("")
+  remindersPaused   Boolean  @default(false)
+  updatedBy         String   @default("")
+  updatedAt         DateTime @updatedAt
+}

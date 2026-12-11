@@ -513,6 +513,13 @@ async function resolveShortRequestFromStore(
   const provisioned = await provisionByPublicSlug(slug);
   if (provisioned) return finishSlug(provisioned, allowed, settings.canonicalOrigin, "destination", hints);
 
+  // Marketing fallback: a temporary Card made on /get-your-card. Runs only when no main link matched.
+  const { marketingShortLinkTarget } = await import("@/lib/marketing/store");
+  const marketing = await marketingShortLinkTarget(slug, settings.canonicalOrigin).catch(() => null);
+  if (marketing) {
+    return { kind: "redirect", ...redirectCacheFor("destination"), location: marketing, shortLinkId: "", eventType: "marketing_card" };
+  }
+
   return { kind: "page", status: 404, title: "Link not found", message: "That Influrios short link does not exist." };
 }
 

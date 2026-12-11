@@ -47,6 +47,7 @@ const MODULE_PATH: Record<AdminModule, string> = {
   payouts: "/admin/marketplace",
   support: "/admin/support",
   wallet: "/admin/wallet",
+  marketing: "/admin/marketing",
 };
 
 /** Gate an admin page when any one of the modules is enough. */
