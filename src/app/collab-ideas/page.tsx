@@ -11,6 +11,9 @@ import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
 import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { demoExamples } from "@/lib/marketing/examples";
+import { CollabPhotoCard } from "@/components/marketing/collab-photo-card";
+import { photoPicker } from "@/lib/marketing/result-photos";
+import { resolveCountry } from "@/lib/countries";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionFindIdeas,
@@ -43,6 +46,10 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 
 const LIME = "bg-[#D7F53A] text-[#1E0B2B] hover:bg-[#E3FA6B]";
 const CANVAS = "bg-[radial-gradient(120%_80%_at_80%_0%,#7A1E8C_0%,#3A0B4D_45%,#1E0B2B_100%)] text-white";
+/** Board 02's glow, in board 03's magenta. */
+const RESULT_CANVAS =
+  "bg-[radial-gradient(70%_55%_at_12%_8%,#8E1F9E_0%,transparent_60%),radial-gradient(70%_55%_at_92%_12%,#6D28D9_0%,transparent_55%),linear-gradient(180deg,#3A0B4D_0%,#25093A_55%,#1A0629_100%)] text-white";
+const LIGHT_INPUT = "w-full rounded-xl border border-[#C9C2DA] bg-white px-4 py-3 text-base text-[#2A1240] outline-none placeholder:text-[#7C6A91] focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/25";
 const fieldBox = "flex items-center gap-3 rounded-2xl bg-white/95 px-4 py-2.5 text-[#2A1240] shadow-sm focus-within:ring-2 focus-within:ring-[#D7F53A]";
 const control = "w-full bg-transparent text-base font-medium text-[#2A1240] outline-none placeholder:text-[#7C6A91]";
 
@@ -206,68 +213,64 @@ function initials(handle: string) {
   return handle.replace(/^@/, "").slice(0, 2).toUpperCase();
 }
 
-function IdeaCardView({ card, visitor, saved, intakeId }: { card: IdeaCard; visitor: string; saved: boolean; intakeId: string }) {
+function IdeaCardView({ card, visitor, image, saved, intakeId }: { card: IdeaCard; visitor: string; image: string; saved: boolean; intakeId: string }) {
+  const business = card.partner.kind === "business";
+  const action = saved ? (
+    <form action={actionIdeasFinishSignup}>
+      <input type="hidden" name="r" value={intakeId} />
+      <button type="submit" className={`w-full rounded-xl px-4 py-2.5 font-bold ${LIME}`}>
+        Make this real
+      </button>
+    </form>
+  ) : (
+    <a href="#save" className={`block w-full rounded-xl px-4 py-2.5 text-center font-bold ${LIME}`}>
+      Make this real
+    </a>
+  );
   return (
-    <li className="flex flex-col rounded-3xl bg-white p-5 text-[#2A1240] shadow-lg">
-      <div className="flex items-center gap-2">
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#2A1240] text-sm font-bold text-[#D7F53A]" aria-hidden>
-          {initials(visitor)}
+    <CollabPhotoCard
+      image={image}
+      kind={business ? "Brand deal" : "Creator collab"}
+      title={card.title}
+      pairing={card.pairing}
+      meta={[card.partner.field, card.partner.place].filter(Boolean).join(" · ")}
+      you={{ initials: initials(visitor) }}
+      partnerImage={card.partner.image}
+      idea={card.idea}
+      chips={card.deliverables}
+      facts={[
+        ["Timeline", card.timeline],
+        ["Budget", card.budget],
+      ]}
+      why={card.why.join(" · ")}
+      action={action}
+    />
+  );
+}
+
+/** Board 02's Card, worded for this page: who the ideas are for. */
+function ProfileCard({ handle, specialty, place, platform }: { handle: string; specialty: string; place: string; platform: string }) {
+  return (
+    <div className="w-full max-w-[16rem] shrink-0 rounded-3xl bg-gradient-to-b from-[#5B21B6] via-[#3B0F7A] to-[#1E0B3B] p-6 text-center shadow-2xl shadow-black/40 ring-2 ring-[#A78BFA]/60">
+      <p className="text-sm font-semibold tracking-wide text-white/80">Your profile</p>
+      <span className="mx-auto mt-4 flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#D7F53A] to-[#A3E635] font-display text-3xl font-extrabold text-[#1E0B2B] ring-4 ring-[#A78BFA]/70" aria-hidden>
+        {initials(handle)}
+      </span>
+      <p className="mt-4 truncate font-display text-2xl font-bold">{handle}</p>
+      <p className="mt-1 text-sm text-white/80">{platform}</p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-white/90">
+        <span className="inline-flex items-center gap-1 [&_svg]:h-4 [&_svg]:w-4">
+          <Icon name="spark" />
+          {specialty}
         </span>
-        <span className="text-lg font-bold text-[#8B2BE2]" aria-hidden>
-          ×
-        </span>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={card.partner.image} alt="" width={48} height={48} className="h-12 w-12 rounded-full" />
-        <div className="min-w-0 pl-1">
-          <p className="truncate font-semibold">{card.pairing}</p>
-          <p className="truncate text-xs text-[#6B5A80]">
-            {card.partner.field} · {card.partner.place}
-          </p>
-        </div>
-      </div>
-      <h3 className="mt-4 font-display text-xl font-bold leading-snug">{card.title}</h3>
-      <p className="mt-1 text-sm">{card.idea}</p>
-      <dl className="mt-3 space-y-2 text-sm">
-        <div>
-          <dt className="font-semibold">Deliverables</dt>
-          <dd>
-            <ul className="list-inside list-disc text-[#3D2A55]">
-              {card.deliverables.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Timeline</dt>
-          <dd className="text-[#3D2A55]">{card.timeline}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Budget</dt>
-          <dd className="text-[#3D2A55]">{card.budget}</dd>
-        </div>
-        {card.why.length ? (
-          <div>
-            <dt className="font-semibold">Why it fits</dt>
-            <dd className="text-[#3D2A55]">{card.why.join(" · ")}</dd>
-          </div>
+        {place ? (
+          <span className="inline-flex items-center gap-1 [&_svg]:h-4 [&_svg]:w-4">
+            <Icon name="pin" />
+            {place}
+          </span>
         ) : null}
-      </dl>
-      <div className="mt-auto pt-4">
-        {saved ? (
-          <form action={actionIdeasFinishSignup}>
-            <input type="hidden" name="r" value={intakeId} />
-            <button type="submit" className={`w-full rounded-xl px-4 py-2.5 font-bold ${LIME}`}>
-              Make this real
-            </button>
-          </form>
-        ) : (
-          <a href="#save" className={`block w-full rounded-xl px-4 py-2.5 text-center font-bold ${LIME}`}>
-            Make this real
-          </a>
-        )}
       </div>
-    </li>
+    </div>
   );
 }
 
@@ -351,118 +354,141 @@ export default async function CollabIdeasPage({ searchParams }: { searchParams: 
   const saved = Boolean(intake.accountId && account && intake.accountId === account.id);
   const members = saved ? await memberMatchesFor(intake) : [];
   const visitor = `@${intake.handle}`;
-  const cardHref = `/get-your-card?${new URLSearchParams({ platform: intake.platform, handle: intake.handle, specialty: intake.specialty, country: intake.country, city: intake.city }).toString()}`;
+  const query = new URLSearchParams({ platform: intake.platform, handle: intake.handle, specialty: intake.specialty, country: intake.country, city: intake.city }).toString();
+  const cardHref = `/get-your-card?${query}`;
+  const photo = photoPicker(await activeDemoProfiles().catch(() => []), intake.specialty);
+  // Brand deals and creator collaborations alternate, as on the Card result (board 02).
+  const brands = cards.filter((card) => card.partner.kind === "business");
+  const creators = cards.filter((card) => card.partner.kind !== "business");
+  const ordered = Array.from({ length: Math.max(brands.length, creators.length) }, (_, index) => [brands[index], creators[index]])
+    .flat()
+    .filter((card): card is IdeaCard => Boolean(card));
+  const place = [intake.city, resolveCountry(intake.country)?.name ?? intake.country].filter(Boolean).join(", ");
+  const platformName = IDEAS_PLATFORMS.find(([value]) => value === intake.platform)?.[1] ?? intake.platform;
 
   return (
-    <section className={CANVAS}>
-      <div className="mx-auto max-w-[90rem] space-y-8 px-4 py-12 sm:px-6">
-        <div className="space-y-2">
-          <p className="text-sm font-semibold uppercase tracking-wider text-[#D7F53A]">
-            {visitor} · {specialtyLabel(intake.specialty)}
-          </p>
-          <h1 className="font-display text-4xl font-extrabold sm:text-5xl">{result.title}</h1>
-          <p className="text-lg text-white/85">{result.line}</p>
+    <section className={`${RESULT_CANVAS} relative overflow-hidden`}>
+      <div className="relative mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6">
+        {/* Board 02 layout: title with its pill, the profile card beside the save panel, then photo ideas. */}
+        <div className="flex flex-wrap items-center justify-center gap-4 text-center">
+          <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">Collaboration ideas for {visitor}</h1>
+          <span className="rounded-full bg-[#F3E8FF] px-4 py-1.5 text-sm font-bold text-[#3A0B4D]">{saved ? "Saved" : "Private preview"}</span>
         </div>
         <ErrorNote message={error && !one(params, "step") ? error : ""} />
-        {cards.length ? (
-          <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {cards.map((card) => (
-              <IdeaCardView key={card.partner.id} card={card} visitor={visitor} saved={saved} intakeId={intake.id} />
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-2xl bg-white/10 p-5 text-white/85">
-            We are lining up partners for {specialtyLabel(intake.specialty).toLowerCase()}. Save your search and we will email you when they are ready.
-          </p>
-        )}
-        <Members members={members} />
 
-        <div id="save" className="max-w-2xl scroll-mt-24 space-y-4 rounded-3xl bg-white p-6 text-[#2A1240] shadow-xl">
-          {saved && account ? (
-            <>
-              {step === "saved" ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Your ideas are saved.</p> : null}
-              <h2 className="font-display text-2xl font-bold">Make these collaborations real</h2>
-              <p className="text-sm text-[#4B3A60]">
-                Your ideas are saved for {Math.max(0, daysLeft(account.endsAt, new Date()))} more days. Return before your temporary account expires.
-              </p>
-              {one(params, "later") ? null : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <form action={actionIdeasFinishSignup}>
+        <div className="mt-8 flex flex-col items-center justify-center gap-8 md:flex-row md:items-start">
+          <ProfileCard handle={visitor} specialty={specialtyLabel(intake.specialty)} place={place} platform={platformName} />
+          <div id="save" className="w-full max-w-md scroll-mt-24 space-y-4 rounded-3xl bg-[#F4F1FB] p-7 text-[#2A1240] shadow-2xl shadow-black/30 sm:p-9">
+            {saved && account ? (
+              <>
+                {step === "saved" ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Your ideas are saved.</p> : null}
+                <h2 className="font-display text-3xl font-bold">Make these real</h2>
+                <p className="text-sm text-[#4B3A60]">
+                  Your ideas are saved for {Math.max(0, daysLeft(account.endsAt, new Date()))} more days. Return before your temporary account expires.
+                </p>
+                {one(params, "later") ? null : (
+                  <>
+                    <form action={actionIdeasFinishSignup}>
+                      <input type="hidden" name="r" value={intake.id} />
+                      <button type="submit" className={`w-full rounded-2xl px-6 py-3.5 text-lg font-bold ${LIME}`}>
+                        Finish signup
+                      </button>
+                    </form>
+                    <Link href={`/collab-ideas?r=${intake.id}&later=1#save`} className="block text-center text-sm font-semibold text-[#6D28D9] underline">
+                      Maybe later
+                    </Link>
+                  </>
+                )}
+                {account.card ? (
+                  <p className="text-center text-sm">
+                    <Link href={`/card-preview?name=${account.card.name}`} className="font-semibold text-[#6D28D9] underline">
+                      See my Influrios Card
+                    </Link>
+                  </p>
+                ) : settings.cardIntakeEnabled ? (
+                  <p className="text-center text-sm">
+                    Want one link for all your socials?{" "}
+                    <Link href={cardHref} className="font-semibold text-[#6D28D9] underline">
+                      Create my Card
+                    </Link>
+                  </p>
+                ) : null}
+                <form action={actionIdeasSignOut} className="text-center">
+                  <button type="submit" className="text-xs text-[#6B5A80] underline">
+                    Sign out of this page
+                  </button>
+                </form>
+              </>
+            ) : (
+              <>
+                <h2 className="font-display text-3xl font-bold">Save my ideas</h2>
+                <ErrorNote message={one(params, "step") || one(params, "member") ? error : ""} />
+                {one(params, "member") ? (
+                  <p className="rounded-xl border border-[#C9C2DA] bg-white p-4 text-sm">
+                    This email already has an Influrios account.{" "}
+                    <Link href="/login" className="font-semibold text-[#6D28D9] underline">
+                      Sign in
+                    </Link>{" "}
+                    to find collaborators there.
+                  </p>
+                ) : step === "code" ? (
+                  <form action={actionSaveIdeas} className="space-y-3">
                     <input type="hidden" name="r" value={intake.id} />
-                    <button type="submit" className="btn-primary">
-                      Finish signup
+                    <p className="text-sm text-[#4B3A60]">We sent a 6-digit code to your email.</p>
+                    <input id="ci-save-code" name="code" inputMode="numeric" autoComplete="one-time-code" required placeholder="6-digit code" aria-label="Code from your email" className={LIGHT_INPUT} />
+                    <button type="submit" className={`w-full rounded-2xl px-6 py-3.5 text-lg font-bold ${LIME}`}>
+                      Verify email
+                    </button>
+                    <Link href={`/collab-ideas?r=${intake.id}#save`} className="block text-center text-sm text-[#6B5A80] underline">
+                      Send a new code
+                    </Link>
+                  </form>
+                ) : (
+                  <form action={actionSendIdeasCode} className="space-y-3">
+                    <input type="hidden" name="r" value={intake.id} />
+                    <input id="ci-save-email" name="email" type="email" autoComplete="email" required placeholder="Email address" aria-label="Email" className={LIGHT_INPUT} />
+                    <button type="submit" className={`w-full rounded-2xl px-6 py-3.5 text-lg font-bold ${LIME}`}>
+                      Email me a verification code
                     </button>
                   </form>
-                  <Link href={`/collab-ideas?r=${intake.id}&later=1#save`} className="btn-secondary">
-                    Maybe later
-                  </Link>
-                </div>
-              )}
-              {account.card ? (
-                <p className="text-sm">
-                  <Link href={`/card-preview?name=${account.card.name}`} className="font-semibold text-violet underline">
-                    See my Influrios Card
-                  </Link>
-                </p>
-              ) : settings.cardIntakeEnabled ? (
-                <p className="text-sm">
-                  Want one link for all your socials?{" "}
-                  <Link href={cardHref} className="font-semibold text-violet underline">
-                    Create my Card
-                  </Link>
-                </p>
-              ) : null}
-              <form action={actionIdeasSignOut}>
-                <button type="submit" className="text-xs text-[#6B5A80] underline">
-                  Sign out of this page
-                </button>
-              </form>
-            </>
+                )}
+                <p className="text-center text-sm text-[#4B3A60]">Your temporary account lasts {settings.temporaryDays} days.</p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-14">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">{result.title}</h2>
+              <p className="mt-1 text-white/75">{result.line}</p>
+            </div>
+            <Link href={`/collab-ideas?${query}`} className="inline-flex items-center justify-center rounded-2xl border-2 border-white/60 px-5 py-3 text-base font-semibold text-white hover:bg-white/10">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden className="mr-2">
+                <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+                <circle cx="16" cy="7" r="2" />
+                <circle cx="10" cy="17" r="2" />
+              </svg>
+              Refine ideas
+            </Link>
+          </div>
+          {ordered.length ? (
+            <ul className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+              {ordered.map((card) => (
+                <IdeaCardView key={card.partner.id} card={card} visitor={visitor} image={photo(card.partner.id)} saved={saved} intakeId={intake.id} />
+              ))}
+            </ul>
           ) : (
-            <>
-              <h2 className="font-display text-2xl font-bold">Save my ideas</h2>
-              <p className="text-sm text-[#4B3A60]">
-                Free. We keep them for {settings.temporaryDays} days in a temporary account, and email you a link back.
-              </p>
-              <ErrorNote message={one(params, "step") || one(params, "member") ? error : ""} />
-              {one(params, "member") ? (
-                <p className="rounded-xl border border-border p-4 text-sm">
-                  This email already has an Influrios account.{" "}
-                  <Link href="/login" className="font-semibold text-violet underline">
-                    Sign in
-                  </Link>{" "}
-                  to find collaborators there.
-                </p>
-              ) : step === "code" ? (
-                <form action={actionSaveIdeas} className="space-y-3">
-                  <input type="hidden" name="r" value={intake.id} />
-                  <label htmlFor="ci-save-code" className="block text-sm font-semibold">
-                    Code from your email
-                  </label>
-                  <input id="ci-save-code" name="code" inputMode="numeric" autoComplete="one-time-code" required className="w-full rounded-xl border border-border px-3 py-2" />
-                  <button type="submit" className={`w-full rounded-xl px-4 py-3 font-bold ${LIME}`}>
-                    Verify email
-                  </button>
-                  <Link href={`/collab-ideas?r=${intake.id}#save`} className="block text-center text-sm text-[#6B5A80] underline">
-                    Send a new code
-                  </Link>
-                </form>
-              ) : (
-                <form action={actionSendIdeasCode} className="space-y-3">
-                  <input type="hidden" name="r" value={intake.id} />
-                  <label htmlFor="ci-save-email" className="block text-sm font-semibold">
-                    Email
-                  </label>
-                  <input id="ci-save-email" name="email" type="email" autoComplete="email" required className="w-full rounded-xl border border-border px-3 py-2" />
-                  <button type="submit" className={`w-full rounded-xl px-4 py-3 font-bold ${LIME}`}>
-                    Email me a verification code
-                  </button>
-                </form>
-              )}
-            </>
+            <p className="mt-6 rounded-2xl bg-white/10 p-5 text-white/85">
+              We are lining up partners for {specialtyLabel(intake.specialty).toLowerCase()}. Save your search and we will email you when they are ready.
+            </p>
           )}
         </div>
-        <Link href="/collab-ideas" className="inline-block text-sm text-white/80 underline">
+        <div className="mt-10">
+          <Members members={members} />
+        </div>
+        <Link href="/collab-ideas" className="mt-10 inline-block text-sm text-white/80 underline">
           Search again
         </Link>
       </div>

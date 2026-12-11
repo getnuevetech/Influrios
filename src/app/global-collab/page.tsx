@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CountrySelect } from "@/components/country-select";
-import { CONCEPT_LANGUAGES, CONTENT_FORMATS, countryLabel, formatLabel, type ConceptPlan } from "@/lib/marketing/concept";
+import { CONCEPT_LANGUAGES, CONTENT_FORMATS, countryLabel, formatLabel } from "@/lib/marketing/concept";
 import { conceptForOwner, conceptResult } from "@/lib/marketing/concept-store";
 import { POSSIBLE_COLLABORATIONS_LINE, POSSIBLE_COLLABORATIONS_TITLE, type PossiblePartner } from "@/lib/marketing/demo";
 import { IDEAS_PLATFORMS } from "@/lib/marketing/ideas";
 import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import type { OpportunityReport } from "@/lib/pairing-groups";
 import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
 import { getLandingContent } from "@/lib/marketing/content";
+import { CollabPhotoCard } from "@/components/marketing/collab-photo-card";
+import { activeDemoProfiles } from "@/lib/marketing/demo-store";
+import { photoPicker } from "@/lib/marketing/result-photos";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionConceptFinishSignup,
@@ -75,9 +77,9 @@ function Brush({ className }: { className: string }) {
   return <span aria-hidden className={`pointer-events-none absolute hidden h-6 lg:block -rotate-[28deg] rounded-full opacity-90 ${className}`} style={{ background: `linear-gradient(90deg, transparent, ${CORAL} 30%, ${CORAL} 70%, transparent)` }} />;
 }
 
-function CityTag({ name, className }: { name: string; className: string }) {
+function CityTag({ name, className, style }: { name: string; className: string; style?: React.CSSProperties }) {
   return (
-    <span className={`absolute flex flex-col items-center ${className}`} aria-hidden>
+    <span className={`absolute flex flex-col items-center ${className}`} style={style} aria-hidden>
       <span className="flex h-6 w-6 items-center sm:h-8 sm:w-8 justify-center rounded-full bg-[#8B5CF6] ring-4 ring-white/80">
         <span className="h-2.5 w-2.5 rounded-full bg-white" />
       </span>
@@ -222,77 +224,80 @@ async function Entry({ error, params }: { error: string; params: Params }) {
 }
 
 function initials(name: string) {
-  return name.startsWith("@") ? name.slice(1, 3).toUpperCase() : "You";
+  return name.startsWith("@") ? name.slice(1, 3).toUpperCase() : "Y";
 }
 
-function RoleCard({ country, partner, you, idea }: { country: string; partner: PossiblePartner | null; you: string; idea: string }) {
+/** The concept title with its count word underlined in coral, as board 05 does with "three". */
+function ConceptTitle({ text }: { text: string }) {
+  const parts = text.split(/(\b(?:two|three|one weekend)\b)/i);
   return (
-    <li className="flex flex-col rounded-3xl bg-white p-5 text-[#24093A] shadow-lg">
-      <span className="self-start -rotate-2 px-3 py-0.5 font-display text-lg font-extrabold" style={{ background: CORAL }}>
-        {country}
-      </span>
-      {partner ? (
-        <>
-          <div className="mt-4 flex items-center gap-2">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#24093A] text-xs font-bold text-[#D7F53A]" aria-hidden>
-              {initials(you)}
-            </span>
-            <span className="text-lg font-bold text-[#8B2BE2]" aria-hidden>
-              ×
-            </span>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={partner.image} alt="" width={48} height={48} className="h-12 w-12 shrink-0 rounded-full" />
-            <div className="min-w-0 pl-1">
-              <p className="truncate font-semibold">You × {partner.handle}</p>
-              <p className="truncate text-xs text-[#6B5A80]">
-                {partner.field} · {partner.place}
-              </p>
-            </div>
-          </div>
-          <p className="mt-3 text-sm">{idea}</p>
-          {partner.reasons.length ? <p className="mt-3 text-xs text-[#4B3A60]">Why it fits: {partner.reasons.join(" · ")}</p> : null}
-        </>
-      ) : (
-        <p className="mt-4 text-sm text-[#4B3A60]">This role is still open. Partners in {country} appear here as influencers there join Influrios.</p>
+    <h1 className="font-display text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-6xl xl:text-7xl">
+      {parts.map((part, index) =>
+        /^(two|three|one weekend)$/i.test(part) ? (
+          <span key={index} className="underline decoration-[6px] underline-offset-[10px]" style={{ textDecorationColor: CORAL }}>
+            {part}
+          </span>
+        ) : (
+          part
+        ),
       )}
-    </li>
+    </h1>
   );
 }
 
-function PlanPanel({ plan, report, home, language, format }: { plan: ConceptPlan; report: OpportunityReport | null; home: string; language: string; format: string }) {
+/** Board 05's slanted photo strip: one panel per place, joined by the dashed route. */
+function RouteStrip({ stops }: { stops: { name: string; image: string }[] }) {
+  const n = stops.length;
   return (
-    <div className="space-y-4 rounded-3xl bg-white/[0.07] p-6 ring-1 ring-white/15">
-      <span className="inline-block rounded-full bg-[#4C1D95] px-4 py-1 text-sm font-bold">Your concept</span>
-      <h2 className="font-display text-3xl font-extrabold">{plan.title}</h2>
-      <p className="text-white/85">{plan.summary}</p>
-      {report?.source === "provider" && report.contentIdeas[0] ? <p className="text-white/85">{report.contentIdeas[0]}</p> : null}
-      <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="font-semibold text-[#D7F53A]">Countries</dt>
-          <dd className="text-white/85">{[home, ...plan.roles.map((role) => role.countryName)].join(" · ")}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold text-[#D7F53A]">Language and format</dt>
-          <dd className="text-white/85">
-            {language} · {format}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-semibold text-[#D7F53A]">Deliverables</dt>
-          <dd>
-            <ul className="list-inside list-disc text-white/85">
-              {plan.deliverables.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </dd>
-        </div>
-        <div>
-          <dt className="font-semibold text-[#D7F53A]">Timeline</dt>
-          <dd className="text-white/85">{plan.timeline}</dd>
-        </div>
-      </dl>
+    <div className="relative aspect-[1852/1060] w-full overflow-hidden">
+      {stops.map((stop, index) => {
+        const left = (index / n) * 100;
+        const right = ((index + 1) / n) * 100;
+        const slant = 6;
+        const clip = `polygon(${index === 0 ? left + slant : left + slant}% 0, ${right + (index === n - 1 ? 0 : slant)}% 0, ${right}% 100%, ${left}% 100%)`;
+        return (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={stop.name} src={stop.image} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ clipPath: clip, objectPosition: `${(index / Math.max(1, n - 1)) * 100}% 40%` }} />
+        );
+      })}
+      {stops.slice(1).map((stop, index) => {
+        const x = ((index + 1) / n) * 100;
+        return <span key={stop.name} aria-hidden className="absolute inset-y-0 w-2 bg-[#24093A]" style={{ left: `${x}%`, transform: "skewX(-3.4deg) translateX(-50%)", transformOrigin: "bottom" }} />;
+      })}
+      <div className="absolute inset-0 bg-gradient-to-t from-[#24093A]/70 via-transparent to-transparent" />
+      <svg className="absolute inset-x-[10%] bottom-[18%] h-16 w-[80%]" viewBox="0 0 600 60" fill="none" preserveAspectRatio="none" aria-hidden>
+        <path d="M0 30 C 80 0, 150 60, 230 30 S 380 0, 460 30 S 560 55, 600 25" stroke="#A78BFA" strokeWidth="5" strokeDasharray="12 10" strokeLinecap="round" />
+      </svg>
+      {stops.map((stop, index) => (
+        <CityTag key={stop.name} name={stop.name} className="bottom-[5%] -translate-x-1/2" style={{ left: `${((index + 0.5) / n) * 100}%` }} />
+      ))}
     </div>
+  );
+}
+
+function RoleCard({ tag, partner, you, idea, image, business }: { tag: string; partner: PossiblePartner | null; you: string; idea: string; image: string; business?: boolean }) {
+  if (!partner)
+    return (
+      <li className="flex min-h-[20rem] flex-col items-start justify-center gap-4 rounded-3xl border-2 border-dashed border-white/25 p-6">
+        <span className="-rotate-3 px-3 py-0.5 font-display text-lg font-extrabold text-[#24093A]" style={{ background: CORAL }}>
+          {tag}
+        </span>
+        <p className="text-white/80">This role is still open. Partners in {tag} appear here as influencers there join Influrios.</p>
+      </li>
+    );
+  return (
+    <CollabPhotoCard
+      image={image}
+      kind={business ? "Brand partner" : "Creator partner"}
+      tag={tag}
+      title={business ? partner.displayName : `${partner.displayName.split(" ")[0]} in ${partner.place.split(", ")[0]}`}
+      pairing={`You × ${business ? partner.displayName : partner.handle}`}
+      meta={[partner.field, partner.place].filter(Boolean).join(" · ")}
+      you={{ initials: initials(you) }}
+      partnerImage={partner.image}
+      idea={idea}
+      why={partner.reasons.join(" · ")}
+    />
   );
 }
 
@@ -347,34 +352,67 @@ export default async function GlobalCollabPage({ searchParams }: { searchParams:
   const home = countryLabel(concept.homeCountry);
   const field = specialtyLabel(concept.specialty).toLowerCase();
   const format = formatLabel(concept.format).toLowerCase();
+  const photo = photoPicker(await activeDemoProfiles().catch(() => []), concept.specialty);
+  const homeImage = photo("", [concept.specialty]);
+  const roleImages = plan.roles.map((role) => (role.partner ? photo(role.partner.id) : photo("", ["travel"])));
+  const businessImage = plan.business ? photo(plan.business.id) : "";
+  const stops = [{ name: home, image: homeImage }, ...plan.roles.map((role, index) => ({ name: role.countryName, image: roleImages[index]! }))];
 
   return (
-    <section className={CANVAS}>
-      <div className="mx-auto max-w-[90rem] space-y-8 px-4 py-12 sm:px-6">
-        <div className="space-y-2">
-          <p className="text-sm font-semibold uppercase tracking-wider text-[#D7F53A]">
-            {home} → {plan.roles.map((role) => role.countryName).join(" + ")} · {specialtyLabel(concept.specialty)}
-          </p>
-          <h1 className="font-display text-4xl font-extrabold sm:text-5xl">
-            Create across <span style={{ color: CORAL }}>borders</span>
-          </h1>
+    <section className="relative overflow-hidden text-white" style={{ background: PLUM }}>
+      <Brush className="-left-10 top-16 w-72" />
+      <Brush className="-right-10 top-[42rem] w-80" />
+      <div className="relative mx-auto max-w-[90rem] space-y-12 px-4 py-12 sm:px-8">
+        {/* Board 05 layout: the concept as the headline, the countries as a slanted photo route. */}
+        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,34rem)_1fr]">
+          <div className="relative z-10 space-y-5">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#D7F53A]">
+              {home} → {plan.roles.map((role) => role.countryName).join(" + ")} · {specialtyLabel(concept.specialty)}
+            </p>
+            <span className="inline-block rounded-full bg-[#4C1D95] px-5 py-1.5 text-lg font-bold">{saved ? "Your saved concept" : "Your concept"}</span>
+            <ConceptTitle text={plan.title} />
+            <p className="text-xl text-white/85">{plan.summary}</p>
+            {report?.source === "provider" && report.contentIdeas[0] ? <p className="text-white/80">{report.contentIdeas[0]}</p> : null}
+            <ul className="flex flex-wrap gap-2">
+              {[concept.language, formatLabel(concept.format), plan.timeline].map((chip) => (
+                <li key={chip} className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-semibold ring-1 ring-white/20">
+                  {chip}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <RouteStrip stops={stops} />
         </div>
         <ErrorNote message={error && !step ? error : ""} />
+
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_26rem]">
-          <div className="space-y-8">
-            <PlanPanel plan={plan} report={report} home={home} language={concept.language} format={formatLabel(concept.format)} />
-            <div className="space-y-4">
+          <div className="space-y-10">
+            <div className="rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/15 sm:p-8">
+              <h2 className="font-display text-2xl font-bold">What everyone makes</h2>
+              <ol className="mt-5 grid gap-4 sm:grid-cols-3">
+                {plan.deliverables.map((item, index) => (
+                  <li key={item} className="flex gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display font-extrabold text-[#24093A]" style={{ background: CORAL }}>
+                      {index + 1}
+                    </span>
+                    <span className="pt-1.5 text-white/90">{item}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div className="space-y-6">
               <div>
-                <h2 className="font-display text-3xl font-bold">{POSSIBLE_COLLABORATIONS_TITLE}</h2>
-                <p className="text-white/75">{POSSIBLE_COLLABORATIONS_LINE}</p>
+                <h2 className="font-display text-4xl font-bold tracking-tight">{POSSIBLE_COLLABORATIONS_TITLE}</h2>
+                <p className="mt-1 text-white/75">{POSSIBLE_COLLABORATIONS_LINE}</p>
               </div>
-              <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid gap-6 md:grid-cols-2">
                 {plan.roles.map((role, index) => (
                   <RoleCard
                     key={role.country}
-                    country={role.countryName}
+                    tag={role.countryName}
                     partner={role.partner}
                     you={you}
+                    image={roleImages[index]!}
                     idea={
                       index === 0 && report?.source === "provider" && report.contentIdeas[1]
                         ? report.contentIdeas[1]
@@ -385,9 +423,11 @@ export default async function GlobalCollabPage({ searchParams }: { searchParams:
                 {plan.business ? (
                   <RoleCard
                     key={plan.business.id}
-                    country={`Brand in ${plan.business.place.split(", ").pop() ?? ""}`}
+                    business
+                    tag={`Brand in ${plan.business.place.split(", ").pop() ?? ""}`}
                     partner={plan.business}
                     you={you}
+                    image={businessImage}
                     idea={`${plan.business.displayName} could back the series and share it with its customers across borders.`}
                   />
                 ) : null}
