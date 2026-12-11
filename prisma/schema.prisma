@@ -3483,6 +3483,10 @@ model MarketingCardDraft {
   specialty       String            @default("")
   locationCity    String            @default("")
   locationCountry String            @default("")
+  /// Filled by "Connect Instagram, TikTok or YouTube": the public follower count the network returned.
+  followers       Int               @default(0)
+  /// True when the handle came from the network's own sign-in, not typed.
+  socialConnected Boolean           @default(false)
   source          String            @default("")
   campaign        String            @default("")
   medium          String            @default("")
@@ -3555,6 +3559,10 @@ model MarketingCard {
   locationCountry String              @default("")
   /// live | disabled
   status          String              @default("live")
+  /// Filled by "Connect Instagram, TikTok or YouTube": the public follower count the network returned.
+  followers       Int               @default(0)
+  /// True when the handle came from the network's own sign-in, not typed.
+  socialConnected Boolean           @default(false)
   /// Card page "Possible collaborations" text from the main AI pipeline, kept so it is not asked for again.
   ideasReport     Json?
   createdAt       DateTime            @default(now())
@@ -3663,6 +3671,9 @@ model IntakeSettings {
   businessIntakeEnabled Boolean @default(false)
   /// /global-collab, the cross-border concept page. Off until a campaign uses it.
   globalIntakeEnabled Boolean @default(false)
+  /// Card page: optional "Connect Instagram, TikTok or YouTube" sign-in. Needs the marketing callback
+  /// registered in each provider console, so it is off until that is done.
+  socialConnectEnabled Boolean @default(false)
   /// Card page: the main AI pipeline writes the idea text for the creator collaboration. Off by default.
   cardAiIdeasEnabled Boolean @default(false)
   /// "Request introductions" on a saved brief, reviewed in Marketing admin.
@@ -3747,6 +3758,30 @@ model MarketingInfluencerIntake {
   @@index([accountId])
   @@index([expiresAt])
   @@index([ipHash, createdAt])
+}
+
+/// One "Connect Instagram, TikTok or YouTube" attempt from the Card page: the state sent to the
+/// network and what the callback needs to finish. Deleted when the callback runs, and swept after an
+/// hour. No access token is ever stored.
+model MarketingSocialAttempt {
+  id           String   @id @default(cuid())
+  state        String   @unique
+  guestKeyHash String
+  ipHash       String   @default("")
+  platform     String
+  redirectUri  String
+  pkceVerifier String?
+  /// What the visitor chose on the form before connecting, for the Card the callback builds.
+  specialty    String   @default("")
+  locationCity    String @default("")
+  locationCountry String @default("")
+  displayName  String   @default("")
+  source       String   @default("")
+  campaign     String   @default("")
+  medium       String   @default("")
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 /// A cross-border concept from the global page (/global-collab): home country, one or two target

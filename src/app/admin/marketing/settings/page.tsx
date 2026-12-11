@@ -46,6 +46,10 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
               Global collaboration page (/global-collab) is on
             </label>
             <label className="flex items-center gap-2 text-sm text-indigo">
+              <input type="checkbox" name="socialConnectEnabled" defaultChecked={settings.socialConnectEnabled} />
+              Card page: &ldquo;Connect Instagram, TikTok or YouTube&rdquo; (register {"/api/marketing-social/callback"} in each provider console first)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-indigo">
               <input type="checkbox" name="cardAiIdeasEnabled" defaultChecked={settings.cardAiIdeasEnabled} />
               Card page: AI writes the collaboration idea (main AI pipeline, counts toward AI runs per day)
             </label>

@@ -23,6 +23,8 @@ export type TemporaryCardData = {
   specialty: string;
   locationCity: string;
   locationCountry: string;
+  /** From "Connect Instagram, TikTok or YouTube" only. */
+  followers?: number;
 };
 
 const SOCIAL_URL: Record<string, (handle: string) => string> = {
@@ -52,7 +54,7 @@ export function temporaryCardCreator(card: TemporaryCardData): SeedCreator {
     statusLabel: "",
     planTier: "STARTER",
     specialties: card.specialty ? [card.specialty] : [],
-    socials: [{ platform, handle: `@${handle}`, url: SOCIAL_URL[platform]!(handle), followers: 0 }],
+    socials: [{ platform, handle: `@${handle}`, url: SOCIAL_URL[platform]!(handle), followers: card.followers ?? 0 }],
     openToCollab: false,
   } as SeedCreator;
 }

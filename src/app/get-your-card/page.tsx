@@ -16,6 +16,7 @@ import { demoExamples } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionBuildCard,
+  actionConnectSocial,
   actionFinishSignup,
   actionReturnSignIn,
   actionSaveCard,
@@ -342,6 +343,7 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
       specialty: draft.specialty,
       locationCity: draft.locationCity,
       locationCountry: draft.locationCountry,
+      followers: draft.followers,
     };
     const ideas = await cardIdeas(preview, settings.influencerIntakeEnabled, { kind: "draft", id: draft.id, cached: draft.ideasReport });
     return (
@@ -389,6 +391,8 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
   }
 
   const ideasOn = settings.influencerIntakeEnabled;
+  const { marketingSocialNetworks } = await import("@/lib/social-connect");
+  const networks = settings.socialConnectEnabled ? await marketingSocialNetworks().catch(() => []) : [];
   const content = await getLandingContent("card");
   const examples = await landingExamples(content);
   const showLocation = Boolean(one(params, "city") || one(params, "country"));
@@ -466,6 +470,27 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
                 </div>
               </details>
               <button type="submit" className={`${limeButton} py-4 text-xl`}>{content.ctaLabel}</button>
+              {networks.length ? (
+                <div className="space-y-2">
+                  <p className="text-center text-sm text-white/70">or choose your specialty and connect your account</p>
+                  <div className="flex flex-wrap gap-2">
+                    {networks.map((network) => (
+                      <button
+                        key={network.code}
+                        type="submit"
+                        name="network"
+                        value={network.code}
+                        formAction={actionConnectSocial}
+                        formNoValidate
+                        className="flex-1 rounded-xl border-2 border-white/40 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#D7F53A] hover:text-[#D7F53A]"
+                      >
+                        Connect {network.name}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-white/60">We read only your public handle and follower count. We never post or keep access to your account.</p>
+                </div>
+              ) : null}
             </form>
             <p className="text-sm text-white/70">
               Saved a Card before? <Link href="/get-your-card?step=return" className="font-semibold text-[#D7F53A] underline">Open it</Link>

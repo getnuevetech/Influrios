@@ -181,3 +181,49 @@ export async function actionUnsubscribe(formData: FormData) {
   await setReminderOptOut(emailHash, true);
   back({ step: "unsubscribed" });
 }
+
+/**
+ * Optional "Connect Instagram, TikTok or YouTube": sends the visitor to the network's own sign-in. The
+ * callback (/api/marketing-social/callback) reads only the public handle and follower count, then
+ * builds the same Card preview as typing the handle. No access token is kept.
+ */
+export async function actionConnectSocial(formData: FormData) {
+  await assertOpen();
+  const settings = await getIntakeSettings();
+  if (!settings.socialConnectEnabled) back({});
+  const { randomBytes } = await import("crypto");
+  const { oauthAppOrigin } = await import("@/lib/billing");
+  const { marketingSocialAuthorize } = await import("@/lib/social-connect");
+  const { prisma } = await import("@/lib/db");
+  const headerStore = await headers();
+  const origin = oauthAppOrigin({
+    proto: headerStore.get("x-forwarded-proto") ?? "https",
+    host: headerStore.get("x-forwarded-host") ?? headerStore.get("host"),
+  });
+  const specialtyRaw = text(formData, "specialty", 60);
+  const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
+  if (!specialty) back({ error: "Choose your area of specialty, then connect your account." });
+  const guest = await guestKeyHash();
+  if (!guest) back({ error: "Turn on cookies to connect your account." });
+  const state = randomBytes(24).toString("base64url");
+  const started = await marketingSocialAuthorize({ code: text(formData, "network", 20).toLowerCase(), state, origin });
+  if (!started.ok) back({ error: started.error });
+  await prisma.marketingSocialAttempt.create({
+    data: {
+      state,
+      guestKeyHash: guest,
+      ipHash: await requestIpHash(),
+      platform: started.platform,
+      redirectUri: started.redirectUri,
+      specialty,
+      locationCity: text(formData, "city", 80),
+      locationCountry: resolveCountry(text(formData, "country", 80))?.name ?? "",
+      displayName: text(formData, "displayName", 80),
+      source: text(formData, "utm_source", 80),
+      campaign: text(formData, "utm_campaign", 80),
+      medium: text(formData, "utm_medium", 80),
+    },
+  });
+  await recordMarketingEvent("card", "social_connect_started", { dedupeKey: null });
+  redirect(started.authorizeUrl);
+}
