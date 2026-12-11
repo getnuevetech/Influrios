@@ -154,7 +154,7 @@ export function CheckoutPanel({
               </label>
             ))}
           </fieldset>
-          <p className="text-xs text-muted">The methods shown depend on the amount. Funding is confirmed only when Stripe confirms the payment.</p>
+          <p className="text-xs text-muted">The methods shown depend on the amount. Funding is confirmed only when the payment provider confirms the payment.</p>
           <button type="submit" className="inline-flex h-11 items-center rounded-full bg-violet px-4 text-sm font-semibold text-white">
             Fund collaboration {formatMinor(total, currency)}
           </button>

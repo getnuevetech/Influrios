@@ -137,6 +137,10 @@ export type StartFundingDepositDeps = {
     limitation?: string | null;
   }>;
   env?: Record<string, string | undefined>;
+  /** The gateway that collects this deal's payment (from its stored country route). */
+  collectionProviderFor?: (fundingId: string) => Promise<string>;
+  /** Opens checkout on a gateway other than Stripe. */
+  openOtherGatewayCollection?: typeof import("@/lib/provider-collection").openFundingCollection;
   /** Amount bands for payment methods; read from settings when absent. */
   depositBands?: import("@/lib/deposit-method-policy").DepositBands;
   /** When set, skip rollout/tax/charge product gates (unit tests only). */
@@ -254,6 +258,36 @@ export async function startFundingDeposit(
     const choice = depositMethodsForAmount(planned.amountCents, funding.currency, bands);
     if (!(choice.methods as string[]).includes(input.method)) {
       return { ok: false, error: `${DEPOSIT_METHOD_LABELS[input.method]} is not offered for this amount. Nothing was charged.` };
+    }
+  }
+  if (isGatewayDepositMethod(input.method)) {
+    // A deal routed to another gateway (e.g. by its country) is paid on that gateway's own checkout.
+    const providerFor =
+      deps.collectionProviderFor ??
+      (async (fundingId: string) => {
+        const row = await prisma.collaborationFunding.findUnique({ where: { id: fundingId }, select: { routeSnapshotJson: true, collectionProviderCode: true } });
+        const { readRouteSnapshot } = await import("@/lib/payment-route");
+        return (readRouteSnapshot(row?.routeSnapshotJson)?.collectionProvider || row?.collectionProviderCode || "").trim().toLowerCase();
+      });
+    const provider = await providerFor(funding.id);
+    if (provider && !provider.startsWith("stripe")) {
+      if (input.method !== "card") {
+        return { ok: false, error: "This country's payment provider takes card payments here. Choose card. Nothing was charged." };
+      }
+      const open = deps.openOtherGatewayCollection ?? (await import("@/lib/provider-collection")).openFundingCollection;
+      const milestones = await prisma.fundingMilestone.findMany({ where: { fundingId: funding.id }, select: { id: true, amountCents: true } }).catch(() => []);
+      const opened = await open({
+        providerCode: provider,
+        fundingId: funding.id,
+        amountCents: planned.amountCents,
+        currency: funding.currency,
+        email: payerEmail(input.email),
+        milestones,
+        origin: input.origin.replace(/\/$/, ""),
+      });
+      if (!opened.ok) return opened;
+      if (!opened.url) return { ok: false, error: "The payment provider did not open a payment page. Nothing was charged." };
+      return { ok: true, kind: "gateway", url: opened.url, depositId: opened.reference };
     }
   }
   const { verifyCollaborationCollectionAccess } = await import("@/lib/collaboration-collection-access");

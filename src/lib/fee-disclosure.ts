@@ -72,7 +72,7 @@ export function buildFeeDisclosureSummary(input: FeeDisclosureInput): string {
   if (input.influencerFeeCents != null) {
     lines.push(`- Influencer platform fee: ${money(input.influencerFeeCents)}`);
   }
-  if (input.businessPaysCents != null) lines.push(`- Business pays: ${money(input.businessPaysCents)}`);
+  if (input.businessPaysCents != null) lines.push(`- Business pays before tax: ${money(input.businessPaysCents)} (tax, where it applies, is added on the preview)`);
   if (input.influencerReceivesCents != null) {
     lines.push(`- Influencer receives: ${money(input.influencerReceivesCents)}`);
   }

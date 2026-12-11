@@ -226,6 +226,22 @@ export async function reviewBusinessVerification(input: {
     .create({ data: { actor: input.actor, action: `business_verification.${status}`, objectType: "BusinessVerification", objectId: row.id, before: { status: row.status }, after: { status, note, sanctionsStatus: sanctions } } })
     .catch(() => undefined);
   await syncVerificationTasks(row.workspaceId, status);
+  if (status === "verified") {
+    // A verified business can send agreements: record its verified country on the business profile, and
+    // fill the Company profile country from it when that is still empty.
+    const workspace = await prisma.businessWorkspace.findUnique({ where: { id: row.workspaceId }, select: { ownerUserId: true } }).catch(() => null);
+    const country = (row.countryCode ?? "").trim().toUpperCase();
+    if (workspace?.ownerUserId && country) {
+      const profile = await prisma.businessProfile.findUnique({ where: { userId: workspace.ownerUserId }, select: { geography: true } }).catch(() => null);
+      const { countryByCode } = await import("@/lib/countries");
+      await prisma.businessProfile
+        .update({
+          where: { userId: workspace.ownerUserId },
+          data: { verifiedCountryCode: country, ...(!profile?.geography?.trim() ? { geography: countryByCode(country)?.name ?? country } : {}) },
+        })
+        .catch(() => undefined);
+    }
+  }
   await noticeOwner(
     row.workspaceId,
     row.id,

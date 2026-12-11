@@ -44,6 +44,11 @@ function Submit({ children, tone }: { children: React.ReactNode; tone: "primary"
   );
 }
 
+/** The generic fallback name reads "the business" inside a sentence. */
+function midSentence(brand: string) {
+  return brand === "The business" ? "the business" : brand;
+}
+
 function intentCopy(view: InviteeInvitationView, brand: string) {
   switch (view.kase) {
     case 1:
@@ -54,7 +59,7 @@ function intentCopy(view: InviteeInvitationView, brand: string) {
       return `Let ${brand} know how you'd like to continue.`;
     case 4:
     case 6:
-      return `You told ${brand} you're interested. This isn't an agreement yet. They'll send one if they choose you.`;
+      return `You told ${midSentence(brand)} you're interested. This isn't an agreement yet. They'll send one if they choose you.`;
     case 5:
       return `${brand} still decides on the invitation. Their answer will appear here, and you'll get a notification.`;
     default:
@@ -120,7 +125,7 @@ export function InvitationResponsePanel({
       ) : null}
       {view.kase !== "closed" ? (
         <p className="mt-3 rounded-xl bg-[#F8F6FF] px-3 py-2 text-xs text-[#5C657F]">
-          Replying doesn&apos;t sign a contract or start a payment. Only {brand} can accept.
+          Replying doesn&apos;t sign a contract or start a payment. Only {midSentence(brand)} can accept.
         </p>
       ) : null}
       <div className="mt-5 flex flex-wrap justify-end gap-2">
