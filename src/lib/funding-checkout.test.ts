@@ -298,3 +298,24 @@ describe("funding deposit ledger", () => {
     }
   });
 });
+
+describe("deals routed to another gateway", () => {
+  it("open that gateway's checkout for card payments instead of Stripe", async () => {
+    let opened: { providerCode: string; amountCents: number; currency: string } | null = null;
+    const result = await startFundingDeposit(
+      { fundingId: "fund_route_test", method: "card", origin: "http://localhost:3000/", email: "pay@example.com" },
+      {
+        skipProductGates: true,
+        findFunding: async () => ({ id: "fund_route_test", status: "awaiting_provider", grossCents: 50_000, currency: "NGN", title: "Route test", feeSnapshotJson: {} }),
+        depositBands: { cardMaxCents: 10_000_000, achMaxCents: 0, currencies: {} } as never,
+        collectionProviderFor: async () => "airwallex",
+        openOtherGatewayCollection: async (input) => {
+          opened = { providerCode: input.providerCode, amountCents: input.amountCents, currency: input.currency };
+          return { ok: true, reference: "int_route", url: "https://checkout.example/route" };
+        },
+      },
+    );
+    assert.deepEqual(result, { ok: true, kind: "gateway", url: "https://checkout.example/route", depositId: "int_route" });
+    assert.deepEqual(opened, { providerCode: "airwallex", amountCents: 50_000, currency: "NGN" });
+  });
+});
