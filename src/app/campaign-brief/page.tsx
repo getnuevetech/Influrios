@@ -160,9 +160,9 @@ function Entry({ error, params }: { error: string; params: Params }) {
             </p>
           </div>
           <div className="overflow-hidden rounded-3xl border border-[#E7EAF3] bg-white shadow-sm">
-            {/* Existing site photography; no text is baked into the image. */}
+            {/* Board 04 photography; no text is baked into the image. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/demo/categories/cat-hair.jpg" alt="" className="h-64 w-full object-cover object-[center_30%]" />
+            <img src="/marketing/brief-hero.jpg" alt="" className="aspect-[768/272] w-full object-cover" />
             <div className="space-y-4 p-6">
               <span className="inline-block rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">Example brief</span>
               <h2 className={`font-display text-3xl font-bold ${NAVY}`}>Launch a new salon location</h2>

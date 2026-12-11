@@ -62,10 +62,15 @@ export function TemporaryCard({
   card,
   shortHost,
   preview = false,
+  compact = false,
+  qrSrc,
 }: {
   card: TemporaryCardData;
   shortHost: string;
   preview?: boolean;
+  compact?: boolean;
+  /** Only the example Card on the landing page sets this, to a static QR. */
+  qrSrc?: string;
 }) {
   const entitlements = preview
     ? { ...TEMPORARY_CARD_ENTITLEMENTS, standardQr: false }
@@ -75,8 +80,9 @@ export function TemporaryCard({
       creator={temporaryCardCreator(card)}
       entitlements={entitlements}
       hideCta
+      compact={compact}
       linkLabel={preview ? `${shortHost.toUpperCase()}/…` : `${shortHost.toUpperCase()}/${card.name}`}
-      qrSrc={`/api/marketing-qr?name=${encodeURIComponent(card.name)}`}
+      qrSrc={qrSrc ?? `/api/marketing-qr?name=${encodeURIComponent(card.name)}`}
     />
   );
 }
