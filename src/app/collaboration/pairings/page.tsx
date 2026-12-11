@@ -21,8 +21,8 @@ export default async function PairingsPage({ searchParams }: Props) {
       <div>
         <h1 className="font-display text-[2rem] font-bold leading-none text-[#1B1464]">Suggested collaborations</h1>
         <p className="mt-1 text-sm text-muted">
-          Influencers whose audience and content fit well with yours. Tell us if you&apos;re interested. Your answer
-          stays private until you both say yes, then either of you can send a proposal.
+          Groups of 2–3 influencers whose fields and audiences fit with yours, with a report on what the collaboration
+          could bring each of you. Your answer stays private until everyone says yes; then any of you can set it up.
         </p>
       </div>
 
@@ -30,11 +30,11 @@ export default async function PairingsPage({ searchParams }: Props) {
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{params.error}</div>
       ) : params.answered === "connected" ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          You&apos;re both interested. Send a proposal when you&apos;re ready.
+          Everyone is interested. Set up the collaboration when you&apos;re ready.
         </div>
       ) : params.answered === "notified" ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Thanks. We&apos;ll let you know if they&apos;re interested too.
+          Thanks. We&apos;ll let you know when the others answer.
         </div>
       ) : params.answered === "declined" ? (
         <div className="rounded-xl border border-border bg-white px-4 py-3 text-sm text-muted">
@@ -165,7 +165,7 @@ export default async function PairingsPage({ searchParams }: Props) {
                   {p.status === "connected" ? (
                     <>
                       <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">Everyone is interested</span>
-                      <Link href={p.proposeHref} className="btn-primary !py-1.5 text-sm">
+                      <Link href={`/collaboration/peer/new?pairing=${p.id}`} className="btn-primary !py-1.5 text-sm">
                         Set up the collaboration
                       </Link>
                     </>

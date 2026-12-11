@@ -1000,3 +1000,63 @@ export async function sweepGatewaySubscriptionMoney() {
 export async function runDailyGatewayReconciliation(now = new Date()) {
   await (await import("@/lib/providers/airwallex-reconciliation")).runDailyAirwallexReconciliation(now);
 }
+
+/**
+ * A one-off checkout for a member's share of a paired collaboration's fees, on the first connected
+ * gateway (Stripe, then Airwallex). Gateway-neutral callers use this.
+ */
+export async function openOneOffFeeCheckout(input: {
+  reference: string;
+  amountCents: number;
+  currency: string;
+  title: string;
+  email: string;
+  successUrl: string;
+  backUrl: string;
+  metadata: Record<string, string>;
+}): Promise<{ ok: true; gateway: string; reference: string; url: string } | { ok: false; error: string }> {
+  const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
+  const creds = await stripeCredentials().catch(() => null);
+  if (creds?.ok) {
+    const opened = await openStripeOneTimeCheckout({
+      secret: creds.secret,
+      mode: creds.mode,
+      amountCents: input.amountCents,
+      name: input.title.slice(0, 120),
+      successUrl: input.successUrl,
+      cancelUrl: `${input.backUrl}?error=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
+      customerEmail: input.email,
+      metadata: input.metadata,
+    });
+    const code = "stripe";
+    return opened.ok ? { ok: true, gateway: code, reference: opened.id, url: opened.url } : opened;
+  }
+  const { openAirwallexPeerCheckout } = await import("@/lib/providers/airwallex-peer");
+  const opened = await openAirwallexPeerCheckout(input);
+  if (opened) return opened;
+  return { ok: false, error: "No payment gateway is connected. Nothing was charged." };
+}
+
+/** Move collected fees or tax from the Collaboration account to Operations or Tax on a gateway. */
+export async function moveOwnFunds(gateway: string, input: {
+  kind: "fee_transfer" | "tax_transfer";
+  toRole: "OPERATIONS" | "TAX";
+  destination: string;
+  amountCents: number;
+  currency: string;
+  ref: string;
+  key: string;
+  reference: string;
+  chargeId?: string;
+}) {
+  if (gateway === "airwallex") {
+    const { moveAirwallexPeerFunds } = await import("@/lib/providers/airwallex-peer");
+    return moveAirwallexPeerFunds(input);
+  }
+  if (gateway === "stripe") {
+    const { transferPlatformFunds } = await import("@/lib/stripe-release");
+    return transferPlatformFunds(input);
+  }
+  return { ok: false as const, error: `Moving funds on ${gateway} is not connected.` };
+}
+

@@ -27,6 +27,8 @@ type StripeObject = {
     billingInterval?: string;
     purpose?: string;
     requestId?: string;
+    memberId?: string;
+    peerId?: string;
     depositId?: string;
     fundingId?: string;
   } | null;
@@ -262,6 +264,16 @@ export async function POST(req: NextRequest) {
       }
       await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: "funding_deposit" });
       return NextResponse.json({ received: true, fundingDeposit: true });
+    }
+
+    if (event.type === "checkout.session.completed" && object.metadata?.purpose === "peer_collaboration_fee") {
+      const memberId = object.metadata.memberId?.trim() ?? "";
+      if (!memberId || !object.id) return NextResponse.json({ received: false, pending: true }, { status: 503 });
+      const { confirmPeerPayment } = await import("@/lib/peer-collaboration");
+      const confirmed = await confirmPeerPayment({ memberId, gateway: "stripe", paymentRef: object.id });
+      if (!confirmed.ok) return NextResponse.json({ error: confirmed.error }, { status: 409 });
+      await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: "peer_fee_paid" });
+      return NextResponse.json({ received: true, peerFee: true });
     }
 
     if (event.type === "checkout.session.completed" && object.metadata?.purpose === "mentorship") {

@@ -332,7 +332,7 @@ export async function respondToPairing(
     for (const me of members) {
       if (!me.userId) continue;
       const others = members.filter((other) => other.slug !== me.slug);
-      const href = proposeHref(row.aSlug, row.bSlug, me.slug, row.cSlug);
+      const href = `/collaboration/peer/new?pairing=${row.id}`;
       await syncAccountNotices(me.userId, [
         {
           kind: "pairing_connected",

@@ -371,56 +371,25 @@ export async function signAndPay(input: { userId: string; email: string; id: str
 }
 
 async function openPeerCheckout(input: { peerId: string; memberId: string; amountCents: number; title: string; email: string; userId: string }) {
-  const origin = appOrigin();
-  const back = `${origin}/collaboration/peer/${input.peerId}`;
-  const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
-  const creds = await stripeCredentials().catch(() => null);
-  if (creds?.ok) {
-    const opened = await openStripeOneTimeCheckout({
-      secret: creds.secret,
-      mode: creds.mode,
-      amountCents: input.amountCents,
-      name: `Influrios fees: ${input.title}`.slice(0, 120),
-      successUrl: `${back}?paid=1`,
-      cancelUrl: `${back}?error=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
-      customerEmail: input.email,
-      metadata: { purpose: "peer_collaboration_fee", peerId: input.peerId, memberId: input.memberId, userId: input.userId },
-    });
-    if (!opened.ok) return opened;
-    return { ok: true as const, gateway: "stripe", reference: opened.id, url: opened.url };
-  }
-  const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
-  const settings = await loadAirwallexConfig().catch(() => null);
-  if (settings) {
-    const { airwallexToken, checkoutSessionBody, createAirwallexCheckoutSession } = await import("@/lib/providers/airwallex");
-    const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
-    if (!login.ok) return login;
-    const reference = `peer_${input.memberId}`.slice(0, 64);
-    const opened = await createAirwallexCheckoutSession({
-      baseUrl: settings.baseUrl,
-      token: login.token,
-      body: checkoutSessionBody({
-        holdingAccountId: settings.holdingAccountId,
-        requestId: `${reference}_${Date.now().toString(36)}`.slice(0, 64),
-        fundingId: reference,
-        amountMinor: input.amountCents,
-        currency: PEER_CURRENCY,
-        title: `Influrios fees: ${input.title}`,
-        successUrl: `${back}?paid=1`,
-        backUrl: back,
-      }),
-    });
-    if (!opened.ok) return opened;
-    return { ok: true as const, gateway: "airwallex", reference, url: opened.url };
-  }
-  return { ok: false as const, error: "No payment gateway is connected. Nothing was charged." };
+  const back = `${appOrigin()}/collaboration/peer/${input.peerId}`;
+  const { openOneOffFeeCheckout } = await import("@/lib/providers");
+  return openOneOffFeeCheckout({
+    reference: `peer_${input.memberId}`.slice(0, 64),
+    amountCents: input.amountCents,
+    currency: PEER_CURRENCY,
+    title: `Influrios fees: ${input.title}`,
+    email: input.email,
+    successUrl: `${back}?paid=1`,
+    backUrl: back,
+    metadata: { purpose: "peer_collaboration_fee", peerId: input.peerId, memberId: input.memberId, userId: input.userId },
+  });
 }
 
 /**
  * A member's payment arrived (from the gateway's event). Marks them paid, moves the fees to Operations
  * and the tax to Tax, and starts the collaboration once everyone has signed and paid. Safe to repeat.
  */
-export async function confirmPeerPayment(input: { memberId: string; gateway: "stripe" | "airwallex"; paymentRef: string; chargeId?: string }) {
+export async function confirmPeerPayment(input: { memberId: string; gateway: string; paymentRef: string; chargeId?: string }) {
   const member = await prisma.peerCollaborationMember.findUnique({ where: { id: input.memberId }, include: { peerCollaboration: true } });
   if (!member) return { ok: false as const, error: "Member not found." };
   if (member.paidAt) return { ok: true as const, duplicate: true };
@@ -431,7 +400,7 @@ export async function confirmPeerPayment(input: { memberId: string; gateway: "st
 }
 
 /** Fees to Operations and tax to Tax, each recorded as a money movement before the gateway is called. */
-export async function moveMemberFees(input: { memberId: string; gateway: "stripe" | "airwallex"; chargeId?: string }) {
+export async function moveMemberFees(input: { memberId: string; gateway: string; chargeId?: string }) {
   const member = await prisma.peerCollaborationMember.findUnique({ where: { id: input.memberId } });
   if (!member) return;
   const ref = `peer:${member.peerCollaborationId}:${member.id}`;
@@ -443,24 +412,18 @@ export async function moveMemberFees(input: { memberId: string; gateway: "stripe
   for (const move of moves) {
     const destination = await platformAccountId(input.gateway, move.toRole);
     if (!destination) continue; // stays in the Collaboration account; the balance check lists it
-    if (input.gateway === "airwallex") {
-      const { walletTransfer } = await import("@/lib/providers/airwallex-money");
-      await walletTransfer({
-        kind: move.kind,
-        fromRole: "COLLABORATION",
-        toRole: move.toRole,
-        destination,
-        amountCents: move.amountCents,
-        currency: PEER_CURRENCY,
-        subscriptionRef: ref,
-        key: move.key,
-        reason: "transfer_to_own_account",
-        reference: `${move.kind === "tax_transfer" ? "Tax" : "Fees"} paired collaboration ${member.peerCollaborationId}`.slice(0, 140),
-      });
-    } else {
-      const { transferPlatformFunds } = await import("@/lib/stripe-release");
-      await transferPlatformFunds({ kind: move.kind, toRole: move.toRole, destination, amountCents: move.amountCents, currency: PEER_CURRENCY, ref, key: move.key, chargeId: input.chargeId });
-    }
+    const { moveOwnFunds } = await import("@/lib/providers");
+    await moveOwnFunds(input.gateway, {
+      kind: move.kind,
+      toRole: move.toRole,
+      destination,
+      amountCents: move.amountCents,
+      currency: PEER_CURRENCY,
+      ref,
+      key: move.key,
+      reference: `${move.kind === "tax_transfer" ? "Tax" : "Fees"} paired collaboration ${member.peerCollaborationId}`.slice(0, 140),
+      chargeId: input.chargeId,
+    });
   }
 }
 
@@ -479,6 +442,29 @@ async function maybeStart(id: string) {
       href: `/collaboration/peer/${row.id}`,
     });
   }
+}
+
+/** What setting up a group would cost, before anything is created: value, fees and each member's share. */
+export async function previewPeerCollaboration(input: { userId: string; pairingId: string }) {
+  const group = await groupMembers(input.pairingId);
+  if (!group) return { ok: false as const, error: "That group could not be found, or a member has no account." };
+  if (!group.members.some((member) => member.userId === input.userId)) return { ok: false as const, error: "Only a member of this group can set it up." };
+  if (group.row.status !== "connected") return { ok: false as const, error: "Every member must say they're interested first." };
+  const existing = await prisma.peerCollaboration.findFirst({ where: { pairingId: input.pairingId, status: { notIn: ["cancelled"] } }, select: { id: true } });
+  const settings = await getPeerSettings();
+  const value = peerCollaborationValue({ currency: PEER_CURRENCY, settings, estimateLowCents: group.estimateLowCents });
+  const split = effectiveSplit({ audiences: group.members.map((member) => member.audience), method: settings.splitMethod });
+  const me = group.members.find((member) => member.userId === input.userId)!;
+  const fees = await peerFeeLines({ jurisdiction: await countryCodeFor(me.country), valueCents: value.valueCents, bps: split.bps });
+  const charges = memberCharges(fees, group.members.length);
+  return {
+    ok: true as const,
+    existingId: existing?.id ?? null,
+    value,
+    split,
+    fees,
+    members: group.members.map((member, index) => ({ slug: member.slug, displayName: member.displayName, audience: member.audience, shareBps: split.bps[index] ?? 0, chargeCents: charges[index] ?? 0 })),
+  };
 }
 
 export async function loadPeerCollaboration(id: string) {
