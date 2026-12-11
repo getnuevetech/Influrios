@@ -8,6 +8,8 @@ import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, formatFollowers, specialtyLabel } from "@/lib/seed-data";
+import { CollabPhotoCard } from "@/components/marketing/collab-photo-card";
+import { photoPicker } from "@/lib/marketing/result-photos";
 import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { demoBriefExamples, type BriefExample } from "@/lib/marketing/examples";
@@ -205,37 +207,68 @@ async function Entry({ error, params }: { error: string; params: Params }) {
   );
 }
 
-function PairingCard({ card }: { card: BrandPairing }) {
+function PairingCard({ card, image, brand }: { card: BrandPairing; image: string; brand: string }) {
+  const money = card.partner.money && card.partner.money.high > 0 ? `$${card.partner.money.low.toLocaleString("en-US")} to $${card.partner.money.high.toLocaleString("en-US")}` : "Agreed with the influencer";
   return (
-    <li className="flex flex-col rounded-2xl border border-[#E7EAF3] bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-3">
+    <CollabPhotoCard
+      tone="light"
+      image={image}
+      kind="Influencer fit"
+      title={card.partner.displayName}
+      pairing={card.pairing}
+      meta={[card.partner.field, card.partner.place].filter(Boolean).join(" · ")}
+      you={{ initials: brand.slice(0, 2).toUpperCase() }}
+      partnerImage={card.partner.image}
+      idea={`Their part: ${card.role.charAt(0).toLowerCase()}${card.role.slice(1)}.`}
+      facts={[
+        ["Example fee per post", money],
+        ["Audience", card.partner.followers ? `${formatFollowers(card.partner.followers)} followers` : "Growing"],
+      ]}
+      why={card.why.join(" · ")}
+      accent="#D7F53A"
+    />
+  );
+}
+
+/** Board 04's example brief, as the visitor's own editable brief. */
+function BriefCard({ brief, image, pill, brandLine, draftId, edited }: { brief: Record<string, string>; image: string; pill: string; brandLine: string; draftId: string; edited: boolean }) {
+  const cell = "w-full resize-y rounded-lg border border-transparent bg-transparent px-2 py-1.5 -mx-2 text-base text-[#3F4668] outline-none transition hover:border-[#D9DDEB] focus:border-[#4B2BD6] focus:bg-white focus:ring-2 focus:ring-[#E4DDFF]";
+  return (
+    <form action={actionEditBrief} className="overflow-hidden rounded-3xl border border-[#E7EAF3] bg-white shadow-sm">
+      <input type="hidden" name="r" value={draftId} />
+      <div className="relative aspect-[768/240] w-full overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={card.partner.image} alt="" width={52} height={52} className="h-13 w-13 rounded-full" />
-        <div className="min-w-0">
-          <p className={`truncate font-semibold ${NAVY}`}>{card.pairing}</p>
-          <p className="truncate text-sm text-[#5B6283]">
-            {card.partner.field} · {card.partner.place}
-            {card.partner.followers ? ` · ${formatFollowers(card.partner.followers)} followers` : ""}
-          </p>
-        </div>
+        <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_35%]" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+        <p className="absolute bottom-3 left-6 text-sm font-semibold text-white drop-shadow">{brandLine}</p>
       </div>
-      <dl className="mt-4 space-y-2 text-sm">
-        <div>
-          <dt className={`font-semibold ${NAVY}`}>Their part</dt>
-          <dd className="text-[#3F4668]">{card.role}</dd>
+      <div className="space-y-4 p-6 sm:p-8">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-block rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">{pill}</span>
+          <span className="text-sm text-[#5B6283]">Click any line to edit it.</span>
         </div>
-        <div>
-          <dt className={`font-semibold ${NAVY}`}>Budget</dt>
-          <dd className="text-[#3F4668]">{card.fee}</dd>
-        </div>
-        {card.why.length ? (
-          <div>
-            <dt className={`font-semibold ${NAVY}`}>Why they fit</dt>
-            <dd className="text-[#3F4668]">{card.why.join(" · ")}</dd>
-          </div>
-        ) : null}
-      </dl>
-    </li>
+        {edited ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Changes saved.</p> : null}
+        <label className="block">
+          <span className="sr-only">Campaign</span>
+          <input name="title" defaultValue={brief.title} className={`${cell} font-display !text-3xl font-bold !text-[#1B1464] sm:!text-4xl`} />
+        </label>
+        <dl className="divide-y divide-[#E7EAF3]">
+          {BRIEF_FIELDS.filter(([key]) => key !== "title").map(([key, text]) => (
+            <div key={key} className="grid gap-1 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
+              <dt className={`pt-1.5 font-semibold ${NAVY}`}>
+                <label htmlFor={`brief-${key}`}>{text}</label>
+              </dt>
+              <dd>
+                <textarea id={`brief-${key}`} name={key} defaultValue={brief[key]} rows={key === "openQuestions" || key === "deliverables" || key === "influencerFit" ? 3 : 2} className={cell} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <button type="submit" className={`${PRIMARY} !px-5 !py-2.5`}>
+          Save changes
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -291,64 +324,58 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
   const cards = brandPairings(draft.goal as CampaignGoal, result.influencers);
   const saved = Boolean(draft.accountId && account && draft.accountId === account.id);
   const review = saved && account ? await reviewRequestFor(draft.id, account.id) : null;
+  const photo = photoPicker(await activeDemoProfiles().catch(() => []), draft.specialty);
+  const heroImage = photo("", [draft.specialty]);
 
   return (
-    <section className="bg-white">
+    <section className="bg-[radial-gradient(60%_40%_at_85%_0%,#EEE9FF_0%,transparent_70%)] bg-white">
       <div className="mx-auto max-w-[90rem] space-y-10 px-4 py-12 sm:px-6">
-        <div id="brief" className="scroll-mt-24 grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <form action={actionEditBrief} className="space-y-4 rounded-3xl border border-[#E7EAF3] p-6 shadow-sm">
-            <input type="hidden" name="r" value={draft.id} />
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className={`font-display text-4xl font-bold ${NAVY}`}>Your campaign brief</h1>
-              <span className="rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">{saved ? "Saved" : "Private draft"}</span>
-            </div>
-            <p className="text-[#3F4668]">
-              For {draft.brandName} · {specialtyLabel(draft.specialty)}. Edit anything, then save your changes.
-            </p>
-            {one(params, "edited") ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Changes saved.</p> : null}
-            {BRIEF_FIELDS.map(([key, text]) => (
-              <label key={key} className={label}>
-                {text}
-                {key === "title" ? (
-                  <input name={key} defaultValue={brief[key]} className={input} />
-                ) : (
-                  <textarea name={key} defaultValue={brief[key]} rows={key === "openQuestions" || key === "deliverables" ? 3 : 2} className={input} />
-                )}
-              </label>
-            ))}
-            <button type="submit" className="btn-secondary">
-              Save changes
-            </button>
-          </form>
+        {/* Board 04 layout: heading and steps, the brief as the example-brief card, the save panel beside it. */}
+        <div className="space-y-3">
+          <h1 className={`font-display text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl ${NAVY}`}>
+            Your campaign <span className="text-[#4B2BD6]">brief</span>
+          </h1>
+          <p className="text-xl text-[#3F4668]">Review it, edit anything, and see the influencers who fit.</p>
+        </div>
+        <Steps current={saved ? (review ? 3 : 2) : 2} />
+        <div id="brief" className="scroll-mt-24 grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <BriefCard
+            brief={brief}
+            image={heroImage}
+            pill={saved ? "Saved brief" : "Private draft"}
+            brandLine={`For ${draft.brandName} · ${specialtyLabel(draft.specialty)}`}
+            draftId={draft.id}
+            edited={Boolean(one(params, "edited"))}
+          />
 
-          <div id="save" className="scroll-mt-24 h-fit space-y-4 rounded-3xl bg-[#F4F1FF] p-6">
+          <div id="save" className="scroll-mt-24 h-fit space-y-4 rounded-3xl bg-[#F4F1FF] p-7 lg:sticky lg:top-24">
             {saved && account ? (
               <>
                 {step === "saved" ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Your brief is saved.</p> : null}
-                <h2 className={`font-display text-2xl font-bold ${NAVY}`}>Run this campaign on Influrios</h2>
-                <p className="text-sm text-[#3F4668]">
+                <h2 className={`font-display text-3xl font-bold ${NAVY}`}>Run this campaign on Influrios</h2>
+                <p className="text-[#3F4668]">
                   Your brief is saved for {Math.max(0, daysLeft(account.endsAt, new Date()))} more days. Return before your temporary account expires.
                 </p>
                 <ErrorNote message={error} />
                 {one(params, "later") ? null : (
-                  <div className="flex flex-wrap items-center gap-3">
+                  <>
                     <form action={actionBriefFinishSignup}>
-                      <button type="submit" className="btn-primary">
+                      <button type="submit" className={`w-full text-lg ${PRIMARY}`}>
                         Finish signup
                       </button>
                     </form>
-                    <Link href={`/campaign-brief?r=${draft.id}&later=1#save`} className="btn-secondary">
+                    <Link href={`/campaign-brief?r=${draft.id}&later=1#save`} className="block text-center text-sm font-semibold text-[#4B2BD6] underline">
                       Maybe later
                     </Link>
-                  </div>
+                  </>
                 )}
                 {settings.businessReviewEnabled ? (
                   review ? (
                     <p className="rounded-xl bg-white px-3 py-2 text-sm font-semibold text-[#2B1C9B]">Request received for review.</p>
                   ) : (
-                    <form action={actionRequestIntroductions} className="space-y-1">
+                    <form action={actionRequestIntroductions} className="space-y-1 border-t border-[#E0DAF7] pt-4">
                       <input type="hidden" name="r" value={draft.id} />
-                      <button type="submit" className={`w-full ${PRIMARY}`}>
+                      <button type="submit" className="w-full rounded-xl border-2 border-[#4B2BD6] bg-white px-6 py-3 font-semibold text-[#2B1C9B] hover:bg-[#EEE9FF]">
                         Request introductions
                       </button>
                       <p className="text-xs text-[#5B6283]">The Influrios team reviews your brief and suggests influencers. Nobody is contacted until you agree.</p>
@@ -363,8 +390,8 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
               </>
             ) : (
               <>
-                <h2 className={`font-display text-2xl font-bold ${NAVY}`}>Save my brief</h2>
-                <p className="text-sm text-[#3F4668]">Free. We keep it for {settings.temporaryDays} days in a temporary account and email you a link back.</p>
+                <h2 className={`font-display text-3xl font-bold ${NAVY}`}>Save my brief</h2>
+                <p className="text-[#3F4668]">Free. We keep it for {settings.temporaryDays} days in a temporary account and email you a link back.</p>
                 <ErrorNote message={step === "code" || one(params, "member") ? error : ""} />
                 {one(params, "member") ? (
                   <p className="rounded-xl bg-white p-4 text-sm text-[#1B1464]">
@@ -381,7 +408,7 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
                       Code from your email
                       <input name="code" inputMode="numeric" autoComplete="one-time-code" required className={input} />
                     </label>
-                    <button type="submit" className={`w-full ${PRIMARY}`}>
+                    <button type="submit" className={`w-full text-lg ${PRIMARY}`}>
                       Verify email
                     </button>
                     <Link href={`/campaign-brief?r=${draft.id}#save`} className="block text-center text-sm text-[#5B6283] underline">
@@ -393,29 +420,38 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
                     <input type="hidden" name="r" value={draft.id} />
                     <label className={label}>
                       Email
-                      <input name="email" type="email" autoComplete="email" required className={input} />
+                      <input name="email" type="email" autoComplete="email" required placeholder="you@yourbrand.com" className={input} />
                     </label>
-                    <button type="submit" className={`w-full ${PRIMARY}`}>
+                    <button type="submit" className={`w-full text-lg ${PRIMARY}`}>
                       Email me a verification code
                     </button>
                   </form>
                 )}
               </>
             )}
+            <ul className="space-y-2 border-t border-[#E0DAF7] pt-4 text-sm text-[#3F4668]">
+              {["Your brief stays private until you share it", "Influencers are matched to your industry and market", "Nobody is contacted until you agree"].map((line) => (
+                <li key={line} className="flex gap-2">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4B2BD6" strokeWidth="2.4" aria-hidden className="mt-0.5 shrink-0">
+                    <path d="M5 12.5l4.5 4.5L19 7.5" />
+                  </svg>
+                  {line}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-6">
           <div>
-            <h2 className={`font-display text-3xl font-bold ${NAVY}`}>{result.title}</h2>
-            <p className="text-[#3F4668]">{result.line}</p>
-            <p className="mt-1 text-sm text-[#5B6283]">Matches with real influencers open up as influencers join Influrios.</p>
+            <h2 className={`font-display text-4xl font-bold tracking-tight ${NAVY}`}>{result.title}</h2>
+            <p className="mt-1 text-lg text-[#3F4668]">{result.line}</p>
           </div>
           <ErrorNote message={error && !step && !one(params, "member") ? error : ""} />
           {cards.length ? (
-            <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
               {cards.map((card) => (
-                <PairingCard key={card.partner.id} card={card} />
+                <PairingCard key={card.partner.id} card={card} image={photo(card.partner.id)} brand={draft.brandName} />
               ))}
             </ul>
           ) : (
@@ -423,8 +459,8 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
               We are lining up influencers for {specialtyLabel(draft.specialty).toLowerCase()}. Save your brief and we will email you when they are ready.
             </p>
           )}
+          <p className="text-sm text-[#5B6283]">Matches with real influencers open up as influencers join Influrios.</p>
         </div>
-        <Steps current={saved ? (review ? 3 : 2) : 2} />
         <Link href="/campaign-brief" className="inline-block text-sm text-[#5B6283] underline">
           Build another brief
         </Link>
