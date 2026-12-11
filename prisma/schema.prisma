@@ -3531,6 +3531,7 @@ model MarketingAccount {
   emailSends      MarketingEmailSend[]
   ideas           MarketingInfluencerIntake[]
   briefs          MarketingBusinessDraft[]
+  concepts        MarketingGlobalConcept[]
   reviewRequests  MarketingReviewRequest[]
 
   @@index([stage, endsAt])
@@ -3656,6 +3657,8 @@ model IntakeSettings {
   influencerIntakeEnabled Boolean @default(false)
   /// The business campaign brief page (/campaign-brief).
   businessIntakeEnabled Boolean @default(false)
+  /// /global-collab, the cross-border concept page. Off until a campaign uses it.
+  globalIntakeEnabled Boolean @default(false)
   /// "Request introductions" on a saved brief, reviewed in Marketing admin.
   businessReviewEnabled Boolean @default(false)
   updatedBy         String   @default("")
@@ -3725,6 +3728,41 @@ model MarketingInfluencerIntake {
   campaign     String            @default("")
   medium       String            @default("")
   createdAt    DateTime          @default(now())
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@index([ipHash, createdAt])
+}
+
+/// A cross-border concept from the global page (/global-collab): home country, one or two target
+/// countries and the demo partner shown for each. A guest row expires after the draft days; saving with
+/// an email code links it to a MarketingAccount (with the handle given then), and it is deleted with that
+/// account. Never a main collaboration.
+model MarketingGlobalConcept {
+  id            String            @id @default(cuid())
+  guestKeyHash  String
+  ipHash        String            @default("")
+  accountId     String?
+  account       MarketingAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// ISO country codes.
+  homeCountry   String
+  targetCountries String[]
+  specialty     String
+  language      String
+  format        String
+  /// Given when saving, for the signup prefill.
+  platform      String            @default("")
+  handle        String            @default("")
+  /// Demo profile ids shown, in order: one influencer per target country, then an optional business.
+  partnerIds    String[]
+  /// Text written for the first pairing by the main AI pipeline, kept so it is not asked for again.
+  report        Json?
+  savedAt       DateTime?
+  expiresAt     DateTime
+  source        String            @default("")
+  campaign      String            @default("")
+  medium        String            @default("")
+  createdAt     DateTime          @default(now())
 
   @@index([accountId])
   @@index([expiresAt])

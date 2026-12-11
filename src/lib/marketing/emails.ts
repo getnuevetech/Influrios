@@ -72,6 +72,19 @@ export const MARKETING_EMAILS: Template[] = [
     url: "card_url",
   },
   {
+    key: "concept_saved",
+    label: "Global concept saved (service)",
+    kind: "notice",
+    subject: "Your cross-border concept is saved",
+    title: "Your concept is saved",
+    body: [
+      "Your cross-border collaboration concept is saved until {{end_date}}. Open it any time from this email.",
+      "Finish signup to start working with influencers in other countries on Influrios.",
+    ],
+    cta: "Open my concept",
+    url: "card_url",
+  },
+  {
     key: "saved",
     label: "Day 0: Card saved",
     kind: "notice",

@@ -99,31 +99,46 @@ function ErrorNote({ message }: { message: string }) {
 
 function ExampleTicket() {
   return (
-    <div className="relative max-w-md rotate-[-3deg] rounded-2xl bg-[#F3E8FF] p-5 pl-7 text-[#2A1240] shadow-2xl">
-      <span className="absolute inset-y-4 left-0 w-2 rounded-r bg-[#8B2BE2]" aria-hidden />
-      <p className="text-sm font-semibold text-[#8B2BE2]">Example collaboration</p>
-      <p className="mt-1 font-display text-2xl font-bold leading-tight">Salon launch series</p>
-      <p className="text-sm">Beauty influencer + local salon</p>
+    <div className="relative flex max-w-xl rotate-[-4deg] items-stretch rounded-2xl bg-[#F3E8FF] text-[#2A1240] shadow-2xl shadow-black/40">
+      <span className="absolute inset-y-3 left-3 w-2.5 rounded bg-[#8B2BE2]" aria-hidden />
+      <div className="min-w-0 flex-1 py-6 pl-10 pr-5">
+        <p className="text-lg font-semibold text-[#8B2BE2]">Example collaboration</p>
+        <p className="mt-1 font-display text-3xl font-extrabold leading-tight tracking-tight">Salon launch series</p>
+        <p className="mt-1 text-lg">Beauty influencer + local salon</p>
+      </div>
+      <div className="hidden w-44 shrink-0 border-l-2 border-dashed border-[#8B2BE2]/40 p-3 sm:block">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/demo/categories/cat-hair.jpg" alt="" className="h-full w-full rounded-xl object-cover" />
+      </div>
     </div>
   );
 }
 
 function Entry({ error, params }: { error: string; params: Params }) {
   return (
-    <section className={`${CANVAS} relative overflow-hidden`}>
-      <div className="mx-auto grid max-w-[90rem] items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:py-16">
+    <section className="relative overflow-hidden bg-[#3A0B4D] text-white">
+      {/* Board 03: the photo fills the hero; a magenta wash from the left keeps the type readable. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/marketing/collab-hero.jpg" alt="" aria-hidden className="absolute inset-y-0 right-0 h-full w-full object-cover object-[center_35%] lg:w-[66%]" />
+      <div
+        className="absolute inset-0"
+        aria-hidden
+        style={{ background: "linear-gradient(90deg, #4A0F5C 0%, rgba(74,15,92,0.96) 36%, rgba(110,20,110,0.4) 56%, rgba(120,20,120,0.1) 75%, rgba(60,10,70,0.25) 100%)" }}
+      />
+      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#3A0B4D]/70 to-transparent" aria-hidden />
+      <div className="relative mx-auto grid max-w-[90rem] items-end gap-10 px-4 py-12 sm:px-6 lg:min-h-[40rem] lg:grid-cols-[minmax(0,44rem)_1fr] lg:py-16">
         <div className="relative z-10 space-y-6">
-          <h1 className="font-display text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-6xl lg:text-7xl">
+          <h1 className="font-display text-5xl font-extrabold leading-[0.92] tracking-tight drop-shadow-lg sm:text-6xl lg:text-[4.75rem]">
             Find your next collaborator
           </h1>
-          <p className="text-xl text-white/85">Get campaign ideas built around what you do.</p>
-          <form action={actionFindIdeas} className="max-w-xl space-y-3 rounded-3xl bg-white/15 p-5 backdrop-blur-md ring-1 ring-white/25">
+          <p className="text-2xl text-white/90">Get campaign ideas built around what you do.</p>
+          <form action={actionFindIdeas} className="max-w-lg space-y-3 rounded-3xl bg-[#E9D5FF]/80 p-6 text-[#2A1240] shadow-2xl shadow-black/30 ring-1 ring-white/60 backdrop-blur-md [&_label]:text-[#3D1A5B]">
             {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
               <input key={key} type="hidden" name={key} value={one(params, key)} />
             ))}
             <ErrorNote message={error} />
             <Field label="Social platform" icon="platform" htmlFor="ci-platform">
-              <select id="ci-platform" name="platform" required defaultValue="" className={control}>
+              <select id="ci-platform" name="platform" required defaultValue={IDEAS_PLATFORMS.some(([value]) => value === one(params, "platform")) ? one(params, "platform") : ""} className={control}>
                 <option value="" disabled>
                   Choose a platform
                 </option>
@@ -135,10 +150,10 @@ function Entry({ error, params }: { error: string; params: Params }) {
               </select>
             </Field>
             <Field label="Social handle" icon="at" htmlFor="ci-handle">
-              <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" className={control} />
+              <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" defaultValue={one(params, "handle")} className={control} />
             </Field>
             <Field label="Specialty" icon="spark" htmlFor="ci-specialty">
-              <select id="ci-specialty" name="specialty" required defaultValue="" className={control}>
+              <select id="ci-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""} className={control}>
                 <option value="" disabled>
                   Choose your specialty
                 </option>
@@ -151,10 +166,10 @@ function Entry({ error, params }: { error: string; params: Params }) {
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Country" icon="pin" htmlFor="ci-country">
-                <CountrySelect id="ci-country" name="country" valueKind="code" required className={control} />
+                <CountrySelect id="ci-country" name="country" valueKind="code" required defaultValue={one(params, "country")} className={control} />
               </Field>
               <Field label="City (optional)" icon="pin" htmlFor="ci-city">
-                <input id="ci-city" name="city" placeholder="Your city" className={control} />
+                <input id="ci-city" name="city" placeholder="Your city" defaultValue={one(params, "city")} className={control} />
               </Field>
             </div>
             <button type="submit" className={`w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
@@ -168,15 +183,8 @@ function Entry({ error, params }: { error: string; params: Params }) {
             </Link>
           </p>
         </div>
-        <div className="relative hidden min-h-[34rem] lg:block" aria-hidden>
-          {/* Existing site photography; no text is baked into the images. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/demo/categories/cat-hair.jpg" alt="" className="absolute right-0 top-0 h-[26rem] w-[22rem] rotate-2 rounded-[2rem] object-cover shadow-2xl ring-4 ring-white/10" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/demo/categories/cat-beauty.jpg" alt="" className="absolute left-4 top-24 h-[22rem] w-[18rem] -rotate-3 rounded-[2rem] object-cover shadow-2xl ring-4 ring-white/10" />
-          <div className="absolute bottom-0 right-8">
-            <ExampleTicket />
-          </div>
+        <div className="relative hidden justify-end pb-6 lg:flex" aria-hidden>
+          <ExampleTicket />
         </div>
         <div className="lg:hidden">
           <ExampleTicket />
