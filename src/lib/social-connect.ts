@@ -1205,3 +1205,104 @@ export function callbackPath() {
 export function callbackAbsoluteUrl() {
   return socialCallbackUrl();
 }
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Marketing Card page (/get-your-card): "Connect Instagram, TikTok or YouTube".                    */
+/* Additive. Uses the same provider settings (Admin → Social) and the same token and profile calls  */
+/* as the creator connect flow above, which is unchanged. Nothing here writes SocialConnection,     */
+/* Creator or SocialAccount rows, and the access token is never stored.                             */
+/* ---------------------------------------------------------------------------------------------- */
+
+export const MARKETING_SOCIAL_CODES = ["instagram", "tiktok", "youtube"] as const;
+export type MarketingSocialCode = (typeof MARKETING_SOCIAL_CODES)[number];
+
+/** The marketing callback each provider console must list. TikTok Login Kit keeps the trailing slash. */
+export function marketingSocialCallbackUrl(code: string, origin?: string | null) {
+  const raw = origin?.trim() ? origin.trim().replace(/\/$/, "") : getAppOrigin();
+  const base = `${canonicalOAuthOrigin(raw).replace(/\/$/, "")}/api/marketing-social/callback`;
+  return code === "tiktok" ? tiktokRedirectUri(base, "") : base;
+}
+
+/** Networks the Card page can offer right now: set up in Admin → Social and enabled. */
+export async function marketingSocialNetworks() {
+  const networks = await listSocialNetworks();
+  return networks
+    .filter((network) => (MARKETING_SOCIAL_CODES as readonly string[]).includes(network.code) && network.ready)
+    .map((network) => ({ code: network.code as MarketingSocialCode, name: network.name, platform: network.platform }));
+}
+
+/** Builds the provider sign-in URL for the marketing callback. The caller stores state and the verifier. */
+export async function marketingSocialAuthorize(input: { code: string; state: string; origin: string }) {
+  if (!(MARKETING_SOCIAL_CODES as readonly string[]).includes(input.code)) return { ok: false as const, error: "Unknown social network." };
+  const network = socialNetwork(input.code);
+  if (!network) return { ok: false as const, error: "Unknown social network." };
+  const networks = await listSocialNetworks();
+  const provider = networks.find((item) => item.platform === network.platform);
+  if (!provider?.ready) return { ok: false as const, error: `${network.name} sign-in is not available right now. Type your handle instead.` };
+  const callback = marketingSocialCallbackUrl(network.code, input.origin);
+  if (network.code === "tiktok" && !isPublicHttpsOrigin(callback)) {
+    return { ok: false as const, error: "TikTok sign-in needs the public https site. Type your handle instead." };
+  }
+  const configId = resolveConnectConfigId(provider, networks);
+  if (network.code === "instagram" && !configId && !provider.classicInstagramLogin) {
+    return { ok: false as const, error: "Instagram sign-in is not set up yet. Type your handle instead." };
+  }
+  const locked = resolveLockedOAuthEndpoints(network.platform, configId);
+  const authorizeBase = locked?.authorizeUrl ?? provider.authorizeUrl;
+  let clientId = provider.clientId;
+  if (configId) {
+    const checked = validateMetaUnifiedLoginIds({ appId: clientId, configId });
+    if (!checked.ok) return { ok: false as const, error: checked.error };
+    clientId = checked.appId;
+  } else if (isMetaFacebookDialogUrl(authorizeBase)) {
+    if (!configId) return { ok: false as const, error: "Instagram sign-in is not set up yet. Type your handle instead." };
+  }
+  const authorizeUrl = buildAuthorizeUrl({
+    authorizeUrl: authorizeBase,
+    authorizeHosts: locked?.authorizeHosts ?? network.authorizeHosts,
+    clientIdParam: network.clientIdParam,
+    clientId,
+    redirectUri: callback,
+    state: input.state,
+    scopes: provider.scopes,
+    configId,
+    tiktokQuery: network.code === "tiktok",
+    extraParams: network.code === "youtube" ? { include_granted_scopes: "true" } : undefined,
+  });
+  if (!authorizeUrl) return { ok: false as const, error: "The sign-in address is not on an official host." };
+  return { ok: true as const, authorizeUrl, redirectUri: callback, platform: network.platform };
+}
+
+/**
+ * Finishes a marketing sign-in: exchanges the code, reads the public profile (handle and follower count)
+ * and drops the token. Returns only what the Card needs.
+ */
+export async function marketingSocialProfile(input: { platform: string; code: string; redirectUri: string; codeVerifier?: string | null }) {
+  const network = socialNetwork(input.platform);
+  if (!network || !(MARKETING_SOCIAL_CODES as readonly string[]).includes(network.code)) return { ok: false as const, error: "Unknown social network." };
+  const networks = await listSocialNetworks();
+  const listed = networks.find((item) => item.platform === network.platform);
+  const ready = listed?.id ? await readProvider(listed.id, network.platform as SocialSyncPlatform) : null;
+  if (!ready) return { ok: false as const, error: `${network.name} sign-in is not available right now.` };
+  try {
+    const token = await requestToken({
+      tokenUrl: ready.extra.tokenUrl,
+      apiHosts: ready.network.apiHosts,
+      style: ready.network.tokenStyle,
+      clientIdParam: ready.network.clientIdParam,
+      clientId: ready.clientId,
+      clientSecret: ready.secret,
+      redirectUri: input.redirectUri,
+      code: input.code,
+      codeVerifier: input.codeVerifier ?? undefined,
+    });
+    if (!token.ok) return { ok: false as const, error: "The network did not finish the sign-in. Type your handle instead." };
+    const profile = await fetchSocialProfile(ready.extra.profileUrl, ready.network.apiHosts, token.accessToken, network.platform as SocialSyncPlatform);
+    if (!profile.ok) return { ok: false as const, error: "We could not read your public profile. Type your handle instead." };
+    const handle = providerUsername(profile.identity?.handle).replace(/^@/, "");
+    if (!handle) return { ok: false as const, error: "The network did not share a public handle. Type your handle instead." };
+    return { ok: true as const, platform: network.platform, handle, followers: profile.metrics?.primary ?? 0 };
+  } catch {
+    return { ok: false as const, error: "The network could not be reached. Type your handle instead." };
+  }
+}

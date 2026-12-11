@@ -82,6 +82,9 @@ export type CardDraftInput = {
   source: string;
   campaign: string;
   medium: string;
+  /** Set only by "Connect Instagram, TikTok or YouTube". */
+  followers?: number;
+  socialConnected?: boolean;
 };
 
 export async function createCardDraft(input: CardDraftInput & { guestKeyHash: string; ipHash: string }) {
@@ -106,6 +109,8 @@ export async function createCardDraft(input: CardDraftInput & { guestKeyHash: st
       source: input.source.slice(0, 80),
       campaign: input.campaign.slice(0, 80),
       medium: input.medium.slice(0, 80),
+      followers: Math.max(0, Math.round(input.followers ?? 0)),
+      socialConnected: input.socialConnected ?? false,
       expiresAt: addDays(new Date(), settings.guestDraftDays),
     },
   });
@@ -274,6 +279,8 @@ export async function saveDraftWithCode(input: { draftId: string; code: string; 
         specialty: draft.specialty,
         locationCity: draft.locationCity,
         locationCountry: draft.locationCountry,
+        followers: draft.followers,
+        socialConnected: draft.socialConnected,
       },
     });
     await tx.marketingShortLink.create({ data: { cardId: card.id, slug: name } });
@@ -509,6 +516,7 @@ export async function runMarketingSweep(now = new Date()): Promise<SweepReport> 
   report.drafts += (await prisma.marketingInfluencerIntake.deleteMany({ where: { accountId: null, expiresAt: { lte: now } } })).count;
   report.drafts += (await prisma.marketingBusinessDraft.deleteMany({ where: { accountId: null, expiresAt: { lte: now } } })).count;
   report.drafts += (await prisma.marketingGlobalConcept.deleteMany({ where: { accountId: null, expiresAt: { lte: now } } })).count;
+  await prisma.marketingSocialAttempt.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - 3_600_000) } } });
   report.codes = (await prisma.marketingCode.deleteMany({ where: { expiresAt: { lte: addDays(now, -1) } } })).count;
   report.sessions = (await prisma.marketingSession.deleteMany({ where: { expiresAt: { lte: now } } })).count;
   const accounts = await prisma.marketingAccount.findMany({ select: { id: true }, orderBy: { createdAt: "asc" }, take: 2000 });

@@ -46,6 +46,10 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
               Global collaboration page (/global-collab) is on
             </label>
             <label className="flex items-center gap-2 text-sm text-indigo">
+              <input type="checkbox" name="socialConnectEnabled" defaultChecked={settings.socialConnectEnabled} />
+              Card page: &ldquo;Connect Instagram, TikTok or YouTube&rdquo; (register {"/api/marketing-social/callback"} in each provider console first)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-indigo">
               <input type="checkbox" name="businessReviewEnabled" defaultChecked={settings.businessReviewEnabled} />
               Businesses can request introductions (reviewed in Marketing › Business page)
             </label>
