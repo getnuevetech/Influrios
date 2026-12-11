@@ -76,6 +76,7 @@ export type IntakeSwitches = {
   influencerIntakeEnabled: boolean;
   /** The business campaign brief page (/campaign-brief). */
   businessIntakeEnabled: boolean;
+  globalIntakeEnabled: boolean;
   /** "Request introductions" on saved briefs, reviewed in Marketing admin. */
   businessReviewEnabled: boolean;
   remindersPaused: boolean;
@@ -88,6 +89,7 @@ export const INTAKE_SWITCH_DEFAULTS: IntakeSwitches = {
   demoAccountsEnabled: false,
   influencerIntakeEnabled: false,
   businessIntakeEnabled: false,
+  globalIntakeEnabled: false,
   businessReviewEnabled: false,
   remindersPaused: false,
   reminderOfferCode: "",
@@ -111,6 +113,7 @@ export async function getIntakeSettings(): Promise<IntakeSettingsView> {
     demoAccountsEnabled: row?.demoAccountsEnabled ?? INTAKE_SWITCH_DEFAULTS.demoAccountsEnabled,
     influencerIntakeEnabled: row?.influencerIntakeEnabled ?? INTAKE_SWITCH_DEFAULTS.influencerIntakeEnabled,
     businessIntakeEnabled: row?.businessIntakeEnabled ?? INTAKE_SWITCH_DEFAULTS.businessIntakeEnabled,
+    globalIntakeEnabled: row?.globalIntakeEnabled ?? INTAKE_SWITCH_DEFAULTS.globalIntakeEnabled,
     businessReviewEnabled: row?.businessReviewEnabled ?? INTAKE_SWITCH_DEFAULTS.businessReviewEnabled,
     remindersPaused: row?.remindersPaused ?? INTAKE_SWITCH_DEFAULTS.remindersPaused,
     reminderOfferCode: row?.reminderOfferCode ?? INTAKE_SWITCH_DEFAULTS.reminderOfferCode,
@@ -136,6 +139,7 @@ export async function saveIntakeSettings(values: IntakeSettingsValues & IntakeSw
     demoAccountsEnabled: values.demoAccountsEnabled,
     influencerIntakeEnabled: values.influencerIntakeEnabled,
     businessIntakeEnabled: values.businessIntakeEnabled,
+    globalIntakeEnabled: values.globalIntakeEnabled,
     businessReviewEnabled: values.businessReviewEnabled,
     remindersPaused: values.remindersPaused,
     reminderOfferCode: values.reminderOfferCode,
@@ -145,7 +149,7 @@ export async function saveIntakeSettings(values: IntakeSettingsValues & IntakeSw
     create: { id: "default", ...data, updatedBy: actor },
     update: { ...data, updatedBy: actor },
   });
-  const keys = [...INTAKE_SETTING_KEYS, "cardIntakeEnabled", "demoAccountsEnabled", "influencerIntakeEnabled", "businessIntakeEnabled", "businessReviewEnabled", "remindersPaused", "reminderOfferCode"] as const;
+  const keys = [...INTAKE_SETTING_KEYS, "cardIntakeEnabled", "demoAccountsEnabled", "influencerIntakeEnabled", "businessIntakeEnabled", "globalIntakeEnabled", "businessReviewEnabled", "remindersPaused", "reminderOfferCode"] as const;
   const changed = keys.filter((key) => before[key] !== values[key]);
   if (changed.length) {
     await prisma.auditLog.create({
