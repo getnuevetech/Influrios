@@ -20,9 +20,10 @@ type Props = {
 const STATUS_LABEL: Record<string, string> = {
   suggested: "Not sent yet",
   notified: "Sent · waiting",
-  connected: "Both interested",
+  connected: "All interested",
   declined: "Not now",
   dismissed: "Dismissed",
+  expired: "Closed unanswered",
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -31,9 +32,10 @@ const STATUS_COLOR: Record<string, string> = {
   connected: "bg-emerald-100 text-emerald-800",
   declined: "bg-rose-100 text-rose-800",
   dismissed: "bg-slate-200 text-slate-600",
+  expired: "bg-slate-100 text-slate-500",
 };
 
-const FILTERS = ["all", "suggested", "notified", "connected", "declined", "dismissed"] as const;
+const FILTERS = ["all", "suggested", "notified", "connected", "declined", "dismissed", "expired"] as const;
 
 function answer(value: string | null) {
   if (value === "interested") return "Interested";
@@ -136,13 +138,17 @@ export default async function AdminPairingsPage({ searchParams }: Props) {
               <input type="checkbox" name="autoNotify" defaultChecked={settings.autoNotify} className="accent-violet" />
               Send new pairs automatically
             </label>
+            <label className="flex items-center gap-2 text-sm font-semibold text-indigo">
+              <input type="checkbox" name="allowTrios" defaultChecked={settings.allowTrios} className="accent-violet" />
+              Suggest groups of three
+            </label>
             <label className="text-sm">
-              <span className="font-semibold text-indigo">Lowest match score (70–98)</span>
+              <span className="font-semibold text-indigo">Lowest match score (40–95)</span>
               <input
                 type="number"
                 name="minScore"
-                min={70}
-                max={98}
+                min={40}
+                max={95}
                 defaultValue={settings.minScore}
                 className="mt-1 w-full rounded-xl border border-border px-3 py-2"
               />
@@ -195,13 +201,14 @@ export default async function AdminPairingsPage({ searchParams }: Props) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-bold text-indigo">
-                      <Link href={`/c/${row.aSlug}`} className="hover:underline">
-                        {row.aName}
-                      </Link>{" "}
-                      +{" "}
-                      <Link href={`/c/${row.bSlug}`} className="hover:underline">
-                        {row.bName}
-                      </Link>
+                      {row.members.map((member, index) => (
+                        <span key={member.slug}>
+                          {index > 0 ? " + " : ""}
+                          <Link href={`/c/${member.slug}`} className="hover:underline">
+                            {member.name}
+                          </Link>
+                        </span>
+                      ))}
                       <span className="ml-2 rounded-full bg-lavender px-2 py-0.5 text-xs font-semibold text-violet">
                         Score {row.score}
                       </span>
@@ -210,13 +217,21 @@ export default async function AdminPairingsPage({ searchParams }: Props) {
                       </span>
                     </p>
                     <p className="mt-1 max-w-3xl text-sm text-ink">{row.explanation}</p>
+                    {row.report ? (
+                      <p className="mt-1 max-w-3xl text-xs text-muted">
+                        Audience {row.report.combinedAudience.toLocaleString("en-US")}
+                        {row.report.earningRange.high > 0
+                          ? ` · joint deal ${row.report.earningRange.low.toLocaleString("en-US")}–${row.report.earningRange.high.toLocaleString("en-US")} ${row.report.earningRange.currency}`
+                          : ""}
+                        {row.report.industries.length ? ` · ${row.report.industries.join(", ")}` : ""}
+                      </p>
+                    ) : null}
                     <p className="mt-1 text-xs text-muted">
-                      {row.explanationSource === "provider" ? "Explained by AI" : "Explained by rules"} · found{" "}
+                      {row.explanationSource === "provider" ? "Report by AI" : "Report by rules"} · found{" "}
                       {row.createdAt.toLocaleDateString()}
                       {row.notifiedAt ? ` · sent ${row.notifiedAt.toLocaleDateString()}` : ""}
-                      {row.status !== "suggested"
-                        ? ` · ${row.aName}: ${answer(row.aResponse)} · ${row.bName}: ${answer(row.bResponse)}`
-                        : ""}
+                      {row.status !== "suggested" ? ` · ${row.members.map((member) => `${member.name}: ${answer(member.response)}`).join(" · ")}` : ""}
+                      {row.status === "notified" && row.expiresAt ? ` · closes ${row.expiresAt.toLocaleDateString()}` : ""}
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -224,7 +239,7 @@ export default async function AdminPairingsPage({ searchParams }: Props) {
                       <form action={actionNotifyPairing}>
                         <input type="hidden" name="id" value={row.id} />
                         <button type="submit" className="btn-primary !px-3 !py-1.5 text-xs">
-                          Send to both
+                          Send to {row.members.length === 3 ? "all three" : "both"}
                         </button>
                       </form>
                     ) : null}

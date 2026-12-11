@@ -21,6 +21,13 @@ export const AI_FUNCTIONS = [
     usedBy: "Influencer Pairings: the reason shown to both influencers",
   },
   {
+    key: "collaboration_opportunity_report",
+    label: "Collaboration opportunity report",
+    description: "For a suggested group of 2–3 influencers: the benefits for each member, content ideas, the industries and brands that would hire them, the business and earning opportunities, and the reasons to collaborate. Audience and earning figures always come from the profiles.",
+    fallback: "Rules-based opportunity report",
+    usedBy: "Influencer Pairings: the report every member sees",
+  },
+  {
     key: "business_creator_match",
     label: "Business creator match",
     description: "Rank creators for a business brief. Not connected to a page yet; search uses the platform fit rule.",

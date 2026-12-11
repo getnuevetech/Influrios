@@ -1,13 +1,14 @@
 /**
- * Influencer pairing catalog: suggested influencer-to-influencer collaborations.
+ * Influencer pairing catalog: suggested collaborations between 2 or 3 influencers whose categories and
+ * field of play fit together (claimed, open-to-collab profiles only).
  *
- * Pairs come from the matching score (claimed, open-to-collab profiles only). The
- * explanation uses the assigned AI provider for "collaboration_match_explanation"
- * when one is set, and the rules text otherwise. Both influencers get a bell notice
- * and an email; when both say "interested" each is pointed to the proposal page.
+ * Each group gets an opportunity report (benefits, combined reach, content ideas, business and earning
+ * opportunities). The assigned AI provider for "collaboration_opportunity_report" writes it when set;
+ * the rules report is used otherwise, and its numbers always come from the profiles. Every member gets
+ * a bell notice and an email; when all say "interested" each is pointed to the proposal page. An
+ * unanswered suggestion closes after 14 days.
  */
 import { prisma } from "@/lib/db";
-import type { CreatorMatch } from "@/lib/matching";
 
 export const PAIRING_SETTINGS_KEY = "pairing.settings";
 
@@ -16,22 +17,25 @@ export type PairingSettings = {
   enabled: boolean;
   /** New pairs are sent to both influencers at once. Off: an admin sends each one. */
   autoNotify: boolean;
-  /** Lowest match score kept (70–98). */
+  /** Lowest match score kept (40–95). Scores use the whole 0–100 range. */
   minScore: number;
   /** Most open suggestions one influencer can hold at a time. */
   maxPerInfluencer: number;
+  /** Suggest groups of three as well as pairs. */
+  allowTrios: boolean;
   lastRunAt: string | null;
 };
 
 export const DEFAULT_PAIRING_SETTINGS: PairingSettings = {
   enabled: true,
   autoNotify: false,
-  minScore: 80,
+  minScore: 60,
   maxPerInfluencer: 3,
+  allowTrios: true,
   lastRunAt: null,
 };
 
-export type PairingStatus = "suggested" | "notified" | "connected" | "declined" | "dismissed";
+export type PairingStatus = "suggested" | "notified" | "connected" | "declined" | "dismissed" | "expired";
 export type PairingResponse = "interested" | "not_now";
 
 /** Statuses that count toward an influencer's open-suggestion cap. */
@@ -41,6 +45,18 @@ const OPEN_STATUSES: PairingStatus[] = ["suggested", "notified"];
 const AI_EXPLANATIONS_PER_RUN = 10;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days an influencer has to answer before a suggestion closes and frees their slot. */
+export const PAIRING_ANSWER_DAYS = 14;
+
+/** The members of a row, in order. */
+export function pairingSlugs(row: { aSlug: string; bSlug: string; cSlug?: string | null }) {
+  return [row.aSlug, row.bSlug, ...(row.cSlug ? [row.cSlug] : [])];
+}
+
+function responsesOf(row: { aResponse: string | null; bResponse: string | null; cSlug?: string | null; cResponse?: string | null }) {
+  return [row.aResponse, row.bResponse, ...(row.cSlug ? [row.cResponse ?? null] : [])];
+}
 
 function clampInt(value: unknown, min: number, max: number, fallback: number) {
   const n = typeof value === "number" ? value : Number(value);
@@ -53,8 +69,9 @@ export function normalizePairingSettings(raw: unknown): PairingSettings {
   return {
     enabled: typeof row.enabled === "boolean" ? row.enabled : DEFAULT_PAIRING_SETTINGS.enabled,
     autoNotify: typeof row.autoNotify === "boolean" ? row.autoNotify : DEFAULT_PAIRING_SETTINGS.autoNotify,
-    minScore: clampInt(row.minScore, 70, 98, DEFAULT_PAIRING_SETTINGS.minScore),
+    minScore: clampInt(row.minScore, 40, 95, DEFAULT_PAIRING_SETTINGS.minScore),
     maxPerInfluencer: clampInt(row.maxPerInfluencer, 1, 10, DEFAULT_PAIRING_SETTINGS.maxPerInfluencer),
+    allowTrios: typeof row.allowTrios === "boolean" ? row.allowTrios : DEFAULT_PAIRING_SETTINGS.allowTrios,
     lastRunAt: typeof row.lastRunAt === "string" ? row.lastRunAt : null,
   };
 }
@@ -109,19 +126,12 @@ export function statusAfterResponse(aResponse: string | null, bResponse: string 
   return "notified";
 }
 
-export function proposeHref(aSlug: string, bSlug: string, fromSlug: string) {
-  return `/collaboration/propose?a=${encodeURIComponent(fromSlug)}&b=${encodeURIComponent(fromSlug === aSlug ? bSlug : aSlug)}&from=${encodeURIComponent(fromSlug)}`;
+export function proposeHref(aSlug: string, bSlug: string, fromSlug: string, cSlug?: string | null) {
+  const others = [aSlug, bSlug, ...(cSlug ? [cSlug] : [])].filter((slug) => slug !== fromSlug);
+  const third = others[1] ? `&c=${encodeURIComponent(others[1])}` : "";
+  return `/collaboration/propose?a=${encodeURIComponent(fromSlug)}&b=${encodeURIComponent(others[0] ?? "")}${third}&from=${encodeURIComponent(fromSlug)}`;
 }
 
-function breakdownFactors(match: CreatorMatch) {
-  return [
-    { label: "Audience alignment", value: match.breakdown.audienceAlignment },
-    { label: "Content compatibility", value: match.breakdown.contentCompatibility },
-    { label: "Goal synergy", value: match.breakdown.goalSynergy },
-    { label: "Engagement potential", value: match.breakdown.engagementPotential },
-    ...match.reasons.slice(0, 4).map((reason) => ({ label: reason, value: match.score })),
-  ];
-}
 
 /** Claimed, open-to-collab directory profiles with the account that owns each. */
 async function claimedCreators() {
@@ -137,54 +147,42 @@ async function claimedCreators() {
 
 export type GenerateResult = { considered: number; created: number; notified: number; aiExplained: number };
 
-/** Find new pairs and add them to the catalog. */
+/** Find new groups (pairs and, when allowed, groups of three) and add them to the catalog. */
 export async function generatePairings(options?: { notify?: boolean }): Promise<GenerateResult> {
   const settings = await getPairingSettings();
-  const { allCreatorMatches } = await import("@/lib/matching");
+  const { buildGroups, groupKey, opportunityReport, selectGroups } = await import("@/lib/pairing-groups");
   const { creators } = await claimedCreators();
-  const matches = allCreatorMatches(creators);
-
-  const existing = await prisma.influencerPairing.findMany({ select: { aSlug: true, bSlug: true, status: true } });
-  const known = new Set(existing.map((row) => `${row.aSlug}:${row.bSlug}`));
+  const candidates = buildGroups(creators, { minScore: settings.minScore, allowTrios: settings.allowTrios });
+  const existing = await prisma.influencerPairing.findMany({ select: { groupKey: true, aSlug: true, bSlug: true, cSlug: true, status: true } });
+  const known = new Set(existing.map((row) => row.groupKey));
   const openCounts = new Map<string, number>();
   for (const row of existing) {
     if (!OPEN_STATUSES.includes(row.status as PairingStatus)) continue;
-    openCounts.set(row.aSlug, (openCounts.get(row.aSlug) ?? 0) + 1);
-    openCounts.set(row.bSlug, (openCounts.get(row.bSlug) ?? 0) + 1);
+    for (const slug of pairingSlugs(row)) openCounts.set(slug, (openCounts.get(slug) ?? 0) + 1);
   }
-  const picked = selectPairs(matches, {
-    minScore: settings.minScore,
-    maxPerInfluencer: settings.maxPerInfluencer,
-    openCounts,
-    known,
-  });
-
-  const { explainCollaborationMatch } = await import("@/lib/ai-runtime");
+  const picked = selectGroups(candidates, { maxPerInfluencer: settings.maxPerInfluencer, openCounts, known });
+  const { writeOpportunityReport } = await import("@/lib/ai-runtime");
   let created = 0;
   let notified = 0;
   let aiExplained = 0;
-  for (const [index, match] of picked.entries()) {
-    const [aSlug, bSlug] = pairSlugs(match.a.slug, match.b.slug);
-    let explanation = match.why;
-    let explanationSource = "rules";
-    if (index < AI_EXPLANATIONS_PER_RUN) {
-      const ai = await explainCollaborationMatch(breakdownFactors(match)).catch(() => null);
-      if (ai?.source === "provider") {
-        explanation = ai.explanation.slice(0, 600);
-        explanationSource = "provider";
-        aiExplained += 1;
-      }
-    }
+  for (const [index, group] of picked.entries()) {
+    const slugs = group.members.map((member) => member.slug).sort();
+    const rules = opportunityReport(group.members);
+    const report = index < AI_EXPLANATIONS_PER_RUN ? await writeOpportunityReport(group.members, rules).catch(() => rules) : rules;
+    if (report.source === "provider") aiExplained += 1;
     const row = await prisma.influencerPairing
       .create({
         data: {
-          aSlug,
-          bSlug,
-          score: match.score,
-          breakdownJson: match.breakdown,
-          reasonsJson: match.reasons.slice(0, 6),
-          explanation,
-          explanationSource,
+          aSlug: slugs[0]!,
+          bSlug: slugs[1]!,
+          cSlug: slugs[2] ?? null,
+          groupKey: groupKey(slugs),
+          score: group.score,
+          breakdownJson: { pairScores: group.pairScores },
+          reasonsJson: group.reasons.slice(0, 6),
+          explanation: report.summary.slice(0, 600),
+          explanationSource: report.source,
+          reportJson: report as never,
         },
       })
       .catch(() => null);
@@ -195,12 +193,22 @@ export async function generatePairings(options?: { notify?: boolean }): Promise<
     }
   }
   await savePairingSettings({ lastRunAt: new Date().toISOString() });
-  return { considered: matches.length, created, notified, aiExplained };
+  return { considered: candidates.length, created, notified, aiExplained };
+}
+
+/** Suggestions nobody finished answering within the answer window close, freeing the members' slots. */
+export async function expireUnansweredPairings(now = new Date()) {
+  const closed = await prisma.influencerPairing.updateMany({
+    where: { status: "notified", expiresAt: { lt: now } },
+    data: { status: "expired" },
+  });
+  return closed.count;
 }
 
 /** Daily sweep: runs once a day while pairing is on. */
 export async function runPairingSweep(now = new Date()) {
   const settings = await getPairingSettings();
+  await expireUnansweredPairings(now).catch(() => 0);
   if (!settings.enabled) return { ran: false as const, reason: "off" };
   if (settings.lastRunAt && now.getTime() - new Date(settings.lastRunAt).getTime() < DAY_MS) {
     return { ran: false as const, reason: "ran_today" };
@@ -212,12 +220,17 @@ function appOrigin() {
   return (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://influrios.com").replace(/\/$/, "");
 }
 
-async function pairingPeople(aSlug: string, bSlug: string) {
+async function pairingPeople(slugs: string[]) {
   const rows = await prisma.creator.findMany({
-    where: { slug: { in: [aSlug, bSlug] } },
+    where: { slug: { in: slugs } },
     select: { slug: true, displayName: true, userId: true, user: { select: { email: true, suspendedAt: true } } },
   });
-  return { a: rows.find((r) => r.slug === aSlug) ?? null, b: rows.find((r) => r.slug === bSlug) ?? null };
+  return slugs.map((slug) => rows.find((row) => row.slug === slug) ?? null);
+}
+
+function names(list: { displayName: string }[]) {
+  const all = list.map((row) => row.displayName);
+  return all.length <= 1 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
 }
 
 async function queueEmail(to: string, subject: string, text: string, notificationKind: string) {
@@ -227,47 +240,55 @@ async function queueEmail(to: string, subject: string, text: string, notificatio
   });
 }
 
-/** Tell both influencers about a suggested pair. */
+/** Tell every member about a suggested group, with its opportunity report. */
 export async function notifyPairing(id: string): Promise<{ ok: boolean; error?: string }> {
   const row = await prisma.influencerPairing.findUnique({ where: { id } });
-  if (!row) return { ok: false, error: "That pair no longer exists." };
-  if (row.status !== "suggested") return { ok: false, error: "This pair was already sent or closed." };
-  const { a, b } = await pairingPeople(row.aSlug, row.bSlug);
-  if (!a?.userId || !b?.userId) return { ok: false, error: "Both profiles must be claimed by an account." };
-  if (a.user?.suspendedAt || b.user?.suspendedAt) return { ok: false, error: "One of these accounts is suspended." };
-
+  if (!row) return { ok: false, error: "That suggestion no longer exists." };
+  if (row.status !== "suggested") return { ok: false, error: "This suggestion was already sent or closed." };
+  const people = await pairingPeople(pairingSlugs(row));
+  if (people.some((person) => !person?.userId)) return { ok: false, error: "Every profile must be claimed by an account." };
+  if (people.some((person) => person?.user?.suspendedAt)) return { ok: false, error: "One of these accounts is suspended." };
+  const members = people as NonNullable<(typeof people)[number]>[];
   const { syncAccountNotices } = await import("@/lib/account-notices");
   const link = `${appOrigin()}/collaboration/pairings`;
-  for (const [me, other] of [
-    [a, b],
-    [b, a],
-  ] as const) {
+  const report = readReport(row.reportJson);
+  for (const me of members) {
+    const others = members.filter((other) => other.slug !== me.slug);
     await syncAccountNotices(me.userId as string, [
       {
         kind: "pairing_suggested",
         sourceId: row.id,
-        title: `Suggested collaboration with ${other.displayName}`,
+        title: `Suggested collaboration with ${names(others)}`,
         detail: row.explanation.slice(0, 240),
         href: "/collaboration/pairings",
       },
     ]);
+    const benefits = report?.memberBenefits?.[me.slug] ?? [];
     await queueEmail(
       me.user?.email ?? "",
-      `You and ${other.displayName} could collaborate`,
+      `You and ${names(others)} could collaborate`,
       [
         `Hi ${me.displayName},`,
         "",
-        `Influrios thinks you and ${other.displayName} would make a good collaboration (match score ${row.score}).`,
+        `Influrios thinks you and ${names(others)} would make a strong collaboration (match score ${row.score}).`,
         "",
         row.explanation,
+        ...(benefits.length ? ["", "What's in it for you:", ...benefits.map((line) => `- ${line}`)] : []),
+        ...(report?.earningRange && report.earningRange.high > 0
+          ? ["", `Estimated value of one joint brand deal: ${report.earningRange.low.toLocaleString("en-US")}–${report.earningRange.high.toLocaleString("en-US")} ${report.earningRange.currency}.`]
+          : []),
         "",
-        `Let us know if you're interested: ${link}`,
-        "If you both say yes, we'll connect you so one of you can send a proposal.",
+        `See the full opportunity report and answer: ${link}`,
+        `If everyone says yes, we'll connect you so you can set up the collaboration. This suggestion is open for ${PAIRING_ANSWER_DAYS} days.`,
       ].join("\n"),
       "pairing_suggested",
     );
   }
-  await prisma.influencerPairing.update({ where: { id }, data: { status: "notified", notifiedAt: new Date() } });
+  const now = new Date();
+  await prisma.influencerPairing.update({
+    where: { id },
+    data: { status: "notified", notifiedAt: now, expiresAt: new Date(now.getTime() + PAIRING_ANSWER_DAYS * DAY_MS) },
+  });
   return { ok: true };
 }
 
@@ -278,7 +299,7 @@ export async function dismissPairing(id: string) {
   });
 }
 
-/** The influencer's answer. Both "interested" connects the pair and points each to the proposal page. */
+/** A member's answer. Everyone "interested" connects the group and points each to the proposal page. */
 export async function respondToPairing(
   userId: string,
   id: string,
@@ -287,51 +308,55 @@ export async function respondToPairing(
   const creator = await prisma.creator.findUnique({ where: { userId }, select: { slug: true } });
   if (!creator) return { ok: false, error: "Only influencers can answer a suggested collaboration." };
   const row = await prisma.influencerPairing.findUnique({ where: { id } });
-  if (!row || (row.aSlug !== creator.slug && row.bSlug !== creator.slug)) {
-    return { ok: false, error: "That suggestion isn't yours." };
-  }
+  if (!row || !pairingSlugs(row).includes(creator.slug)) return { ok: false, error: "That suggestion isn't yours." };
   if (row.status !== "notified") return { ok: false, error: "This suggestion is already closed." };
-  const side = row.aSlug === creator.slug ? "a" : "b";
-  const aResponse = side === "a" ? response : row.aResponse;
-  const bResponse = side === "b" ? response : row.bResponse;
-  const status = statusAfterResponse(aResponse, bResponse);
+  if (row.expiresAt && row.expiresAt < new Date()) {
+    await prisma.influencerPairing.update({ where: { id }, data: { status: "expired" } });
+    return { ok: false, error: "This suggestion has closed." };
+  }
+  const answers = {
+    aResponse: row.aSlug === creator.slug ? response : row.aResponse,
+    bResponse: row.bSlug === creator.slug ? response : row.bResponse,
+    cResponse: row.cSlug && row.cSlug === creator.slug ? response : row.cResponse,
+  };
+  const { groupStatusAfterResponses } = await import("@/lib/pairing-groups");
+  const status = groupStatusAfterResponses(responsesOf({ ...answers, cSlug: row.cSlug }));
   await prisma.influencerPairing.update({
     where: { id },
-    data: { aResponse, bResponse, status, ...(status === "connected" ? { connectedAt: new Date() } : {}) },
+    data: { ...answers, status, ...(status === "connected" ? { connectedAt: new Date() } : {}) },
   });
 
   if (status === "connected") {
-    const { a, b } = await pairingPeople(row.aSlug, row.bSlug);
+    const members = (await pairingPeople(pairingSlugs(row))).filter((person): person is NonNullable<typeof person> => Boolean(person));
     const { syncAccountNotices } = await import("@/lib/account-notices");
-    for (const [me, other] of [
-      [a, b],
-      [b, a],
-    ] as const) {
-      if (!me?.userId || !other) continue;
-      const href = proposeHref(row.aSlug, row.bSlug, me.slug);
+    for (const me of members) {
+      if (!me.userId) continue;
+      const others = members.filter((other) => other.slug !== me.slug);
+      const href = proposeHref(row.aSlug, row.bSlug, me.slug, row.cSlug);
       await syncAccountNotices(me.userId, [
         {
           kind: "pairing_connected",
           sourceId: row.id,
-          title: `You and ${other.displayName} are both interested`,
-          detail: "Either of you can now send a collaboration proposal.",
+          title: `${names(others)} ${others.length > 1 ? "are" : "is"} interested too`,
+          detail: "Everyone said yes. Any of you can now set up the collaboration.",
           href,
         },
       ]);
       await queueEmail(
         me.user?.email ?? "",
-        `${other.displayName} is interested too`,
-        [
-          `Hi ${me.displayName},`,
-          "",
-          `You and ${other.displayName} both said you're interested in collaborating.`,
-          `Send a proposal when you're ready: ${appOrigin()}${href}`,
-        ].join("\n"),
+        `${names(others)} ${others.length > 1 ? "are" : "is"} interested too`,
+        [`Hi ${me.displayName},`, "", `Everyone in your suggested collaboration said yes.`, `Set it up when you're ready: ${appOrigin()}${href}`].join("\n"),
         "pairing_connected",
       );
     }
   }
   return { ok: true, status };
+}
+
+export type PairingReport = import("@/lib/pairing-groups").OpportunityReport;
+
+function readReport(value: unknown): PairingReport | null {
+  return value && typeof value === "object" && typeof (value as { summary?: unknown }).summary === "string" ? (value as PairingReport) : null;
 }
 
 export type MemberPairing = {
@@ -341,7 +366,10 @@ export type MemberPairing = {
   explanation: string;
   reasons: string[];
   myResponse: string | null;
-  other: { slug: string; displayName: string; title: string; image: string; city: string };
+  /** The other members of the group (one for a pair, two for a group of three). */
+  others: { slug: string; displayName: string; title: string; image: string; city: string; answered: boolean }[];
+  report: PairingReport | null;
+  expiresAt: Date | null;
   proposeHref: string;
 };
 
@@ -351,8 +379,8 @@ export async function listPairingsForUser(userId: string): Promise<{ slug: strin
   if (!creator) return { slug: null, pairings: [] };
   const rows = await prisma.influencerPairing.findMany({
     where: {
-      OR: [{ aSlug: creator.slug }, { bSlug: creator.slug }],
-      status: { in: ["notified", "connected", "declined"] },
+      OR: [{ aSlug: creator.slug }, { bSlug: creator.slug }, { cSlug: creator.slug }],
+      status: { in: ["notified", "connected", "declined", "expired"] },
     },
     orderBy: [{ status: "desc" }, { score: "desc" }],
     take: 30,
@@ -361,47 +389,52 @@ export async function listPairingsForUser(userId: string): Promise<{ slug: strin
   const { publicStoredImage } = await import("@/lib/seed-data");
   const out: MemberPairing[] = [];
   for (const row of rows) {
-    const mine = row.aSlug === creator.slug ? "a" : "b";
-    const otherSlug = mine === "a" ? row.bSlug : row.aSlug;
-    const other = await getDirectoryCreator(otherSlug);
-    if (!other) continue;
-    const myResponse = mine === "a" ? row.aResponse : row.bResponse;
+    const slugs = pairingSlugs(row);
+    const responses = responsesOf(row);
+    const others: MemberPairing["others"] = [];
+    for (const [index, slug] of slugs.entries()) {
+      if (slug === creator.slug) continue;
+      const other = await getDirectoryCreator(slug);
+      if (!other) continue;
+      others.push({
+        slug: other.slug,
+        displayName: other.displayName,
+        title: other.title,
+        image: publicStoredImage(other.image),
+        city: [other.locationCity, other.locationCountry].filter(Boolean).join(", "),
+        answered: Boolean(responses[index]),
+      });
+    }
+    if (!others.length) continue;
     out.push({
       id: row.id,
       status: row.status as PairingStatus,
       score: row.score,
       explanation: row.explanation,
       reasons: Array.isArray(row.reasonsJson) ? (row.reasonsJson as unknown[]).filter((r): r is string => typeof r === "string") : [],
-      myResponse,
-      other: {
-        slug: other.slug,
-        displayName: other.displayName,
-        title: other.title,
-        image: publicStoredImage(other.image),
-        city: [other.locationCity, other.locationCountry].filter(Boolean).join(", "),
-      },
-      proposeHref: proposeHref(row.aSlug, row.bSlug, creator.slug),
+      myResponse: responses[slugs.indexOf(creator.slug)] ?? null,
+      others,
+      report: readReport(row.reportJson),
+      expiresAt: row.expiresAt,
+      proposeHref: proposeHref(row.aSlug, row.bSlug, creator.slug, row.cSlug),
     });
   }
-  const order: Record<string, number> = { connected: 0, notified: 1, declined: 2 };
+  const order: Record<string, number> = { connected: 0, notified: 1, declined: 2, expired: 3 };
   out.sort((x, y) => (order[x.status] ?? 9) - (order[y.status] ?? 9) || y.score - x.score);
   return { slug: creator.slug, pairings: out };
 }
 
 export type AdminPairingRow = {
   id: string;
-  aSlug: string;
-  bSlug: string;
-  aName: string;
-  bName: string;
+  members: { slug: string; name: string; response: string | null }[];
   score: number;
   status: PairingStatus;
   explanation: string;
   explanationSource: string;
-  aResponse: string | null;
-  bResponse: string | null;
+  report: PairingReport | null;
   createdAt: Date;
   notifiedAt: Date | null;
+  expiresAt: Date | null;
 };
 
 export async function listPairingsForAdmin(filter?: { status?: string }): Promise<{
@@ -413,32 +446,29 @@ export async function listPairingsForAdmin(filter?: { status?: string }): Promis
     prisma.influencerPairing.findMany({ where, orderBy: [{ createdAt: "desc" }, { score: "desc" }], take: 200 }),
     prisma.influencerPairing.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
-  const slugs = [...new Set(rows.flatMap((r) => [r.aSlug, r.bSlug]))];
-  const names = new Map(
-    (await prisma.creator.findMany({ where: { slug: { in: slugs } }, select: { slug: true, displayName: true } })).map((c) => [
-      c.slug,
-      c.displayName,
-    ]),
+  const slugs = [...new Set(rows.flatMap((r) => pairingSlugs(r)))];
+  const nameOf = new Map(
+    (await prisma.creator.findMany({ where: { slug: { in: slugs } }, select: { slug: true, displayName: true } })).map((c) => [c.slug, c.displayName]),
   );
   const counts: Record<string, number> = {};
   for (const g of grouped) counts[g.status] = g._count._all;
   return {
     counts,
-    rows: rows.map((r) => ({
-      id: r.id,
-      aSlug: r.aSlug,
-      bSlug: r.bSlug,
-      aName: names.get(r.aSlug) ?? r.aSlug,
-      bName: names.get(r.bSlug) ?? r.bSlug,
-      score: r.score,
-      status: r.status as PairingStatus,
-      explanation: r.explanation,
-      explanationSource: r.explanationSource,
-      aResponse: r.aResponse,
-      bResponse: r.bResponse,
-      createdAt: r.createdAt,
-      notifiedAt: r.notifiedAt,
-    })),
+    rows: rows.map((r) => {
+      const responses = responsesOf(r);
+      return {
+        id: r.id,
+        members: pairingSlugs(r).map((slug, index) => ({ slug, name: nameOf.get(slug) ?? slug, response: responses[index] ?? null })),
+        score: r.score,
+        status: r.status as PairingStatus,
+        explanation: r.explanation,
+        explanationSource: r.explanationSource,
+        report: readReport(r.reportJson),
+        createdAt: r.createdAt,
+        notifiedAt: r.notifiedAt,
+        expiresAt: r.expiresAt,
+      };
+    }),
   };
 }
 
@@ -447,7 +477,7 @@ export async function connectedPairingsForHomepage(limit = 6) {
   return prisma.influencerPairing.findMany({
     where: { status: "connected" },
     orderBy: [{ connectedAt: "desc" }, { score: "desc" }],
-    select: { id: true, aSlug: true, bSlug: true },
+    select: { id: true, aSlug: true, bSlug: true, cSlug: true },
     take: limit,
   });
 }

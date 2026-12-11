@@ -246,6 +246,50 @@ export async function explainCollaborationMatch(
   return { explanation: explanation.trim(), source: "provider" };
 }
 
+/**
+ * The opportunity report for a suggested group of 2–3 influencers. The provider writes the words (the
+ * summary, benefits per member, content ideas, industries, brands, reasons, risks); every number comes
+ * from the rules report, built from the profiles, so the provider cannot invent audience or earnings.
+ */
+export async function writeOpportunityReport(
+  members: import("@/lib/seed-data").SeedCreator[],
+  rules: import("@/lib/pairing-groups").OpportunityReport,
+  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+): Promise<import("@/lib/pairing-groups").OpportunityReport> {
+  const facts = {
+    members: members.map((member) => ({
+      slug: member.slug,
+      name: member.displayName,
+      field: member.title,
+      specialties: member.specialties,
+      location: [member.locationCity, member.locationCountry].filter(Boolean).join(", "),
+      languages: member.languages,
+      platforms: member.socials.map((social) => social.platform),
+      offers: member.offer ?? "",
+      needs: member.need ?? "",
+    })),
+    combinedAudience: rules.combinedAudience,
+    audienceShares: rules.audienceShares,
+    estimatedJointDeal: rules.earningRange,
+  };
+  const called = await providerJson(
+    "collaboration_opportunity_report",
+    [
+      "You help influencers decide whether to collaborate. Write an opportunity report for this group, using only these facts.",
+      "Cover: the benefits for each member, the content they could make together, the industries and kinds of brands that would hire this group,",
+      "the business and financial opportunities, all good reasons to collaborate, and honest risks. Do not state numbers; they are added separately.",
+      'Reply with JSON only: {"summary":"","memberBenefits":{"<slug>":[""]},"contentIdeas":[""],"industries":[""],"brandTypes":[""],"whyCollaborate":[""],"risks":[""]}',
+      `Facts: ${JSON.stringify(facts).slice(0, 3500)}`,
+    ].join("\n"),
+    options,
+  );
+  if (!called.ok) return rules;
+  const { mergeProviderReport } = await import("@/lib/pairing-groups");
+  const merged = mergeProviderReport(rules, called.json, members.map((member) => member.slug));
+  if (merged.source !== "provider") await failureRecorder("collaboration_opportunity_report", "Provider JSON was not a report.");
+  return merged;
+}
+
 export async function matchCreatorsForBrief(
   input: { brief: string; creators: { slug: string; specialties: string[] }[] },
   options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
