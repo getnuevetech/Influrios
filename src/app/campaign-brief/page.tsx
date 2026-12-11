@@ -8,6 +8,10 @@ import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, formatFollowers, specialtyLabel } from "@/lib/seed-data";
+import { getLandingContent } from "@/lib/marketing/content";
+import { activeDemoProfiles } from "@/lib/marketing/demo-store";
+import { demoBriefExamples, type BriefExample } from "@/lib/marketing/examples";
+import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionBriefFinishSignup,
   actionBriefReturnSignIn,
@@ -52,12 +56,18 @@ function ErrorNote({ message }: { message: string }) {
   );
 }
 
-const EXAMPLE: [string, string][] = [
-  ["Goal", "Build awareness for the new salon location."],
-  ["Influencer fit", "Local lifestyle and beauty creators aligned with the brand and its audience."],
-  ["Deliverables", "In-salon content, social posts and short-form video featuring the new location."],
-  ["Budget and timing", "A defined budget range and campaign window to be confirmed."],
-];
+/** Shown only when no demo partners are available. */
+const FALLBACK_BRIEF: BriefExample = {
+  key: "fallback",
+  title: "Launch a new salon location",
+  specialty: "beauty",
+  rows: [
+    ["Goal", "Build awareness for the new salon location."],
+    ["Influencer fit", "Local lifestyle and beauty creators aligned with the brand and its audience."],
+    ["Deliverables", "In-salon content, social posts and short-form video featuring the new location."],
+    ["Budget and timing", "A defined budget range and campaign window to be confirmed."],
+  ],
+};
 
 function Steps({ current }: { current: 1 | 2 | 3 }) {
   const steps = ["Build a brief", "Review influencer fit", "Request introductions"];
@@ -73,14 +83,20 @@ function Steps({ current }: { current: 1 | 2 | 3 }) {
   );
 }
 
-function Entry({ error, params }: { error: string; params: Params }) {
+async function Entry({ error, params }: { error: string; params: Params }) {
+  const content = await getLandingContent("brief");
+  const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
+  const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
   return (
-    <section className="bg-white">
+    <SliderGroup count={content.slides.length} intervalSeconds={content.intervalSeconds} className="bg-white">
       <div className="mx-auto max-w-[90rem] space-y-10 px-4 py-12 sm:px-6">
         <div className="grid items-start gap-10 lg:grid-cols-2">
           <div className="space-y-6">
-            <h1 className={`font-display text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl ${NAVY}`}>Build your influencer campaign</h1>
-            <p className="text-xl text-[#3F4668]">Turn your goals into a brief you can review and share.</p>
+            <h1 className={`font-display text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl ${NAVY}`}>
+              {content.headline}
+              {content.headlineAccent ? <span className="block text-[#4B2BD6]">{content.headlineAccent}</span> : null}
+            </h1>
+            <p className="text-xl text-[#3F4668]">{content.subheading}</p>
             <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#F4F1FF] p-6">
               {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
                 <input key={key} type="hidden" name={key} value={one(params, key)} />
@@ -149,7 +165,7 @@ function Entry({ error, params }: { error: string; params: Params }) {
                 </label>
               </div>
               <button type="submit" className={`w-full text-lg ${PRIMARY}`}>
-                Build my campaign brief
+                {content.ctaLabel}
               </button>
             </form>
             <p className="text-sm text-[#5B6283]">
@@ -161,25 +177,31 @@ function Entry({ error, params }: { error: string; params: Params }) {
           </div>
           <div className="overflow-hidden rounded-3xl border border-[#E7EAF3] bg-white shadow-sm">
             {/* Board 04 photography; no text is baked into the image. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/marketing/brief-hero.jpg" alt="" className="aspect-[768/272] w-full object-cover" />
-            <div className="space-y-4 p-6">
-              <span className="inline-block rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">Example brief</span>
-              <h2 className={`font-display text-3xl font-bold ${NAVY}`}>Launch a new salon location</h2>
-              <dl className="divide-y divide-[#E7EAF3]">
-                {EXAMPLE.map(([term, text]) => (
-                  <div key={term} className="grid gap-1 py-3 sm:grid-cols-[10rem_1fr]">
-                    <dt className={`font-semibold ${NAVY}`}>{term}</dt>
-                    <dd className="text-[#3F4668]">{text}</dd>
-                  </div>
-                ))}
-              </dl>
+            <div className="relative aspect-[768/272] w-full">
+              <SlideImages slides={content.slides} className="absolute inset-0" imgClassName="object-[center_25%]" />
+              <SliderControls labels={content.slides.map((slide) => slide.alt)} className="absolute bottom-3 right-4 rounded-full bg-black/35 px-3 py-1.5" />
             </div>
+            <SlideSwitch
+              items={examples.map((brief) => (
+                <div key={brief.key} className="space-y-4 p-6">
+                  <span className="inline-block rounded-full bg-[#EEE9FF] px-3 py-1 text-sm font-semibold text-[#2B1C9B]">{content.examplesTitle}</span>
+                  <h2 className={`font-display text-3xl font-bold ${NAVY}`}>{brief.title}</h2>
+                  <dl className="divide-y divide-[#E7EAF3]">
+                    {brief.rows.map(([term, text]) => (
+                      <div key={term} className="grid gap-1 py-3 sm:grid-cols-[10rem_1fr]">
+                        <dt className={`font-semibold ${NAVY}`}>{term}</dt>
+                        <dd className="text-[#3F4668]">{text}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ))}
+            />
           </div>
         </div>
         <Steps current={1} />
       </div>
-    </section>
+    </SliderGroup>
   );
 }
 

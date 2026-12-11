@@ -11,6 +11,8 @@ import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/market
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import type { OpportunityReport } from "@/lib/pairing-groups";
 import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { getLandingContent } from "@/lib/marketing/content";
+import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionConceptFinishSignup,
   actionConceptReturnSignIn,
@@ -76,30 +78,54 @@ function Brush({ className }: { className: string }) {
 function CityTag({ name, className }: { name: string; className: string }) {
   return (
     <span className={`absolute flex flex-col items-center ${className}`} aria-hidden>
-      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#8B5CF6] ring-4 ring-white/80">
+      <span className="flex h-6 w-6 items-center sm:h-8 sm:w-8 justify-center rounded-full bg-[#8B5CF6] ring-4 ring-white/80">
         <span className="h-2.5 w-2.5 rounded-full bg-white" />
       </span>
-      <span className="mt-1 -rotate-3 px-4 py-1 font-display text-2xl font-extrabold text-[#24093A] shadow-lg" style={{ background: CORAL }}>
+      <span className="mt-1 -rotate-3 px-2 py-0.5 font-display text-sm sm:px-4 sm:py-1 sm:text-2xl font-extrabold text-[#24093A] shadow-lg" style={{ background: CORAL }}>
         {name}
       </span>
     </span>
   );
 }
 
-function Entry({ error, params }: { error: string; params: Params }) {
+/** "One dish, three cities", with the word "three" underlined as on board 05. */
+function ExamplePhrase({ text }: { text: string }) {
+  const parts = text.split(/(\bthree\b)/i);
   return (
-    <section className="relative overflow-hidden text-white" style={{ background: PLUM }}>
+    <p className="mt-3 font-display text-5xl font-extrabold tracking-tight xl:text-6xl">
+      {parts.map((part, index) =>
+        /^three$/i.test(part) ? (
+          <span key={index} className="underline decoration-[6px] underline-offset-[10px]" style={{ textDecorationColor: CORAL }}>
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </p>
+  );
+}
+
+const TAG_SPOTS = ["bottom-[4%] left-[10%]", "bottom-[6%] left-[44%]", "bottom-[6%] right-[8%]"];
+
+async function Entry({ error, params }: { error: string; params: Params }) {
+  const content = await getLandingContent("global");
+  const phrases = content.examples.length ? content.examples.map((example) => example.title) : ["One dish, three cities"];
+  return (
+    <SliderGroup count={content.slides.length} intervalSeconds={content.intervalSeconds} className="relative overflow-hidden text-white" style={{ background: PLUM }}>
       <Brush className="-left-10 top-16 w-72" />
       <Brush className="-right-10 bottom-10 w-80" />
       <div className="relative mx-auto grid max-w-[90rem] gap-10 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,32rem)_1fr] lg:py-14">
         <div className="relative z-10 space-y-5">
           <h1 className="font-display text-5xl font-extrabold leading-[0.92] tracking-tight sm:text-6xl lg:text-7xl">
-            Create across
-            <span className="block" style={{ color: CORAL }}>
-              borders
-            </span>
+            {content.headline}
+            {content.headlineAccent ? (
+              <span className="block" style={{ color: CORAL }}>
+                {content.headlineAccent}
+              </span>
+            ) : null}
           </h1>
-          <p className="text-2xl leading-snug text-white/90">Plan a collaboration with influencers in two or three countries.</p>
+          <p className="text-2xl leading-snug text-white/90">{content.subheading}</p>
           <form action={actionExploreGlobal} className="space-y-3 rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/15 backdrop-blur">
             {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
               <input key={key} type="hidden" name={key} value={one(params, key)} />
@@ -154,7 +180,7 @@ function Entry({ error, params }: { error: string; params: Params }) {
               </select>
             </Label>
             <button type="submit" className={`mt-2 w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
-              Explore global collaborations
+              {content.ctaLabel}
             </button>
           </form>
           <p className="text-sm text-white/70">
@@ -164,31 +190,34 @@ function Entry({ error, params }: { error: string; params: Params }) {
             </Link>
           </p>
         </div>
-        <div className="relative hidden flex-col justify-center lg:flex" aria-hidden>
-          <div className="relative">
+        <div className="relative flex flex-col justify-center">
+          <div className="relative aspect-[1852/1060] w-full">
             {/* Board 05 photography: three cities, no text baked in. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/marketing/global-hero.jpg" alt="" className="aspect-[1852/1060] w-full object-cover" style={{ clipPath: "polygon(8% 0, 100% 0, 100% 100%, 0 100%)" }} />
-            <svg className="absolute inset-x-[12%] bottom-[16%] h-16 w-[76%]" viewBox="0 0 600 60" fill="none" preserveAspectRatio="none">
+            <SlideImages slides={content.slides} className="absolute inset-0" imgStyle={{ clipPath: "polygon(8% 0, 100% 0, 100% 100%, 0 100%)" }} />
+            <svg className="absolute inset-x-[12%] bottom-[16%] hidden h-16 w-[76%] sm:block" viewBox="0 0 600 60" fill="none" preserveAspectRatio="none" aria-hidden>
               <path d="M0 30 C 80 0, 150 60, 230 30 S 380 0, 460 30 S 560 55, 600 25" stroke="#A78BFA" strokeWidth="5" strokeDasharray="12 10" strokeLinecap="round" />
             </svg>
-            <CityTag name="Houston" className="bottom-[4%] left-[10%]" />
-            <CityTag name="Lagos" className="bottom-[6%] left-[44%]" />
-            <CityTag name="Accra" className="bottom-[6%] right-[8%]" />
+            <SlideSwitch
+              className="absolute inset-0"
+              items={content.slides.map((slide, index) => (
+                <div key={index} className="relative h-full w-full" aria-hidden>
+                  {slide.tags.map((tag, spot) => (
+                    <CityTag key={tag} name={tag} className={TAG_SPOTS[spot] ?? ""} />
+                  ))}
+                </div>
+              ))}
+            />
           </div>
-          <div className="mt-10 pl-[8%]">
-            <span className="inline-block rounded-full bg-[#4C1D95] px-5 py-1.5 text-lg font-bold">Example collaboration</span>
-            <p className="mt-3 font-display text-5xl font-extrabold tracking-tight xl:text-6xl">
-              One dish,{" "}
-              <span className="underline decoration-[6px] underline-offset-[10px]" style={{ textDecorationColor: CORAL }}>
-                three
-              </span>{" "}
-              cities
-            </p>
+          <div className="mt-10 flex flex-wrap items-end justify-between gap-4 pl-[8%]">
+            <div>
+              <span className="inline-block rounded-full bg-[#4C1D95] px-5 py-1.5 text-lg font-bold">{content.examplesTitle}</span>
+              <SlideSwitch items={phrases.map((phrase) => <ExamplePhrase key={phrase} text={phrase} />)} />
+            </div>
+            <SliderControls labels={content.slides.map((slide) => slide.alt)} />
           </div>
         </div>
       </div>
-    </section>
+    </SliderGroup>
   );
 }
 

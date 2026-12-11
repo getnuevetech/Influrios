@@ -100,3 +100,53 @@ export async function actionTestMarketingEmail(formData: FormData) {
   const sent = await sendMail({ to: session.email, subject: `[Test] ${rendered.subject}`, text: rendered.text, html: rendered.html });
   back("/admin/marketing/emails", sent.ok ? { sent: key } : { error: sent.error });
 }
+
+/** Saves one landing page's copy, slides and examples (Marketing › Landing pages). */
+export async function actionSaveLandingContent(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const { isLandingPageKey, normalizeContent, parseExampleLines, saveLandingContent, slidesFromRows, MAX_SLIDES } = await import("@/lib/marketing/content");
+  const { saveUploadedImage } = await import("@/lib/cms");
+  const page = String(formData.get("page") ?? "");
+  if (!isLandingPageKey(page)) back("/admin/marketing/pages", { error: "Unknown page." });
+  const rows = [];
+  try {
+    for (let index = 0; index <= MAX_SLIDES; index += 1) {
+      if (!formData.has(`slide${index}_image`) && !formData.has(`slide${index}_file`)) continue;
+      const uploaded = await saveUploadedImage(formData.get(`slide${index}_file`));
+      rows.push({
+        image: uploaded ?? String(formData.get(`slide${index}_image`) ?? ""),
+        alt: String(formData.get(`slide${index}_alt`) ?? ""),
+        tags: String(formData.get(`slide${index}_tags`) ?? ""),
+        order: Number(formData.get(`slide${index}_order`) ?? index + 1) || index + 1,
+        remove: formData.get(`slide${index}_remove`) === "on",
+      });
+    }
+  } catch (error) {
+    back("/admin/marketing/pages", { error: error instanceof Error ? error.message : "Could not save the image.", page });
+  }
+  const slides = slidesFromRows(rows);
+  if (!slides.length) back("/admin/marketing/pages", { error: "Keep at least one slide with an image.", page });
+  const content = normalizeContent(page, {
+    slides,
+    intervalSeconds: Number(formData.get("intervalSeconds")),
+    headline: formData.get("headline"),
+    headlineAccent: String(formData.get("headlineAccent") ?? ""),
+    subheading: formData.get("subheading"),
+    ctaLabel: formData.get("ctaLabel"),
+    examplesTitle: formData.get("examplesTitle"),
+    examples: parseExampleLines(String(formData.get("examples") ?? "")),
+  });
+  await saveLandingContent(page, content, session.email);
+  revalidatePath("/admin/marketing/pages");
+  back("/admin/marketing/pages", { saved: page, page });
+}
+
+export async function actionResetLandingContent(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const { isLandingPageKey, resetLandingContent } = await import("@/lib/marketing/content");
+  const page = String(formData.get("page") ?? "");
+  if (!isLandingPageKey(page)) back("/admin/marketing/pages", { error: "Unknown page." });
+  await resetLandingContent(page, session.email);
+  revalidatePath("/admin/marketing/pages");
+  back("/admin/marketing/pages", { reset: page, page });
+}

@@ -301,6 +301,14 @@ export function demoSeedSet(): DemoProfileInput[] {
   return rows;
 }
 
+/**
+ * The built-in set as live profiles, with stable ids ("seed-{seedKey}"). Used whenever no admin-managed
+ * demo accounts are in use, so Possible collaborations never falls back to a fixed list.
+ */
+export function builtInDemoProfiles(): DemoProfile[] {
+  return demoSeedSet().map((row) => ({ ...row, id: `seed-${row.seedKey}`, status: "active" }));
+}
+
 /* ---------------------------------------------------------------------------------------------- */
 /* Illustrated avatars, drawn in code (no photos of real people, no brand logos)                  */
 /* ---------------------------------------------------------------------------------------------- */
@@ -586,7 +594,18 @@ export function relatesToFields(fields: string[], demo: Pick<DemoProfile, "speci
 
 /** Related partners first, then by score; spread across countries so one market does not fill the list. */
 function pickVaried<T extends { demo: DemoProfile; score: number }>(rows: T[], limit: number, fields: string[] = []) {
-  const related = (row: T) => (fields.length && relatesToFields(fields, row.demo) ? 1 : 0);
+  // The visitor's main field first, then the same field family, then fields next to it, then the rest.
+  const families = new Set(fields.map(parentOf));
+  const related = (row: T) =>
+    !fields.length
+      ? 0
+      : row.demo.specialties[0] === fields[0]
+        ? 3
+        : row.demo.specialties.some((slug) => fields.includes(slug) || families.has(parentOf(slug)))
+          ? 2
+          : relatesToFields(fields, row.demo)
+            ? 1
+            : 0;
   const sorted = [...rows].sort((a, b) => related(b) - related(a) || b.score - a.score || a.demo.displayName.localeCompare(b.demo.displayName));
   const picked: T[] = [];
   const perCountry = new Map<string, number>();
@@ -636,7 +655,7 @@ export function possibleCollaborations(
       .map((demo) => ({ demo, fit: businessFit(demoAsBusiness(demo), me) }))
       .filter((row): row is { demo: DemoProfile; fit: BusinessFit } => Boolean(row.fit && row.fit.score >= minScore))
       .map((row) => ({ ...row, score: row.fit.score }));
-    result.businesses = pickVaried(brands, limit).map((row) =>
+    result.businesses = pickVaried(brands, limit, visitor.specialties).map((row) =>
       partnerView(row.demo, row.score, row.fit.reasons, row.demo.budgetMax ? { low: row.demo.budgetMin, high: row.demo.budgetMax, currency: "USD", label: "Typical budget" } : undefined),
     );
     return result;
@@ -646,7 +665,7 @@ export function possibleCollaborations(
     .map((demo) => ({ demo, fit: businessFit(business, demoAsMember(demo)) }))
     .filter((row): row is { demo: DemoProfile; fit: BusinessFit } => Boolean(row.fit && row.fit.score >= minScore))
     .map((row) => ({ ...row, score: row.fit.score }));
-  result.influencers = pickVaried(people, limit).map((row) =>
+  result.influencers = pickVaried(people, limit, visitor.specialties).map((row) =>
     partnerView(row.demo, row.score, row.fit.reasons, { ...row.fit.estimatedFee, label: "Likely fee per post" }),
   );
   return result;

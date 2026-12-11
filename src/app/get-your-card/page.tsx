@@ -4,13 +4,16 @@ import { TemporaryCard } from "@/components/marketing/temporary-card";
 import { CountrySelect } from "@/components/country-select";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
-import { cardLinkFor, getGuestDraft } from "@/lib/marketing/store";
+import { allocateCardName, cardLinkFor, getGuestDraft } from "@/lib/marketing/store";
 import { daysLeft } from "@/lib/marketing/lifecycle";
 import { categoryImageFor, SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
 import { resolveCountry } from "@/lib/countries";
 import { possibleCollaborations, POSSIBLE_COLLABORATIONS_LINE, POSSIBLE_COLLABORATIONS_TITLE, type MarketingVisitor } from "@/lib/marketing/demo";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { ideaCards, type IdeasInput } from "@/lib/marketing/ideas";
+import { getLandingContent, type LandingContent } from "@/lib/marketing/content";
+import { demoExamples } from "@/lib/marketing/examples";
+import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionBuildCard,
   actionFinishSignup,
@@ -91,7 +94,9 @@ function Panel({ children }: { children: React.ReactNode }) {
   return <div className="w-full max-w-md space-y-4 rounded-3xl bg-[#F4F1FB] p-7 text-[#1B1464] shadow-2xl shadow-black/30 sm:p-9">{children}</div>;
 }
 
-type IdeaPhoto = { key: string; image: string; title: string; line: string; href: string };
+type IdeaPhoto = { key: string; image: string; avatar?: string; title: string; pairing: string; line: string; kind: string; href: string };
+
+const IMAGE_FALLBACK_FIELDS = ["lifestyle", "business", "photography", "entertainment", "education", "travel"];
 
 /** Large photo cards for "Possible collaborations" (board 02). */
 function PhotoIdeas({ heading, line, ideas, refineHref }: { heading: string; line: string; ideas: IdeaPhoto[]; refineHref: string }) {
@@ -114,19 +119,27 @@ function PhotoIdeas({ heading, line, ideas, refineHref }: { heading: string; lin
           </Link>
         ) : null}
       </div>
-      <div className="mt-6 grid gap-5 md:grid-cols-2">
+      <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {ideas.map((idea) => (
-          <article key={idea.key} className="relative h-72 overflow-hidden rounded-3xl border border-white/20 sm:h-80">
+          <article key={idea.key} className="relative h-72 overflow-hidden rounded-3xl border border-white/20">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={idea.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#140726]/95 via-[#140726]/35 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-6">
+            <span className="absolute left-5 top-5 rounded-full bg-[#140726]/70 px-3 py-1 text-xs font-semibold backdrop-blur">{idea.kind}</span>
+            <div className="absolute inset-x-0 bottom-0 space-y-3 p-5">
               <div className="min-w-0">
                 <h3 className="font-display text-2xl font-bold leading-tight">{idea.title}</h3>
-                <p className="mt-1 text-white/80">{idea.line}</p>
+                <p className="mt-1 flex items-center gap-2 font-semibold text-[#D7F53A]">
+                  {idea.avatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={idea.avatar} alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-full ring-2 ring-white/70" />
+                  ) : null}
+                  <span className="min-w-0">{idea.pairing}</span>
+                </p>
+                <p className="text-sm text-white/80">{idea.line}</p>
               </div>
               {idea.href ? (
-                <Link href={idea.href} className={`shrink-0 rounded-xl px-5 py-2.5 text-base font-bold ${LIME}`}>Explore idea</Link>
+                <Link href={idea.href} className={`inline-flex rounded-xl px-4 py-2 text-sm font-bold ${LIME}`}>Explore idea</Link>
               ) : null}
             </div>
           </article>
@@ -136,11 +149,6 @@ function PhotoIdeas({ heading, line, ideas, refineHref }: { heading: string; lin
   );
 }
 
-const STATIC_IDEAS = [
-  { key: "salon", image: "/demo/categories/cat-hair.jpg", title: "Salon launch series", line: "Example collaboration" },
-  { key: "routine", image: "/demo/categories/cat-beauty.jpg", title: "Beauty routine swap", line: "Example collaboration" },
-];
-
 function ideasHref(input: { platform: string; handle: string; specialty: string; country: string; city: string }) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(input)) if (value) query.set(key, value);
@@ -148,8 +156,8 @@ function ideasHref(input: { platform: string; handle: string; specialty: string;
 }
 
 /**
- * Two photo ideas for a Card, from the main pairing engine over the active demo partners: one brand deal
- * and one creator collaboration. Without demos, two example ideas stand in.
+ * Possible collaborations for a Card, from the main pairing engine over the demo partners, using the
+ * Card's specialty: up to three brand deals and three creator collaborations, alternating.
  */
 async function cardIdeas(
   card: { name: string; platform: string; handle: string; specialty: string; locationCountry: string; locationCity: string },
@@ -171,19 +179,35 @@ async function cardIdeas(
   };
   const result = possibleCollaborations(visitor, demos, { limit: 3 });
   const cards = ideaCards({ ...input, platform: input.platform as IdeasInput["platform"] }, result);
-  const picks = [cards.find((idea) => idea.partner.kind === "business"), cards.find((idea) => idea.partner.kind === "influencer")].filter(
-    (idea): idea is NonNullable<typeof idea> => Boolean(idea),
-  );
-  if (!picks.length) return STATIC_IDEAS.map((idea) => ({ ...idea, href }));
+  const brands = cards.filter((idea) => idea.partner.kind === "business");
+  const creators = cards.filter((idea) => idea.partner.kind === "influencer");
+  const picks = Array.from({ length: Math.max(brands.length, creators.length) }, (_, index) => [brands[index], creators[index]])
+    .flat()
+    .filter((idea): idea is NonNullable<typeof idea> => Boolean(idea))
+    .slice(0, 6);
   const byId = new Map(demos.map((demo) => [demo.id, demo]));
   const mine = specialtyLabel(specialty);
-  return picks.map((idea) => ({
-    key: idea.partner.id,
-    image: categoryImageFor(byId.get(idea.partner.id)?.specialties[0] ?? specialty),
-    title: idea.title,
-    line: `${mine} influencer + ${idea.partner.field.toLowerCase()} ${idea.partner.kind === "business" ? "business" : "influencer"}`,
-    href,
-  }));
+  // A different photo per card: the partner's fields first, then nearby general ones.
+  const usedImages = new Set<string>();
+  const imageFor = (partnerId: string) => {
+    const fields = [...(byId.get(partnerId)?.specialties ?? []), specialty, ...IMAGE_FALLBACK_FIELDS];
+    const image = fields.map((field) => categoryImageFor(field)).find((src) => src && !usedImages.has(src)) ?? categoryImageFor(specialty);
+    usedImages.add(image);
+    return image;
+  };
+  return picks.map((idea) => {
+    const business = idea.partner.kind === "business";
+    return {
+      key: idea.partner.id,
+      image: imageFor(idea.partner.id),
+      avatar: idea.partner.image,
+      title: idea.title,
+      pairing: `You × ${business ? idea.partner.displayName : `${idea.partner.displayName} (${idea.partner.handle})`}`,
+      line: `${mine} influencer + ${idea.partner.field.toLowerCase()} ${business ? "business" : "influencer"}${idea.partner.place ? ` in ${idea.partner.place}` : ""}`,
+      kind: business ? "Brand deal" : "Creator collab",
+      href,
+    };
+  });
 }
 
 function SaveDetails({ days }: { days: number }) {
@@ -304,7 +328,7 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
 
   if (draft) {
     const preview = {
-      name: draft.handle.toLowerCase(),
+      name: await allocateCardName(draft.handle).catch(() => draft.handle.toLowerCase()),
       displayName: draft.displayName,
       platform: draft.platform,
       handle: draft.handle,
@@ -319,7 +343,8 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
         <ResultHeading title="Your Influrios Card" pill="Private preview" />
         <div className="mt-8 flex flex-col items-center justify-center gap-8 md:flex-row md:items-start">
           <div className="w-full max-w-[300px] shrink-0">
-            <TemporaryCard card={preview} shortHost={shortHost} preview compact />
+            <TemporaryCard card={preview} shortHost={shortHost} qrSrc={`/api/marketing-qr?d=${encodeURIComponent(draft.id)}`} compact />
+            <p className="mt-3 text-center text-sm text-white/75">Your link and QR code go live when you save your Card.</p>
           </div>
           <Panel>
             <h2 className="font-display text-3xl font-bold">Save your card</h2>
@@ -358,18 +383,20 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
   }
 
   const ideasOn = settings.influencerIntakeEnabled;
-  const showDetails = Boolean(one(params, "specialty") || one(params, "city") || one(params, "country"));
+  const content = await getLandingContent("card");
+  const examples = await landingExamples(content);
+  const showLocation = Boolean(one(params, "city") || one(params, "country"));
+  const slides = content.slides;
   return (
     <div className="text-white" style={{ background: PLUM }}>
-      <section className="relative overflow-hidden">
+      <SliderGroup count={slides.length} intervalSeconds={content.intervalSeconds} className="relative overflow-hidden">
         {/* Board 01: photo behind a plum diagonal. The photo's own left edge is cut on the diagonal. */}
-        <div className="pointer-events-none absolute inset-y-0 left-[26%] hidden aspect-[750/770] h-full lg:block" aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/marketing/card-hero.jpg"
-            alt=""
-            className="h-full w-full object-cover"
-            style={{ clipPath: "polygon(46% 0, 100% 0, 100% 100%, 16% 100%)" }}
+        <div className="pointer-events-none absolute inset-y-0 left-[26%] hidden aspect-[750/770] h-full lg:block">
+          <SlideImages
+            slides={slides}
+            className="absolute inset-0"
+            imgClassName="object-[center_20%]"
+            imgStyle={{ clipPath: "polygon(46% 0, 100% 0, 100% 100%, 16% 100%)" }}
           />
           <div className="absolute inset-y-0 right-0 w-2/5" style={{ background: `linear-gradient(90deg, transparent, ${PLUM})` }} />
         </div>
@@ -377,119 +404,153 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
         <div className="relative mx-auto grid max-w-[90rem] items-center gap-10 px-4 pb-14 pt-10 sm:px-8 lg:min-h-[44rem] lg:grid-cols-[minmax(0,30rem)_1fr_19rem] lg:pb-16">
           <div className="space-y-5">
             <h1 className="font-display text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-7xl">
-              Your socials.
-              <span className="block text-[#D7F53A]">One card.</span>
+              {content.headline}
+              {content.headlineAccent ? <span className="block text-[#D7F53A]">{content.headlineAccent}</span> : null}
             </h1>
-            <p className="text-2xl text-white/90">Create your free Influrios Card.</p>
+            <p className="text-2xl text-white/90">{content.subheading}</p>
             <ErrorNote message={error} />
             <form action={actionBuildCard} className="space-y-4">
               {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
                 <input key={key} type="hidden" name={key} value={one(params, key)} />
               ))}
               {field("Display name", <input name="displayName" placeholder="Amara Cole" className={darkInput} />)}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {field(
+                  "Social platform",
+                  <select
+                    name="platform"
+                    className={`${darkInput} [&>option]:text-[#1B1464]`}
+                    defaultValue={PLATFORMS.some(([value]) => value === one(params, "platform")) ? one(params, "platform") : "INSTAGRAM"}
+                  >
+                    {PLATFORMS.map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>,
+                )}
+                {field("Social handle", <input name="handle" required placeholder="@yourname" defaultValue={one(params, "handle")} className={darkInput} />)}
+              </div>
               {field(
-                "Social platform",
+                "Area of specialty",
                 <select
-                  name="platform"
+                  name="specialty"
+                  required
                   className={`${darkInput} [&>option]:text-[#1B1464]`}
-                  defaultValue={PLATFORMS.some(([value]) => value === one(params, "platform")) ? one(params, "platform") : "INSTAGRAM"}
+                  defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""}
                 >
-                  {PLATFORMS.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                  <option value="" disabled>Choose your specialty</option>
+                  {SPECIALTY_TAXONOMY.map((row) => (
+                    <option key={row.slug} value={row.slug}>{row.name}</option>
                   ))}
                 </select>,
+                "We use it to show collaborations that fit what you do.",
               )}
-              {field("Social handle", <input name="handle" required placeholder="@yourname" defaultValue={one(params, "handle")} className={darkInput} />)}
-              <details className="group rounded-xl border border-white/15 px-4 py-2" open={showDetails}>
+              <details className="group rounded-xl border border-white/15 px-4 py-2" open={showLocation}>
                 <summary className="cursor-pointer list-none text-sm font-semibold text-white/80 marker:hidden">
-                  <span className="group-open:hidden">+ Add specialty or location</span>
-                  <span className="hidden group-open:inline">Specialty and location (optional)</span>
+                  <span className="group-open:hidden">+ Add location</span>
+                  <span className="hidden group-open:inline">Location (optional)</span>
                 </summary>
-                <div className="mt-3 space-y-3 pb-2">
-                  {field(
-                    "Specialty",
-                    <select
-                      name="specialty"
-                      className={`${darkInput} [&>option]:text-[#1B1464]`}
-                      defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""}
-                    >
-                      <option value="">Choose one</option>
-                      {SPECIALTY_TAXONOMY.map((row) => (
-                        <option key={row.slug} value={row.slug}>{row.name}</option>
-                      ))}
-                    </select>,
-                  )}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {field("City", <input name="city" placeholder="Optional" defaultValue={one(params, "city")} className={darkInput} />)}
-                    <label className="block text-base font-semibold text-white">
-                      Country
-                      <div className="mt-1.5 [&_input]:rounded-xl [&_input]:py-3 [&_select]:rounded-xl [&_select]:py-3">
-                        <CountrySelect name="country" placeholder="Optional" defaultValue={resolveCountry(one(params, "country"))?.name ?? ""} />
-                      </div>
-                    </label>
-                  </div>
+                <div className="mt-3 grid gap-3 pb-2 sm:grid-cols-2">
+                  {field("City", <input name="city" placeholder="Optional" defaultValue={one(params, "city")} className={darkInput} />)}
+                  <label className="block text-base font-semibold text-white">
+                    Country
+                    <div className="mt-1.5 [&_input]:rounded-xl [&_input]:py-3 [&_select]:rounded-xl [&_select]:py-3">
+                      <CountrySelect name="country" placeholder="Optional" defaultValue={resolveCountry(one(params, "country"))?.name ?? ""} />
+                    </div>
+                  </label>
                 </div>
               </details>
-              <button type="submit" className={`${limeButton} py-4 text-xl`}>Preview my card</button>
+              <button type="submit" className={`${limeButton} py-4 text-xl`}>{content.ctaLabel}</button>
             </form>
             <p className="text-sm text-white/70">
               Saved a Card before? <Link href="/get-your-card?step=return" className="font-semibold text-[#D7F53A] underline">Open it</Link>
             </p>
           </div>
-          <div className="relative -mx-4 h-80 overflow-hidden sm:-mx-8 lg:hidden" aria-hidden>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/marketing/card-hero.jpg" alt="" className="h-full w-full object-cover object-[70%_20%]" />
+          <div className="relative -mx-4 h-80 overflow-hidden sm:-mx-8 lg:hidden">
+            <SlideImages slides={slides} className="absolute inset-0" imgClassName="object-[75%_20%]" />
             <div className="absolute inset-0" style={{ background: `linear-gradient(180deg, ${PLUM} 0%, transparent 30%, transparent 75%, ${PLUM} 100%)` }} />
           </div>
-          <div className="hidden lg:block" />
+          <div className="hidden items-end justify-center self-stretch pb-2 lg:flex">
+            <SliderControls labels={slides.map((slide) => slide.alt)} />
+          </div>
           <figure className="mx-auto w-full max-w-[19rem]">
-            <div className="rotate-[4deg] drop-shadow-[0_25px_45px_rgba(91,33,182,0.55)]">
-              <TemporaryCard
-                card={{
-                  name: "amaracole",
-                  displayName: "Amara Cole",
-                  platform: "INSTAGRAM",
-                  handle: "amaracole",
-                  avatarUrl: "/marketing/example-portrait.jpg",
-                  specialty: "beauty",
-                  locationCity: "Houston",
-                  locationCountry: "United States",
-                }}
-                shortHost={shortHost}
-                qrSrc="/marketing/example-qr.svg"
-                compact
-              />
-            </div>
+            <SlideSwitch
+              items={EXAMPLE_CARDS.map((card) => (
+                <div key={card.name} className="rotate-[4deg] drop-shadow-[0_25px_45px_rgba(91,33,182,0.55)]">
+                  <TemporaryCard card={card} shortHost={shortHost} qrSrc="/marketing/example-qr.svg" compact />
+                </div>
+              ))}
+            />
             <figcaption className="mt-5 text-center text-lg italic text-white/90">Example card</figcaption>
+            <SliderControls labels={slides.map((slide) => slide.alt)} className="mt-4 justify-center lg:hidden" />
           </figure>
         </div>
-      </section>
-      <section className="border-t border-white/10 bg-[#1A0830]">
-        <div className="mx-auto flex max-w-[90rem] flex-col gap-5 px-4 py-7 sm:px-8 lg:flex-row lg:items-center">
-          <h2 className="shrink-0 font-display text-3xl font-bold lg:border-r lg:border-white/20 lg:pr-8">Collaboration ideas</h2>
-          <div className="grid flex-1 gap-4 md:grid-cols-2">
-            {STATIC_IDEAS.map((idea) => {
-              const inner = (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={idea.image} alt="" className="h-20 w-32 shrink-0 rounded-xl object-cover" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xl font-bold">{idea.title}</span>
-                    <span className="block text-white/70">{idea.line}</span>
-                  </span>
-                  {ideasOn ? <span aria-hidden className="pr-2 text-2xl text-white/80">›</span> : null}
-                </>
-              );
-              const box = "flex items-center gap-5 rounded-2xl border border-[#8B5CF6]/50 bg-white/[0.04] p-2.5";
-              return ideasOn ? (
-                <Link key={idea.key} href="/collab-ideas" className={`${box} transition hover:bg-white/10`}>{inner}</Link>
-              ) : (
-                <div key={idea.key} className={box}>{inner}</div>
-              );
-            })}
+      </SliderGroup>
+      {examples.length ? (
+        <section className="border-t border-white/10 bg-[#1A0830]">
+          <div className="mx-auto flex max-w-[90rem] flex-col gap-5 px-4 py-8 sm:px-8">
+            <h2 className="font-display text-3xl font-bold">{content.examplesTitle}</h2>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              {examples.map((idea) => {
+                const inner = (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={idea.image} alt="" className="h-20 w-24 shrink-0 rounded-xl object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-lg font-bold leading-tight">{idea.title}</span>
+                      <span className="block text-sm text-white/70">{idea.line}</span>
+                    </span>
+                    {ideasOn ? <span aria-hidden className="pr-2 text-2xl text-white/80">›</span> : null}
+                  </>
+                );
+                const box = "flex items-center gap-4 rounded-2xl border border-[#8B5CF6]/50 bg-white/[0.04] p-2.5";
+                return ideasOn ? (
+                  <Link key={idea.key} href={`/collab-ideas?specialty=${encodeURIComponent(idea.specialty)}`} className={`${box} transition hover:bg-white/10`}>{inner}</Link>
+                ) : (
+                  <div key={idea.key} className={box}>{inner}</div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </div>
   );
+}
+
+/** Example Cards beside the form: one woman, one man, changing with the hero photos. */
+const EXAMPLE_CARDS = [
+  {
+    name: "amaracole",
+    displayName: "Amara Cole",
+    platform: "INSTAGRAM",
+    handle: "amaracole",
+    avatarUrl: "/marketing/example-portrait.jpg",
+    specialty: "beauty",
+    locationCity: "Houston",
+    locationCountry: "United States",
+  },
+  {
+    name: "marcusreed",
+    displayName: "Marcus Reed",
+    platform: "YOUTUBE",
+    handle: "marcusreed",
+    avatarUrl: "/marketing/example-portrait-male.jpg",
+    specialty: "fitness",
+    locationCity: "Atlanta",
+    locationCountry: "United States",
+  },
+];
+
+/** The example strip: the admin's own examples, otherwise four made from the demo accounts. */
+async function landingExamples(content: LandingContent) {
+  if (content.examples.length) {
+    return content.examples.slice(0, 4).map((example, index) => ({
+      key: `admin-${index}`,
+      title: example.title,
+      line: example.line,
+      image: example.image || "/demo/categories/cat-lifestyle.jpg",
+      specialty: "",
+    }));
+  }
+  return demoExamples(await activeDemoProfiles().catch(() => []), 4);
 }

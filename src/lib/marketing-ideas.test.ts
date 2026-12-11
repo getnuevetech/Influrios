@@ -66,7 +66,7 @@ describe("idea cards", () => {
 
 describe("influencer page stays in the marketing store", () => {
   const store = readFileSync("src/lib/marketing/ideas-store.ts", "utf8");
-  const page = readFileSync("src/app/collab-ideas/page.tsx", "utf8");
+  const page = readFileSync("src/app/collab-ideas/page.tsx", "utf8") + readFileSync("src/lib/marketing/content.ts", "utf8"); // copy defaults live in content.ts
   const actions = readFileSync("src/app/collab-ideas/actions.ts", "utf8");
   it("never writes member tables or pairings", () => {
     assert.doesNotMatch(store + actions, /prisma\.(user|creator|influencerPairing|shortLink|influenceCard)\.(create|update|upsert|delete)/);

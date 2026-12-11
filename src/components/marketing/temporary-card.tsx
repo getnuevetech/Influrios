@@ -57,31 +57,29 @@ export function temporaryCardCreator(card: TemporaryCardData): SeedCreator {
   } as SeedCreator;
 }
 
-/** The temporary Card, drawn with the production Card design. A preview has no QR or link yet. */
+/**
+ * The temporary Card, drawn with the production Card design, always with its QR code and short link.
+ * A preview (not saved yet) passes the link it will get and a QR for it; both go live when it is saved.
+ */
 export function TemporaryCard({
   card,
   shortHost,
-  preview = false,
   compact = false,
   qrSrc,
 }: {
   card: TemporaryCardData;
   shortHost: string;
-  preview?: boolean;
   compact?: boolean;
-  /** Only the example Card on the landing page sets this, to a static QR. */
+  /** The example Card and the preview set this; a saved Card uses its live QR. */
   qrSrc?: string;
 }) {
-  const entitlements = preview
-    ? { ...TEMPORARY_CARD_ENTITLEMENTS, standardQr: false }
-    : TEMPORARY_CARD_ENTITLEMENTS;
   return (
     <InfluencerCardView
       creator={temporaryCardCreator(card)}
-      entitlements={entitlements}
+      entitlements={TEMPORARY_CARD_ENTITLEMENTS}
       hideCta
       compact={compact}
-      linkLabel={preview ? `${shortHost.toUpperCase()}/…` : `${shortHost.toUpperCase()}/${card.name}`}
+      linkLabel={`${shortHost.toUpperCase()}/${card.name}`}
       qrSrc={qrSrc ?? `/api/marketing-qr?name=${encodeURIComponent(card.name)}`}
     />
   );

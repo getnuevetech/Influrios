@@ -59,6 +59,7 @@ export async function actionBuildCard(formData: FormData) {
   if (!parsed.ok) back({ error: parsed.error });
   const specialtyRaw = text(formData, "specialty", 60);
   const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
+  if (!specialty) back({ error: "Choose your area of specialty.", handle: text(formData, "handle", 200), platform: platformHint });
   const countryRaw = text(formData, "country", 80);
   const country = countryRaw ? resolveCountry(countryRaw)?.name ?? "" : "";
   const displayName = text(formData, "displayName", 80) || parsed.displayName;
