@@ -29,6 +29,8 @@ export async function actionSaveMarketingSettings(formData: FormData) {
       cardIntakeEnabled: formData.get("cardIntakeEnabled") === "on",
       demoAccountsEnabled: formData.get("demoAccountsEnabled") === "on",
       influencerIntakeEnabled: formData.get("influencerIntakeEnabled") === "on",
+      businessIntakeEnabled: formData.get("businessIntakeEnabled") === "on",
+      businessReviewEnabled: formData.get("businessReviewEnabled") === "on",
       remindersPaused: formData.get("remindersPaused") === "on",
       reminderOfferCode: offer.code,
     },

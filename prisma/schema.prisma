@@ -3530,6 +3530,8 @@ model MarketingAccount {
   sessions        MarketingSession[]
   emailSends      MarketingEmailSend[]
   ideas           MarketingInfluencerIntake[]
+  briefs          MarketingBusinessDraft[]
+  reviewRequests  MarketingReviewRequest[]
 
   @@index([stage, endsAt])
   @@index([deleteAfter])
@@ -3652,6 +3654,10 @@ model IntakeSettings {
   demoAccountsEnabled Boolean @default(false)
   /// The influencer collaboration page (/collab-ideas).
   influencerIntakeEnabled Boolean @default(false)
+  /// The business campaign brief page (/campaign-brief).
+  businessIntakeEnabled Boolean @default(false)
+  /// "Request introductions" on a saved brief, reviewed in Marketing admin.
+  businessReviewEnabled Boolean @default(false)
   updatedBy         String   @default("")
   updatedAt         DateTime @updatedAt
 }
@@ -3723,4 +3729,62 @@ model MarketingInfluencerIntake {
   @@index([accountId])
   @@index([expiresAt])
   @@index([ipHash, createdAt])
+}
+
+/// A campaign brief from the business page (/campaign-brief): what the visitor entered, the editable
+/// brief and the influencers shown. A guest row expires after the draft days; saving with an email code
+/// links it to a MarketingAccount, and it is deleted with that account. Never a workspace brief.
+model MarketingBusinessDraft {
+  id           String                   @id @default(cuid())
+  guestKeyHash String
+  ipHash       String                   @default("")
+  accountId    String?
+  account      MarketingAccount?        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Website or social handle, as entered.
+  website      String
+  brandName    String
+  specialty    String
+  /// ISO country code of the market.
+  country      String
+  city         String                   @default("")
+  goal         String
+  /// Whole USD for one collaboration. 0 and 0 means not given.
+  budgetMin    Int                      @default(0)
+  budgetMax    Int                      @default(0)
+  timing       String                   @default("")
+  /// The editable brief: title, goal, market, influencerFit, deliverables, timing, budget, openQuestions.
+  brief        Json
+  /// Demo profile ids shown, in order.
+  partnerIds   String[]
+  savedAt      DateTime?
+  expiresAt    DateTime
+  source       String                   @default("")
+  campaign     String                   @default("")
+  medium       String                   @default("")
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+  reviews      MarketingReviewRequest[]
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@index([ipHash, createdAt])
+}
+
+/// "Request introductions" on a saved brief: one per brief and account, reviewed by the Influrios team in
+/// Marketing admin. It never contacts an influencer, publishes the brief or sets up funding.
+model MarketingReviewRequest {
+  id         String                 @id @default(cuid())
+  draftId    String
+  draft      MarketingBusinessDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  accountId  String
+  account    MarketingAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// new | in_review | done | closed
+  status     String                 @default("new")
+  assignedTo String                 @default("")
+  note       String                 @default("")
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  @@unique([draftId, accountId])
+  @@index([status, createdAt])
 }

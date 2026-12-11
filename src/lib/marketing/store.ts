@@ -507,6 +507,7 @@ export async function runMarketingSweep(now = new Date()): Promise<SweepReport> 
   report.drafts = (await prisma.marketingCardDraft.deleteMany({ where: { expiresAt: { lte: now } } })).count;
   // Unsaved collaboration results expire like Card drafts; saved ones go with their account.
   report.drafts += (await prisma.marketingInfluencerIntake.deleteMany({ where: { accountId: null, expiresAt: { lte: now } } })).count;
+  report.drafts += (await prisma.marketingBusinessDraft.deleteMany({ where: { accountId: null, expiresAt: { lte: now } } })).count;
   report.codes = (await prisma.marketingCode.deleteMany({ where: { expiresAt: { lte: addDays(now, -1) } } })).count;
   report.sessions = (await prisma.marketingSession.deleteMany({ where: { expiresAt: { lte: now } } })).count;
   const accounts = await prisma.marketingAccount.findMany({ select: { id: true }, orderBy: { createdAt: "asc" }, take: 2000 });
