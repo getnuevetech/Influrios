@@ -10,7 +10,10 @@ import { categoryImageFor, SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed
 import { resolveCountry } from "@/lib/countries";
 import { possibleCollaborations, POSSIBLE_COLLABORATIONS_LINE, POSSIBLE_COLLABORATIONS_TITLE, type MarketingVisitor } from "@/lib/marketing/demo";
 import { activeDemoProfiles, cardIdeasReport } from "@/lib/marketing/demo-store";
-import { ideaCards, type IdeasInput } from "@/lib/marketing/ideas";
+import { ideaCards, type IdeaCard, type IdeasInput } from "@/lib/marketing/ideas";
+import { PairingCard, type PairingFace } from "@/components/marketing/pairing-card";
+import { ideaPairingProps } from "@/components/marketing/idea-pairing";
+import { resolveDefaultAvatar } from "@/lib/profile-media";
 import { getLandingContent, type LandingContent } from "@/lib/marketing/content";
 import { demoExamples } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
@@ -95,7 +98,7 @@ function Panel({ children }: { children: React.ReactNode }) {
   return <div className="w-full max-w-md space-y-4 rounded-3xl bg-[#F4F1FB] p-7 text-[#1B1464] shadow-2xl shadow-black/30 sm:p-9">{children}</div>;
 }
 
-type IdeaPhoto = { key: string; image: string; avatar?: string; title: string; pairing: string; line: string; kind: string; href: string; detail?: string };
+type IdeaPhoto = { key: string; image: string; avatar?: string; title: string; pairing: string; line: string; kind: string; href: string; detail?: string; card: IdeaCard; you: PairingFace; youFollowers: number };
 
 const IMAGE_FALLBACK_FIELDS = ["lifestyle", "business", "photography", "entertainment", "education", "travel"];
 
@@ -120,33 +123,18 @@ function PhotoIdeas({ heading, line, ideas, refineHref }: { heading: string; lin
           </Link>
         ) : null}
       </div>
-      <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {ideas.map((idea) => (
-          <article key={idea.key} className="relative h-72 overflow-hidden rounded-3xl border border-white/20">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={idea.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#140726]/95 via-[#140726]/35 to-transparent" />
-            <span className="absolute left-5 top-5 rounded-full bg-[#140726]/70 px-3 py-1 text-xs font-semibold backdrop-blur">{idea.kind}</span>
-            <div className="absolute inset-x-0 bottom-0 space-y-3 p-5">
-              <div className="min-w-0">
-                <h3 className="font-display text-2xl font-bold leading-tight">{idea.title}</h3>
-                <p className="mt-1 flex items-center gap-2 font-semibold text-[#D7F53A]">
-                  {idea.avatar ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={idea.avatar} alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-full ring-2 ring-white/70" />
-                  ) : null}
-                  <span className="min-w-0">{idea.pairing}</span>
-                </p>
-                <p className="text-sm text-white/80">{idea.line}</p>
-                {idea.detail ? <p className="mt-2 line-clamp-2 text-sm text-white/90">{idea.detail}</p> : null}
-              </div>
-              {idea.href ? (
-                <Link href={idea.href} className={`inline-flex rounded-xl px-4 py-2 text-sm font-bold ${LIME}`}>Explore idea</Link>
-              ) : null}
-            </div>
-          </article>
-        ))}
-      </div>
+      <ul className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        {ideas.map((idea) => {
+          const props = ideaPairingProps(idea.detail ? { ...idea.card, idea: idea.detail } : idea.card, { image: idea.image, you: idea.you, youFollowers: idea.youFollowers });
+          return (
+            <PairingCard
+              key={idea.key}
+              {...props}
+              action={idea.href ? <Link href={idea.href} className={`block w-full rounded-xl px-4 py-3 text-center font-bold ${LIME}`}>Explore idea</Link> : undefined}
+            />
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -162,7 +150,7 @@ function ideasHref(input: { platform: string; handle: string; specialty: string;
  * Card's specialty: up to three brand deals and three creator collaborations, alternating.
  */
 async function cardIdeas(
-  card: { name: string; platform: string; handle: string; specialty: string; locationCountry: string; locationCity: string },
+  card: { name: string; platform: string; handle: string; specialty: string; locationCountry: string; locationCity: string; avatarUrl?: string; followers?: number },
   ideasOn: boolean,
   owner?: { kind: "draft" | "card"; id: string; cached: unknown },
 ): Promise<IdeaPhoto[]> {
@@ -213,6 +201,9 @@ async function cardIdeas(
       line: `${mine} influencer + ${idea.partner.field.toLowerCase()} ${business ? "business" : "influencer"}${idea.partner.place ? ` in ${idea.partner.place}` : ""}`,
       kind: business ? "Brand deal" : "Creator collab",
       href,
+      card: idea,
+      you: { name: "You", field: mine, image: resolveDefaultAvatar({ socialImage: card.avatarUrl || null, gender: "unspecified", seed: card.name }) },
+      youFollowers: card.followers ?? 0,
     };
   });
 }
