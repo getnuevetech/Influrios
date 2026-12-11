@@ -3671,6 +3671,15 @@ model IntakeSettings {
   updatedAt         DateTime @updatedAt
 }
 
+/// Admin-edited copy and hero slides for one marketing landing page ("card", "collab", "brief", "global").
+/// The page uses its built-in defaults until a row is saved. Edited in Marketing > Landing pages.
+model MarketingPageContent {
+  page      String   @id
+  content   Json
+  updatedBy String   @default("")
+  updatedAt DateTime @updatedAt
+}
+
 /// Example influencers and businesses used only in "Possible collaborations" on the marketing pages.
 /// Never a member account, never shown with a profile page or verified mark.
 /// Kept until archived or deleted in Marketing > Demo accounts.

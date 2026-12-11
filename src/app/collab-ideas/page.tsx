@@ -8,6 +8,10 @@ import { ideasResult, intakeForOwner, memberMatchesFor, type MemberMatch } from 
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { getLandingContent } from "@/lib/marketing/content";
+import { activeDemoProfiles } from "@/lib/marketing/demo-store";
+import { demoExamples } from "@/lib/marketing/examples";
+import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionFindIdeas,
   actionIdeasFinishSignup,
@@ -97,29 +101,34 @@ function ErrorNote({ message }: { message: string }) {
   );
 }
 
-function ExampleTicket() {
+type Ticket = { key: string; label: string; title: string; line: string; image: string };
+
+function ExampleTicket({ ticket }: { ticket: Ticket }) {
   return (
     <div className="relative flex max-w-xl rotate-[-4deg] items-stretch rounded-2xl bg-[#F3E8FF] text-[#2A1240] shadow-2xl shadow-black/40">
       <span className="absolute inset-y-3 left-3 w-2.5 rounded bg-[#8B2BE2]" aria-hidden />
       <div className="min-w-0 flex-1 py-6 pl-10 pr-5">
-        <p className="text-lg font-semibold text-[#8B2BE2]">Example collaboration</p>
-        <p className="mt-1 font-display text-3xl font-extrabold leading-tight tracking-tight">Salon launch series</p>
-        <p className="mt-1 text-lg">Beauty influencer + local salon</p>
+        <p className="text-lg font-semibold text-[#8B2BE2]">{ticket.label}</p>
+        <p className="mt-1 font-display text-3xl font-extrabold leading-tight tracking-tight">{ticket.title}</p>
+        <p className="mt-1 text-lg">{ticket.line}</p>
       </div>
       <div className="hidden w-44 shrink-0 border-l-2 border-dashed border-[#8B2BE2]/40 p-3 sm:block">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/demo/categories/cat-hair.jpg" alt="" className="h-full w-full rounded-xl object-cover" />
+        <img src={ticket.image} alt="" className="h-full w-full rounded-xl object-cover" />
       </div>
     </div>
   );
 }
 
-function Entry({ error, params }: { error: string; params: Params }) {
+async function Entry({ error, params }: { error: string; params: Params }) {
+  const content = await getLandingContent("collab");
+  const tickets: Ticket[] = content.examples.length
+    ? content.examples.map((example, index) => ({ key: `admin-${index}`, label: content.examplesTitle, title: example.title, line: example.line, image: example.image || "/demo/categories/cat-lifestyle.jpg" }))
+    : demoExamples(await activeDemoProfiles().catch(() => []), 6).map((example) => ({ key: example.key, label: content.examplesTitle, title: example.title, line: example.line, image: example.image }));
   return (
-    <section className="relative overflow-hidden bg-[#3A0B4D] text-white">
+    <SliderGroup count={content.slides.length} intervalSeconds={content.intervalSeconds} className="relative overflow-hidden bg-[#3A0B4D] text-white">
       {/* Board 03: the photo fills the hero; a magenta wash from the left keeps the type readable. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/marketing/collab-hero.jpg" alt="" aria-hidden className="absolute inset-y-0 right-0 h-full w-full object-cover object-[center_35%] lg:w-[66%]" />
+      <SlideImages slides={content.slides} className="absolute inset-y-0 right-0 h-full w-full lg:w-[66%]" imgClassName="object-[center_30%]" />
       <div
         className="absolute inset-0"
         aria-hidden
@@ -129,9 +138,10 @@ function Entry({ error, params }: { error: string; params: Params }) {
       <div className="relative mx-auto grid max-w-[90rem] items-end gap-10 px-4 py-12 sm:px-6 lg:min-h-[40rem] lg:grid-cols-[minmax(0,44rem)_1fr] lg:py-16">
         <div className="relative z-10 space-y-6">
           <h1 className="font-display text-5xl font-extrabold leading-[0.92] tracking-tight drop-shadow-lg sm:text-6xl lg:text-[4.75rem]">
-            Find your next collaborator
+            {content.headline}
+            {content.headlineAccent ? <span className="block text-[#D7F53A]">{content.headlineAccent}</span> : null}
           </h1>
-          <p className="text-2xl text-white/90">Get campaign ideas built around what you do.</p>
+          <p className="text-2xl text-white/90">{content.subheading}</p>
           <form action={actionFindIdeas} className="max-w-lg space-y-3 rounded-3xl bg-[#E9D5FF]/80 p-6 text-[#2A1240] shadow-2xl shadow-black/30 ring-1 ring-white/60 backdrop-blur-md [&_label]:text-[#3D1A5B]">
             {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
               <input key={key} type="hidden" name={key} value={one(params, key)} />
@@ -173,7 +183,7 @@ function Entry({ error, params }: { error: string; params: Params }) {
               </Field>
             </div>
             <button type="submit" className={`w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
-              Find collaboration ideas
+              {content.ctaLabel}
             </button>
           </form>
           <p className="text-sm text-white/75">
@@ -183,14 +193,12 @@ function Entry({ error, params }: { error: string; params: Params }) {
             </Link>
           </p>
         </div>
-        <div className="relative hidden justify-end pb-6 lg:flex" aria-hidden>
-          <ExampleTicket />
-        </div>
-        <div className="lg:hidden">
-          <ExampleTicket />
+        <div className="relative space-y-6 pb-6 lg:flex lg:flex-col lg:items-end">
+          <SlideSwitch items={tickets.map((ticket) => <ExampleTicket key={ticket.key} ticket={ticket} />)} className="w-full max-w-xl lg:justify-items-end" />
+          <SliderControls labels={content.slides.map((slide) => slide.alt)} className="lg:pr-4" />
         </div>
       </div>
-    </section>
+    </SliderGroup>
   );
 }
 

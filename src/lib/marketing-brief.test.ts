@@ -62,7 +62,8 @@ describe("Your brand × influencer", () => {
 describe("business page stays in the marketing store", () => {
   const store = readFileSync("src/lib/marketing/brief-store.ts", "utf8");
   const actions = readFileSync("src/app/campaign-brief/actions.ts", "utf8");
-  const page = readFileSync("src/app/campaign-brief/page.tsx", "utf8");
+  // Headline, subheading and button copy live in the admin-editable defaults.
+  const page = readFileSync("src/app/campaign-brief/page.tsx", "utf8") + readFileSync("src/lib/marketing/content.ts", "utf8");
   it("never writes workspace briefs, member tables or payments", () => {
     assert.doesNotMatch(store + actions, /prisma\.(user|creator|businessBrief|businessWorkspace|managedMatchRequest|shortLink|payment\w*)\.(create|update|upsert|delete)/);
   });

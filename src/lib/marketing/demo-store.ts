@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/db";
 import { matchCreatorsForBrief, writeOpportunityReport } from "@/lib/ai-runtime";
 import {
+  builtInDemoProfiles,
   demoAsMember,
   demoSeedSet,
   possibleCollaborations,
@@ -78,11 +79,17 @@ export async function listDemoProfiles(filter: { kind?: string; status?: string;
 }
 
 /** Active demos, or none while the demo switch is off. */
+/**
+ * The demo partners the pages pair with: the admin-managed accounts when their switch is on and any are
+ * active, otherwise the built-in set (same fictional profiles, never stored as members).
+ */
 export async function activeDemoProfiles() {
   const settings = await getIntakeSettings();
-  if (!settings.demoAccountsEnabled) return [];
-  const rows = await prisma.marketingDemoProfile.findMany({ where: { status: "active" } }).catch(() => []);
-  return rows.map(toDemoProfile);
+  if (settings.demoAccountsEnabled) {
+    const rows = await prisma.marketingDemoProfile.findMany({ where: { status: "active" } }).catch(() => []);
+    if (rows.length) return rows.map(toDemoProfile);
+  }
+  return builtInDemoProfiles();
 }
 
 /**
