@@ -33,6 +33,10 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
               <input type="checkbox" name="cardIntakeEnabled" defaultChecked={settings.cardIntakeEnabled} />
               Card page (/get-your-card) is on
             </label>
+            <label className="flex items-center gap-2 text-sm text-indigo">
+              <input type="checkbox" name="demoAccountsEnabled" defaultChecked={settings.demoAccountsEnabled} />
+              Demo accounts appear in Possible collaborations
+            </label>
           </div>
           <div className="space-y-3">
             <h2 className="font-semibold text-indigo">Retention and AI limits</h2>
