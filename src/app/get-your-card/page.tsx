@@ -469,9 +469,7 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
                       <button
                         key={network.code}
                         type="submit"
-                        name="network"
-                        value={network.code}
-                        formAction={actionConnectSocial}
+                        formAction={actionConnectSocial.bind(null, network.code)}
                         formNoValidate
                         className="flex-1 rounded-xl border-2 border-white/40 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#D7F53A] hover:text-[#D7F53A]"
                       >

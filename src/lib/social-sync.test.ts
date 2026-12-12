@@ -149,13 +149,13 @@ describe("live social metrics", () => {
     assert.match(prepared, /mine=true/);
   });
 
-  it("requires TikTok user.info fields aligned to basic + stats scopes", () => {
+  it("requires TikTok user.info fields aligned to basic + profile + stats scopes", () => {
     const bare = prepareSocialProfileUrl("https://open.tiktokapis.com/v2/user/info/", "TIKTOK");
     assert.match(bare, /fields=/);
     assert.match(bare, /open_id/);
     assert.match(bare, /follower_count/);
     assert.match(bare, /likes_count/);
-    assert.equal(bare.includes("username"), false);
+    assert.match(bare, /username/);
     assert.equal(bare.includes("bio_description"), false);
     assert.match(TIKTOK_USER_INFO_FIELDS, /^open_id,/);
 
@@ -165,6 +165,7 @@ describe("live social metrics", () => {
         user: {
           open_id: "tiktok-open-1",
           display_name: "Ada Creates",
+          username: "ada.creates",
           avatar_url: "https://example.com/a.png",
           follower_count: 4200,
           following_count: 12,
@@ -174,9 +175,14 @@ describe("live social metrics", () => {
       },
     });
     assert.deepEqual(parsed, {
-      identity: { handle: "Ada Creates", externalId: "tiktok-open-1" },
+      identity: { handle: "ada.creates", externalId: "tiktok-open-1" },
       metrics: { primary: 4200, secondary: 99000 },
     });
+
+    // Without user.info.profile approved yet, the display name is still used.
+    const noUsername = parseTikTokUserInfo({ data: { user: { open_id: "o", display_name: "Ada Creates", follower_count: 1 } } });
+    assert.equal(noUsername?.identity?.handle, "Ada Creates");
+    assert.match(SOCIAL_NETWORKS.find((network) => network.code === "tiktok")?.scopes ?? "", /^user\.info\.basic,user\.info\.profile,user\.info\.stats$/);
 
     const interpreted = interpretSocialProfile("TIKTOK", {
       error: { code: "ok" },

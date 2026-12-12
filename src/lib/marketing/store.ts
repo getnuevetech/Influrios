@@ -387,6 +387,15 @@ export async function startFinishSignup(accountId: string) {
   return { draftId: draft.id, card: account.card };
 }
 
+/**
+ * Fills in the email the person already verified on a marketing page, so the signup form does not ask
+ * for it again. Only an empty email is filled: anything the person typed on the signup page stays.
+ */
+export async function prefillClaimEmail(draftId: string, email: string) {
+  if (!draftId || !looksLikeEmail(email)) return;
+  await prisma.onboardingSession.updateMany({ where: { id: draftId, email: null }, data: { email: normalizeEmail(email) } });
+}
+
 /** The member Card that now belongs to this person, once it is published. */
 async function publishedMemberCreator(account: { email: string; claimSlug: string }) {
   const user = await prisma.user.findUnique({ where: { email: account.email }, select: { id: true } });
@@ -407,9 +416,28 @@ async function publishedMemberCreator(account: { email: string; claimSlug: strin
 export async function reconcileAccount(accountId: string): Promise<"none" | "moved"> {
   const account = await prisma.marketingAccount.findUnique({
     where: { id: accountId },
-    include: { card: { include: { shortLink: true } } },
+    include: {
+      card: { include: { shortLink: true } },
+      reviewRequests: { where: { status: { in: [...OPEN_REVIEW_STATUSES] } }, select: { id: true }, take: 1 },
+      ideas: { select: { id: true }, take: 1 },
+      concepts: { select: { id: true }, take: 1 },
+    },
   });
   if (!account) return "none";
+  const funnel = completedFunnel(account);
+  if (!account.card) {
+    // No temporary Card to carry over (ideas, brief or global concept only): the account closes as soon as
+    // the email has a member account, whichever signup made it. A business brief still waiting for the
+    // team's review stays until the review is closed, so the request is not lost.
+    if (!(await mainUserExists(account.email))) return "none";
+    if (account.reviewRequests.length) return "none";
+    await prisma.$transaction(async (tx) => {
+      await purgeAccountLeftovers(tx, account);
+      await tx.marketingAccount.delete({ where: { id: account.id } });
+    });
+    await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}` });
+    return "moved";
+  }
   const { creator } = await publishedMemberCreator(account);
   if (!creator) return "none";
   const name = account.card?.shortLink?.slug ?? "";
@@ -437,10 +465,50 @@ export async function reconcileAccount(accountId: string): Promise<"none" | "mov
         }
       }
     }
+    await purgeAccountLeftovers(tx, account);
     await tx.marketingAccount.delete({ where: { id: account.id } });
   });
-  await recordMarketingEvent("card", "completed", { dedupeKey: `completed:${account.id}` });
+  await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}` });
   return "moved";
+}
+
+/**
+ * Called by the signup flows right after an email is verified or a member Card is published, so the
+ * temporary account moves at once instead of at the next hourly sweep. Best effort: the sweep still
+ * catches anything this misses.
+ */
+export async function closeMarketingAccountForEmail(email: string | null | undefined) {
+  if (!email || !looksLikeEmail(email)) return "none" as const;
+  const account = await prisma.marketingAccount.findUnique({ where: { emailHash: hashEmail(email) }, select: { id: true } });
+  if (!account) return "none" as const;
+  return reconcileAccount(account.id);
+}
+
+/** Review requests the team has not finished: new or in review. */
+export const OPEN_REVIEW_STATUSES = ["new", "in_review"] as const;
+
+/** Which funnel an account came from, for the "completed" and "deleted" events. */
+export function completedFunnel(account: {
+  kind: string;
+  card?: unknown;
+  ideas?: unknown[];
+  concepts?: unknown[];
+}): "card" | "influencer" | "business" | "global" {
+  if (account.card) return "card";
+  if (account.kind === "business") return "business";
+  if (account.concepts?.length && !account.ideas?.length) return "global";
+  return account.ideas?.length ? "influencer" : "card";
+}
+
+type PurgeClient = Pick<typeof prisma, "marketingCardDraft" | "marketingCode">;
+
+/**
+ * Rows that point at the account loosely and would otherwise outlive it until their own expiry: Card
+ * drafts (their account link is set to null on delete) and email codes for the address.
+ */
+export async function purgeAccountLeftovers(tx: PurgeClient, account: { id: string; emailHash: string }) {
+  await tx.marketingCardDraft.deleteMany({ where: { accountId: account.id } });
+  await tx.marketingCode.deleteMany({ where: { emailHash: account.emailHash } });
 }
 
 // ---------------------------------------------------------------------------
@@ -529,7 +597,7 @@ export async function runMarketingSweep(now = new Date()): Promise<SweepReport> 
     if (!account) continue;
     const action = accountAction(account, now);
     if (action === "delete") {
-      await prisma.marketingAccount.delete({ where: { id } }).catch(() => undefined);
+      await deleteMarketingAccount(id).catch(() => undefined);
       await recordMarketingEvent("card", "deleted", { dedupeKey: `deleted:${id}` });
       report.deleted += 1;
       continue;
@@ -549,7 +617,12 @@ export async function runMarketingSweep(now = new Date()): Promise<SweepReport> 
 
 /** Admin: delete a temporary account and every marketing row for it now. */
 export async function deleteMarketingAccount(id: string) {
-  await prisma.marketingAccount.delete({ where: { id } });
+  const account = await prisma.marketingAccount.findUnique({ where: { id }, select: { id: true, emailHash: true } });
+  if (!account) return;
+  await prisma.$transaction(async (tx) => {
+    await purgeAccountLeftovers(tx, account);
+    await tx.marketingAccount.delete({ where: { id } });
+  });
 }
 
 /** Admin: take a temporary Card offline now. The deletion date stays as it was. */
