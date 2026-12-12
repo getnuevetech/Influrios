@@ -186,8 +186,11 @@ export async function actionUnsubscribe(formData: FormData) {
  * Optional "Connect Instagram, TikTok or YouTube": sends the visitor to the network's own sign-in. The
  * callback (/api/marketing-social/callback) reads only the public handle and follower count, then
  * builds the same Card preview as typing the handle. No access token is kept.
+ *
+ * The network is bound into the action (formAction={actionConnectSocial.bind(null, code)}): React gives a
+ * button with a server formAction its own name, so a name="network" value on the button never arrives.
  */
-export async function actionConnectSocial(formData: FormData) {
+export async function actionConnectSocial(network: string, formData: FormData) {
   await assertOpen();
   const settings = await getIntakeSettings();
   if (!settings.socialConnectEnabled) back({});
@@ -206,7 +209,7 @@ export async function actionConnectSocial(formData: FormData) {
   const guest = await guestKeyHash();
   if (!guest) back({ error: "Turn on cookies to connect your account." });
   const state = randomBytes(24).toString("base64url");
-  const started = await marketingSocialAuthorize({ code: text(formData, "network", 20).toLowerCase(), state, origin });
+  const started = await marketingSocialAuthorize({ code: String(network ?? "").trim().toLowerCase().slice(0, 20), state, origin });
   if (!started.ok) back({ error: started.error });
   await prisma.marketingSocialAttempt.create({
     data: {

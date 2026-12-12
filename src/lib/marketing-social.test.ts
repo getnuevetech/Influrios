@@ -33,4 +33,11 @@ describe("Card page social connect", () => {
     const page = readFileSync("src/app/get-your-card/page.tsx", "utf8");
     assert.match(page, /settings\.socialConnectEnabled \? await marketingSocialNetworks\(\)/);
   });
+  it("binds the network into the Connect action, because React renames a formAction button", () => {
+    const page = readFileSync("src/app/get-your-card/page.tsx", "utf8");
+    assert.match(page, /formAction=\{actionConnectSocial\.bind\(null, network\.code\)\}/);
+    assert.doesNotMatch(page, /name="network"/);
+    const actions = readFileSync("src/app/get-your-card/actions.ts", "utf8");
+    assert.match(actions, /export async function actionConnectSocial\(network: string, formData: FormData\)/);
+  });
 });
