@@ -15,6 +15,7 @@ import {
   claimDraft,
   createDraftFromHandle,
   enteredSelfDescription,
+  getDraft as getClaimDraft,
   publishDraft,
   setCreatorSession,
   updateDraftProfile,
@@ -87,6 +88,9 @@ export async function actionVerifyDraft(formData: FormData) {
     await verifyDraft(draftId, String(formData.get("code") ?? ""));
     await setCreatorSession(draftId);
     await recordAuthSuccess("claim-verify", ip, draftId);
+    // A temporary marketing account with no Card closes now that the email has a member account.
+    const verified = await getClaimDraft(draftId).catch(() => null);
+    await import("@/lib/marketing/store").then((lib) => lib.closeMarketingAccountForEmail(verified?.email)).catch(() => undefined);
   } catch (err) {
     await recordAuthFailure("claim-verify", ip, draftId);
     const message = err instanceof Error ? err.message : "Verification failed";
@@ -128,6 +132,8 @@ export async function actionPublishDraft(formData: FormData) {
     }
     const draft = await publishDraft(draftId);
     await setCreatorSession(draft.id);
+    // A temporary marketing Card moves to this member Card now (same short link name), not at the next sweep.
+    await import("@/lib/marketing/store").then((lib) => lib.closeMarketingAccountForEmail(draft.email)).catch(() => undefined);
     const { getAccountSession } = await import("@/lib/accounts");
     const { recordLegalEvent } = await import("@/lib/legal");
     const { prisma } = await import("@/lib/db");

@@ -387,6 +387,15 @@ export async function startFinishSignup(accountId: string) {
   return { draftId: draft.id, card: account.card };
 }
 
+/**
+ * Fills in the email the person already verified on a marketing page, so the signup form does not ask
+ * for it again. Only an empty email is filled: anything the person typed on the signup page stays.
+ */
+export async function prefillClaimEmail(draftId: string, email: string) {
+  if (!draftId || !looksLikeEmail(email)) return;
+  await prisma.onboardingSession.updateMany({ where: { id: draftId, email: null }, data: { email: normalizeEmail(email) } });
+}
+
 /** The member Card that now belongs to this person, once it is published. */
 async function publishedMemberCreator(account: { email: string; claimSlug: string }) {
   const user = await prisma.user.findUnique({ where: { email: account.email }, select: { id: true } });
@@ -461,6 +470,18 @@ export async function reconcileAccount(accountId: string): Promise<"none" | "mov
   });
   await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}` });
   return "moved";
+}
+
+/**
+ * Called by the signup flows right after an email is verified or a member Card is published, so the
+ * temporary account moves at once instead of at the next hourly sweep. Best effort: the sweep still
+ * catches anything this misses.
+ */
+export async function closeMarketingAccountForEmail(email: string | null | undefined) {
+  if (!email || !looksLikeEmail(email)) return "none" as const;
+  const account = await prisma.marketingAccount.findUnique({ where: { emailHash: hashEmail(email) }, select: { id: true } });
+  if (!account) return "none" as const;
+  return reconcileAccount(account.id);
 }
 
 /** Review requests the team has not finished: new or in review. */

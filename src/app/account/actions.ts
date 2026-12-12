@@ -136,6 +136,8 @@ export async function actionVerifyEmail(formData: FormData) {
   try {
     user = await verifyAccountEmail(email, String(formData.get("code") ?? ""));
     await recordAuthSuccess("account-verify", ip, email);
+    // A temporary marketing account (such as a /campaign-brief business) closes once the email is verified.
+    await import("@/lib/marketing/store").then((lib) => lib.closeMarketingAccountForEmail(user?.email)).catch(() => undefined);
   } catch (error) {
     await recordAuthFailure("account-verify", ip, email);
     const message = error instanceof Error ? error.message : "Verification failed.";

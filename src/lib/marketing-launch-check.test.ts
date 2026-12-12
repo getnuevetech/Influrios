@@ -26,3 +26,26 @@ describe("Marketing accounts after signup", () => {
     assert.match(store, /if \(action === "delete"\) \{\n\s+await deleteMarketingAccount\(id\)/);
   });
 });
+
+describe("Signup after a marketing page", () => {
+  it("fills in the email already verified on the marketing page", () => {
+    for (const page of ["get-your-card", "collab-ideas", "global-collab"]) {
+      const actions = readFileSync(`src/app/${page}/actions.ts`, "utf8");
+      assert.match(actions, /await prefillClaimEmail\(draftId, account\.email\)/, page);
+    }
+    const store = readFileSync("src/lib/marketing/store.ts", "utf8");
+    assert.match(store, /onboardingSession\.updateMany\(\{ where: \{ id: draftId, email: null \}/);
+    const signup = readFileSync("src/app/signup/page.tsx", "utf8");
+    assert.match(signup, /params\.source === "marketing_business"/);
+    assert.match(signup, /defaultValue=\{marketingAccount\?\.email \?\? undefined\}/);
+  });
+  it("moves the temporary account right after email verification and Card publish", () => {
+    const claim = readFileSync("src/app/claim/actions.ts", "utf8");
+    assert.equal((claim.match(/closeMarketingAccountForEmail\(/g) ?? []).length, 2);
+    const account = readFileSync("src/app/account/actions.ts", "utf8");
+    assert.match(account, /closeMarketingAccountForEmail\(user\?\.email\)/);
+    // Registering alone (email not verified yet) must not close anyone's temporary account.
+    const register = account.slice(account.indexOf("export async function actionRegister"), account.indexOf("export async function actionLogin"));
+    assert.doesNotMatch(register, /closeMarketingAccountForEmail/);
+  });
+});

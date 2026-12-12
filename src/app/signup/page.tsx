@@ -28,6 +28,11 @@ export default async function SignupPage({ searchParams }: Props) {
     listExampleCardPortraits(),
   ]);
   const portrait = freshExamplePortrait(portraits);
+  // "Finish signup" from /campaign-brief: the email the business already verified there.
+  const marketingAccount =
+    params.source === "marketing_business"
+      ? await import("@/lib/marketing/request").then((lib) => lib.currentMarketingAccount()).catch(() => null)
+      : null;
   // The sample name matches who the example portrait shows (Admin → Example portraits).
   const samples = demoCreators();
   const base =
@@ -75,7 +80,7 @@ export default async function SignupPage({ searchParams }: Props) {
           </label>
           <label className="block text-sm font-semibold text-[#1B1464]">
             Email
-            <input name="email" type="email" required autoComplete="email" placeholder="you@example.com" className="mt-1 w-full rounded-xl border border-[#E4E9F5] px-3 py-3 text-sm font-normal outline-none focus:border-violet" />
+            <input name="email" type="email" required autoComplete="email" placeholder="you@example.com" defaultValue={marketingAccount?.email ?? undefined} className="mt-1 w-full rounded-xl border border-[#E4E9F5] px-3 py-3 text-sm font-normal outline-none focus:border-violet" />
           </label>
           <label className="block text-sm font-semibold text-[#1B1464]">
             Password

@@ -6,11 +6,11 @@ export const META_GRAPH_VERSION = "v22.0";
 
 /**
  * TikTok `/v2/user/info/` requires `fields`. Limited to scopes we request:
- * user.info.basic (open_id, avatar_url, display_name) + user.info.stats (counts).
- * Do not request username/bio/profile links — those need user.info.profile.
+ * user.info.basic (open_id, avatar_url, display_name), user.info.profile (username, the @handle)
+ * and user.info.stats (counts). Bio and profile links are not asked for.
  */
 export const TIKTOK_USER_INFO_FIELDS =
-  "open_id,avatar_url,display_name,follower_count,following_count,likes_count,video_count";
+  "open_id,avatar_url,display_name,username,follower_count,following_count,likes_count,video_count";
 
 /** Official authorize and API hosts. Admin URLs must stay on these. */
 export const SOCIAL_NETWORKS = [
@@ -48,10 +48,10 @@ export const SOCIAL_NETWORKS = [
     apiHosts: ["open.tiktokapis.com"],
     authorizeUrl: "https://www.tiktok.com/v2/auth/authorize/",
     tokenUrl: "https://open.tiktokapis.com/v2/oauth/token/",
-    // fields is required by TikTok; keep to user.info.basic + user.info.stats (no user.info.profile).
+    // fields is required by TikTok; user.info.profile is asked for the @username only.
     profileUrl: `https://open.tiktokapis.com/v2/user/info/?fields=${TIKTOK_USER_INFO_FIELDS}`,
-    scopes: "user.info.basic,user.info.stats",
-    configPermissions: "user.info.basic,user.info.stats",
+    scopes: "user.info.basic,user.info.profile,user.info.stats",
+    configPermissions: "user.info.basic,user.info.profile,user.info.stats",
   },
   {
     code: "youtube",
@@ -555,7 +555,8 @@ export function parseSocialMetrics(payload: unknown): { followers: number; likes
 }
 
 /**
- * TikTok Login Kit `/v2/user/info/` — identity from display_name/open_id;
+ * TikTok Login Kit `/v2/user/info/` — identity from username (the @handle, user.info.profile), else
+ * display_name, and open_id;
  * metrics from follower_count + likes_count (user.info.stats).
  */
 export function parseTikTokUserInfo(payload: unknown): {
@@ -578,12 +579,14 @@ export function parseTikTokUserInfo(payload: unknown): {
   const record = user as {
     open_id?: unknown;
     display_name?: unknown;
+    username?: unknown;
     follower_count?: unknown;
     likes_count?: unknown;
   };
   const displayName = typeof record.display_name === "string" ? record.display_name.trim() : "";
+  const username = typeof record.username === "string" ? record.username.trim().replace(/^@/, "") : "";
   const openId = typeof record.open_id === "string" ? record.open_id.trim() : "";
-  const handle = displayName || null;
+  const handle = username || displayName || null;
   const externalId = openId || null;
   if (!handle && !externalId) return null;
   const followers = asCount(record.follower_count);
@@ -797,7 +800,7 @@ export function interpretSocialProfile(
         identity: null,
         metrics: null,
         metricsNotice:
-          "Connected without audience stats: TikTok did not return a usable user profile. Confirm user.info.basic and user.info.stats are approved, then Sync now.",
+          "Connected without audience stats: TikTok did not return a usable user profile. Confirm user.info.basic, user.info.profile and user.info.stats are approved, then Sync now.",
       };
     }
     return {

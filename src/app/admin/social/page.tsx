@@ -437,10 +437,11 @@ export default async function AdminSocialPage({ searchParams }: Props) {
                 A TikTok page that lists <span className="font-semibold">redirect_uri</span> means that list does not
                 contain this URL. Profile sync calls{" "}
                 <code className="text-[11px]">
-                  /v2/user/info/?fields=open_id,avatar_url,display_name,follower_count,following_count,likes_count,video_count
+                  /v2/user/info/?fields=open_id,avatar_url,display_name,username,follower_count,following_count,likes_count,video_count
                 </code>
-                . Scopes stay <code className="text-[11px]">user.info.basic,user.info.stats</code> with commas left
-                unencoded — do not add <code className="text-[11px]">user.info.profile</code>.
+                . Scopes stay <code className="text-[11px]">user.info.basic,user.info.profile,user.info.stats</code> with commas
+                left unencoded. Add <code className="text-[11px]">user.info.profile</code> to the app in the TikTok
+                developer portal: it gives the @username for the Card.
               </p>
             ) : null}
             {network.code === "x" ? (

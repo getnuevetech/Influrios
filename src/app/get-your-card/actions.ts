@@ -9,6 +9,7 @@ import {
   CARD_PLATFORMS,
   createCardDraft,
   endSession,
+  prefillClaimEmail,
   recordMarketingEvent,
   saveDraftWithCode,
   sendReturnCode,
@@ -154,6 +155,7 @@ export async function actionFinishSignup() {
     draftId = started.draftId;
     const { setCreatorSession, updateDraftProfile } = await import("@/lib/claim");
     await setCreatorSession(draftId);
+    await prefillClaimEmail(draftId, account.email).catch(() => undefined);
     const patch: { displayName?: string; specialties?: string[]; locationCity?: string; locationCountry?: string; image?: string } = {
       displayName: started.card.displayName,
     };

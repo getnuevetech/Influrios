@@ -19,7 +19,7 @@ import {
   setMarketingSession,
 } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { endSession } from "@/lib/marketing/store";
+import { endSession, prefillClaimEmail } from "@/lib/marketing/store";
 
 const PAGE = "/global-collab";
 
@@ -137,6 +137,7 @@ export async function actionConceptFinishSignup(formData: FormData) {
     draftId = started.draftId;
     const { setCreatorSession, updateDraftProfile } = await import("@/lib/claim");
     await setCreatorSession(draftId);
+    await prefillClaimEmail(draftId, account.email).catch(() => undefined);
     const patch: { displayName?: string; specialties?: string[]; locationCity?: string; locationCountry?: string; image?: string } = {};
     if (started.profile.displayName) patch.displayName = started.profile.displayName;
     if (started.profile.specialty) patch.specialties = [started.profile.specialty];
