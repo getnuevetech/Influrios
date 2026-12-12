@@ -155,6 +155,14 @@ export default async function AdminLandingPagesPage({
                           <input name={`slide${index}_tags`} defaultValue={slide?.tags.join(", ") ?? ""} placeholder="Houston, Lagos, Accra" className={input} />
                         </label>
                       </>
+                    ) : current === "brief" ? (
+                      <>
+                        <span className="hidden sm:block" />
+                        <label className={label}>
+                          Example brief field for this photo (e.g. tech). Untagged photos are not shown; each brief uses its field photo instead.
+                          <input name={`slide${index}_tags`} defaultValue={slide?.tags.join(", ") ?? ""} placeholder="tech" className={input} />
+                        </label>
+                      </>
                     ) : null}
                     {slide ? (
                       <>

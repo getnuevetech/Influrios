@@ -4,6 +4,8 @@ import { describe, it } from "node:test";
 import { brandNameFrom, brandPairings, draftBrief, parseBriefEdits, parseBriefInput, type BriefInput } from "./marketing/brief";
 import { CHALLENGE_PURPOSES } from "./marketing/codes";
 import { demoSeedSet, possibleCollaborations, type DemoProfile } from "./marketing/demo";
+import { briefHeroSlides, demoBriefExamples } from "./marketing/examples";
+import { categoryImageFor } from "./seed-data";
 
 const demos: DemoProfile[] = demoSeedSet().map((row, index) => ({ ...row, id: `d${index}`, status: "active" }));
 
@@ -81,5 +83,25 @@ describe("business page stays in the marketing store", () => {
   });
   it("lets the sweep remove unsaved briefs", () => {
     assert.match(readFileSync("src/lib/marketing/store.ts", "utf8"), /marketingBusinessDraft\.deleteMany\(\{ where: \{ accountId: null, expiresAt/);
+  });
+});
+
+describe("business page hero photos", () => {
+  it("pairs each example brief with a photo of its own field, never the salon default", () => {
+    const briefs = demoBriefExamples(demos, 4);
+    assert.ok(briefs.length >= 2);
+    const salon = [{ image: "/marketing/brief-hero.jpg", alt: "A stylist working in a salon", tags: [] }];
+    const slides = briefHeroSlides(briefs, salon);
+    assert.equal(slides.length, briefs.length);
+    briefs.forEach((brief, index) => assert.equal(slides[index].image, categoryImageFor(brief.specialty)));
+    assert.equal(briefs[0].specialty, "tech");
+  });
+  it("uses an admin photo tagged with the brief's field", () => {
+    const slides = briefHeroSlides(
+      [{ specialty: "tech", title: "A: new tech launch" }, { specialty: "food", title: "B: new food launch" }],
+      [{ image: "/uploads/phone.jpg", alt: "A phone unboxing", tags: ["Tech"] }],
+    );
+    assert.equal(slides[0].image, "/uploads/phone.jpg");
+    assert.equal(slides[1].image, categoryImageFor("food"));
   });
 });
