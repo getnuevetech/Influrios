@@ -17,7 +17,7 @@ import { whyBadges } from "@/lib/marketing/pairing-visual";
 import { VisualIconSvg } from "@/components/marketing/pairing-card";
 import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
-import { demoBriefExamples, type BriefExample } from "@/lib/marketing/examples";
+import { briefHeroSlides, demoBriefExamples, type BriefExample } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionBriefFinishSignup,
@@ -148,8 +148,10 @@ async function Entry({ error, params }: { error: string; params: Params }) {
   const content = await getLandingContent("brief");
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
   const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
+  // Each photo is paired with its own example brief, so the two always slide together and match.
+  const heroSlides = briefHeroSlides(examples, content.slides);
   return (
-    <SliderGroup count={content.slides.length} intervalSeconds={content.intervalSeconds} className={`relative overflow-hidden text-white ${BAND}`}>
+    <SliderGroup count={heroSlides.length} intervalSeconds={content.intervalSeconds} className={`relative overflow-hidden text-white ${BAND}`}>
       <AmberSweep className="top-[30%]" />
       <div className="relative mx-auto grid max-w-[90rem] items-start gap-10 px-4 pb-8 pt-10 sm:px-6 lg:grid-cols-2 lg:pt-12">
         <div className="space-y-5">
@@ -241,9 +243,9 @@ async function Entry({ error, params }: { error: string; params: Params }) {
         </div>
         <div className="relative space-y-4">
           <div className="relative aspect-[712/420] w-full overflow-hidden rounded-3xl shadow-2xl shadow-black/30">
-            {/* Approved-design photography; admin manages the slides. */}
-            <SlideImages slides={content.slides} className="absolute inset-0" imgClassName="object-[center_25%]" />
-            <SliderControls labels={content.slides.map((slide) => slide.alt)} className="absolute bottom-3 right-4 rounded-full bg-black/35 px-3 py-1.5" />
+            {/* One photo per example brief: an admin slide tagged with the brief's field, else that field's photo. */}
+            <SlideImages slides={heroSlides} className="absolute inset-0" imgClassName="object-center" />
+            <SliderControls labels={heroSlides.map((slide) => slide.alt)} className="absolute bottom-3 right-4 rounded-full bg-black/35 px-3 py-1.5" />
           </div>
           <div className="rounded-3xl bg-white p-6 text-[#0B2E33] shadow-2xl shadow-black/25">
             <SlideSwitch

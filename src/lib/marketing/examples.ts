@@ -134,3 +134,24 @@ export function demoBriefExamples(demos: readonly DemoProfile[], count = 4, fiel
   }
   return examples;
 }
+
+/**
+ * One hero photo per example brief, so the photo always shows the brief beside it (a tech brief never sits
+ * next to a salon). An admin slide is used when one of its tags names the brief's field ("tech" or "Tech");
+ * otherwise the field's own category photo.
+ */
+export function briefHeroSlides(
+  briefs: readonly Pick<BriefExample, "specialty" | "title">[],
+  adminSlides: readonly { image: string; alt: string; tags: string[] }[],
+): { image: string; alt: string; tags: string[] }[] {
+  const used = new Set<string>();
+  return briefs.map((brief) => {
+    const names = [brief.specialty, specialtyLabel(brief.specialty)].map((name) => name.trim().toLowerCase());
+    const tagged = adminSlides.find((slide) => !used.has(slide.image) && slide.tags.some((tag) => names.includes(tag.trim().toLowerCase())));
+    if (tagged) {
+      used.add(tagged.image);
+      return { image: tagged.image, alt: tagged.alt || brief.title, tags: [] };
+    }
+    return { image: categoryImageFor(brief.specialty), alt: `Example: ${brief.title}`, tags: [] };
+  });
+}
