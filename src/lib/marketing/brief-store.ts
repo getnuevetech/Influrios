@@ -6,7 +6,7 @@
 import { prisma } from "@/lib/db";
 import { BRIEF_PARTNERS, MAX_BRIEFS_PER_IP_HOUR, briefOf, draftBrief, type Brief, type BriefInput, type CampaignGoal } from "@/lib/marketing/brief";
 import { hashEmail, issueChallenge, looksLikeEmail, normalizeEmail, redeemChallenge } from "@/lib/marketing/codes";
-import { possibleCollaborations, type MarketingVisitor, type PossibleCollaborations } from "@/lib/marketing/demo";
+import { possibleCollaborations, type MarketingVisitor, type PossibleCollaborations, type PossiblePartner } from "@/lib/marketing/demo";
 import { activeDemoProfiles, marketingPossibleCollaborations } from "@/lib/marketing/demo-store";
 import { orderByIds } from "@/lib/marketing/ideas";
 import { accountClockFor, addDays } from "@/lib/marketing/lifecycle";
@@ -83,6 +83,33 @@ export function briefFor(draft: DraftRow): Brief {
 export async function briefPartners(draft: DraftRow): Promise<PossibleCollaborations> {
   const all = possibleCollaborations(businessVisitorFor(draft), await activeDemoProfiles(), { limit: 200 });
   return { ...all, influencers: orderByIds(all.influencers, draft.partnerIds).slice(0, BRIEF_PARTNERS) };
+}
+
+export type FitFilters = { specialty: string; country: string; city: string; platform: string };
+
+/**
+ * "Review influencer fit" with the business's own filters: the demo influencers that match every filter,
+ * ranked by the main pairing engine for this brief. An empty filter means any. Example profiles only.
+ */
+export async function briefFitPartners(draft: DraftRow, filters: FitFilters, limit = BRIEF_PARTNERS): Promise<PossiblePartner[]> {
+  const demos = await activeDemoProfiles();
+  const city = filters.city.trim().toLowerCase();
+  const matching = demos.filter(
+    (demo) =>
+      demo.kind === "influencer" &&
+      (!filters.specialty || demo.specialties.includes(filters.specialty)) &&
+      (!filters.country || demo.country === filters.country) &&
+      (!city || demo.city.toLowerCase() === city) &&
+      (!filters.platform || demo.socials.some((social) => social.platform === filters.platform)),
+  );
+  const visitor = businessVisitorFor({ ...draft, specialty: filters.specialty || draft.specialty, country: filters.country || draft.country, city: filters.city || draft.city });
+  return possibleCollaborations(visitor, matching, { limit }).influencers;
+}
+
+/** City choices for the filter: the cities that example influencers in that country are in. */
+export async function fitCities(country: string) {
+  const demos = await activeDemoProfiles();
+  return [...new Set(demos.filter((demo) => demo.kind === "influencer" && (!country || demo.country === country) && demo.city).map((demo) => demo.city))].sort();
 }
 
 export async function saveBriefEdits(draft: DraftRow, brief: Brief) {
@@ -170,14 +197,14 @@ export async function signInForBrief(input: { email: string; code: string; guest
  * "Request introductions": one review request per brief and account, for the Influrios team. Only for a
  * saved brief while the review switch is on. It contacts nobody and publishes nothing.
  */
-export async function requestIntroductions(draftId: string, accountId: string) {
+export async function requestIntroductions(draftId: string, accountId: string, note = "") {
   const settings = await getIntakeSettings();
   if (!settings.businessReviewEnabled) return { ok: false as const, message: "Introductions are not open yet." };
   const draft = await prisma.marketingBusinessDraft.findFirst({ where: { id: draftId, accountId } });
   if (!draft) return { ok: false as const, message: "Save your brief first." };
   const existing = await prisma.marketingReviewRequest.findUnique({ where: { draftId_accountId: { draftId, accountId } } });
   if (existing) return { ok: true as const, created: false };
-  await prisma.marketingReviewRequest.create({ data: { draftId, accountId } });
+  await prisma.marketingReviewRequest.create({ data: { draftId, accountId, note: note.trim().slice(0, 1000) } });
   await recordMarketingEvent("business", "introductions_requested", { dedupeKey: `intro:${draftId}` });
   return { ok: true as const, created: true };
 }

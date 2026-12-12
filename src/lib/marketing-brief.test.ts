@@ -74,7 +74,7 @@ describe("business page stays in the marketing store", () => {
   it("uses its own code purposes, its switch and the agreed copy", () => {
     assert.ok(CHALLENGE_PURPOSES.includes("brief_save") && CHALLENGE_PURPOSES.includes("brief_return"));
     assert.match(page, /if \(!settings\.businessIntakeEnabled\) notFound\(\)/);
-    for (const text of ["Build your influencer campaign", "Build my campaign brief", "Example brief", "Save my brief", "Verify email", "Finish signup", "Maybe later", "Request introductions", "Request received for review", "Matches with real influencers open up as influencers join Influrios."]) {
+    for (const text of ["Build your influencer campaign", "Build my campaign brief", "Example brief", "Review influencer fit", "Example shortlist", "Example profile", "Submit request", "Verify email", "Finish signup", "Maybe later", "Request introductions", "Request received for review", "Matches with real influencers open up as influencers join Influrios."]) {
       assert.ok(page.includes(text), text);
     }
     assert.match(page, /robots: \{ index: false, follow: false \}/);

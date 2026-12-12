@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { lockoutMessage, recordAuthFailure, recordAuthSuccess } from "@/lib/auth-lockout";
 import { clientIpFrom } from "@/lib/client-ip";
@@ -86,12 +86,18 @@ export async function actionEditBrief(formData: FormData) {
   back({ r: id, edited: "1" }, "#brief");
 }
 
+/** Notes typed before the email is verified wait in a short-lived cookie for "Submit request". */
+const NOTES_COOKIE = "mb_brief_notes";
+
 export async function actionSendBriefCode(formData: FormData) {
   await assertOpen();
   const id = text(formData, "r", 40);
+  const notes = text(formData, "notes", 1000);
+  const jar = await cookies();
+  if (notes) jar.set(NOTES_COOKIE, JSON.stringify({ id, notes }), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 86_400, path: PAGE });
   const sent = await sendBriefSaveCode({ draftId: id, email: text(formData, "email", 254), guestKeyHash: await guestKeyHash() });
-  if (!sent.ok) back({ r: id, error: sent.message }, "#save");
-  back({ r: id, step: "code" }, "#save");
+  if (!sent.ok) back({ r: id, view: "request", error: sent.message }, "#save");
+  back({ r: id, view: "request", step: "code" }, "#save");
 }
 
 export async function actionSaveBrief(formData: FormData) {
@@ -99,15 +105,15 @@ export async function actionSaveBrief(formData: FormData) {
   const id = text(formData, "r", 40);
   const ip = clientIpFrom(await headers());
   const locked = await lockoutMessage("intake-code", ip, id);
-  if (locked) back({ r: id, step: "code", error: locked }, "#save");
+  if (locked) back({ r: id, view: "request", step: "code", error: locked }, "#save");
   const saved = await saveBriefWithCode({ draftId: id, code: text(formData, "code", 12), guestKeyHash: await guestKeyHash() });
   if (!saved.ok) {
     if (!saved.member) await recordAuthFailure("intake-code", ip, id);
-    back(saved.member ? { r: id, member: "1" } : { r: id, step: "code", error: saved.message }, "#save");
+    back(saved.member ? { r: id, view: "request", member: "1" } : { r: id, view: "request", step: "code", error: saved.message }, "#save");
   }
   await recordAuthSuccess("intake-code", ip, id);
   await setMarketingSession(saved.token, saved.expiresAt);
-  back({ r: saved.draftId, step: "saved" }, "#save");
+  back({ r: saved.draftId, view: "request", step: "saved" }, "#save");
 }
 
 export async function actionRequestIntroductions(formData: FormData) {
@@ -115,9 +121,10 @@ export async function actionRequestIntroductions(formData: FormData) {
   const id = text(formData, "r", 40);
   const account = await currentMarketingAccount();
   if (!account) back({ step: "return" });
-  const result = await requestIntroductions(id, account.id);
-  if (!result.ok) back({ r: id, error: result.message }, "#save");
-  back({ r: id, step: "requested" }, "#save");
+  const result = await requestIntroductions(id, account.id, text(formData, "notes", 1000));
+  if (!result.ok) back({ r: id, view: "request", error: result.message }, "#save");
+  (await cookies()).delete({ name: NOTES_COOKIE, path: PAGE });
+  back({ r: id, view: "request", step: "requested" }, "#save");
 }
 
 export async function actionSendBriefReturnCode(formData: FormData) {
