@@ -80,7 +80,40 @@ export function demoExamples(demos: readonly DemoProfile[], count = 6, fields: r
   return examples;
 }
 
-export type BriefExample = { key: string; title: string; rows: [string, string][]; specialty: string };
+export type BriefExample = {
+  key: string;
+  title: string;
+  rows: [string, string][];
+  specialty: string;
+  /** Short campaign name for the intro card, such as "Launch a new tech product". */
+  campaign?: string;
+  /** Three short tags for the intro card, such as ["Tech reviewers", "Short videos", "Product review"]. */
+  tags?: string[];
+};
+
+/** The intro card's campaign name and tags for each field. */
+const CAMPAIGN_CARDS: Record<string, [string, string[]]> = {
+  tech: ["Launch a new tech product", ["Tech reviewers", "Short videos", "Product review"]],
+  fitness: ["Fill a new fitness class", ["Fitness coaches", "Workout reels", "Studio visit"]],
+  food: ["Promote a new menu", ["Food creators", "Tasting videos", "Local review"]],
+  beauty: ["Launch a new beauty line", ["Beauty creators", "Tutorials", "Before and after"]],
+  travel: ["Promote a new travel package", ["Travel creators", "Vlogs", "Destination guide"]],
+  gaming: ["Launch a new game", ["Gaming streamers", "Live streams", "Gameplay review"]],
+  fashion: ["Launch a new collection", ["Fashion creators", "Try-on videos", "Lookbook"]],
+  finance: ["Grow a new finance app", ["Finance educators", "Explainers", "App walkthrough"]],
+  music: ["Promote a new release", ["Music creators", "Short videos", "Live session"]],
+  parenting: ["Launch a new family product", ["Parenting creators", "Day in the life", "Honest review"]],
+};
+
+/** Campaign name and tags for an example brief's intro card. */
+export function campaignCard(brief: Pick<BriefExample, "specialty" | "campaign" | "tags">): { campaign: string; tags: string[] } {
+  const known = CAMPAIGN_CARDS[brief.specialty];
+  const label = specialtyLabel(brief.specialty) || "Brand";
+  return {
+    campaign: brief.campaign || known?.[0] || `Launch a new ${label.toLowerCase()} offer`,
+    tags: brief.tags?.length ? brief.tags : known?.[1] ?? [`${label} influencers`, "Short videos", "Honest review"],
+  };
+}
 
 function dollars(value: number) {
   return `$${value.toLocaleString("en-US")}`;
@@ -143,6 +176,7 @@ export function demoBriefExamples(demos: readonly DemoProfile[], count = 4, fiel
 export function briefHeroSlides(
   briefs: readonly Pick<BriefExample, "specialty" | "title">[],
   adminSlides: readonly { image: string; alt: string; tags: string[] }[],
+  photoFor: (specialty: string) => string = categoryImageFor,
 ): { image: string; alt: string; tags: string[] }[] {
   const used = new Set<string>();
   return briefs.map((brief) => {
@@ -152,6 +186,26 @@ export function briefHeroSlides(
       used.add(tagged.image);
       return { image: tagged.image, alt: tagged.alt || brief.title, tags: [] };
     }
-    return { image: categoryImageFor(brief.specialty), alt: `Example: ${brief.title}`, tags: [] };
+    return { image: photoFor(brief.specialty), alt: `Example: ${brief.title}`, tags: [] };
   });
+}
+
+/** Influencer photos for the intro hero, by field (men and women); other fields use their category photo. */
+const FIELD_INFLUENCERS: Record<string, string> = {
+  tech: "/demo/creators/creator-jordan.jpg",
+  gaming: "/demo/creators/creator-jordan.jpg",
+  fitness: "/demo/creators/creator-marcus.jpg",
+  sports: "/demo/creators/creator-marcus.jpg",
+  beauty: "/demo/creators/creator-amara.jpg",
+  hair: "/demo/creators/creator-amara.jpg",
+  fashion: "/demo/creators/creator-sofia.jpg",
+  travel: "/demo/creators/creator-daniel.jpg",
+  home: "/demo/creators/creator-priya.jpg",
+  parenting: "/demo/creators/creator-priya.jpg",
+  lifestyle: "/demo/creators/creator-priya.jpg",
+};
+
+/** An influencer of the brief's own field when one is pictured, else the field's category photo. */
+export function influencerPhotoFor(specialty: string): string {
+  return FIELD_INFLUENCERS[specialty] ?? categoryImageFor(specialty);
 }
