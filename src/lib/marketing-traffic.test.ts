@@ -139,3 +139,11 @@ describe("Marketing traffic: delete", () => {
     assert.match(store, /action: "marketing_channel_deleted"/);
   });
 });
+
+describe("Marketing traffic: short link redirect", () => {
+  it("redirects to the public site origin, never the container address", () => {
+    const route = readFileSync("src/app/go/[code]/route.ts", "utf8");
+    assert.match(route, /resolveAppOrigin\(/);
+    assert.doesNotMatch(route, /request\.nextUrl\.origin\)/);
+  });
+});
