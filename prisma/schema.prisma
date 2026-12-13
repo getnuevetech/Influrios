@@ -1808,7 +1808,7 @@ model ShortLinkSchedule {
   @@index([status, startsAt])
 }
 
-/// inflr.me/c/{code}. Owns its destination. Visits are recorded on the creator short link.
+/// inflr.me/{code}, next to Card names (the older inflr.me/c/{code} redirects there). Owns its destination. Visits are recorded on the creator short link.
 model CampaignLink {
   id              String    @id @default(cuid())
   code            String    @unique

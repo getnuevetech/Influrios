@@ -16,7 +16,12 @@ import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { hasPermission } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
-import { ensureShortLinkDefaults, getAdminShortLinkAnalyticsRollup, getShortLinkSettings } from "@/lib/short-link";
+import {
+  ensureShortLinkDefaults,
+  getAdminShortLinkAnalyticsRollup,
+  getShortLinkSettings,
+  listCampaignCodeClashes,
+} from "@/lib/short-link";
 import { getResolverMetricsRollup } from "@/lib/short-link-resolver-metrics";
 import { shortLinkHosts } from "@/lib/short-link-hosts";
 
@@ -52,6 +57,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
   let settings: Awaited<ReturnType<typeof getShortLinkSettings>> | null = null;
   let rollup: Awaited<ReturnType<typeof getAdminShortLinkAnalyticsRollup>> | null = null;
   let resolverMetrics: Awaited<ReturnType<typeof getResolverMetricsRollup>> | null = null;
+  let clashes: Awaited<ReturnType<typeof listCampaignCodeClashes>> = [];
   let dbError = false;
   try {
     await ensureShortLinkDefaults();
@@ -76,6 +82,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
       orderBy: { updatedAt: "desc" },
       take: 40,
     });
+    clashes = await listCampaignCodeClashes();
   } catch (error) {
     console.error("admin short links", error);
     dbError = true;
@@ -90,7 +97,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
       <p className="mt-2 max-w-3xl text-sm text-muted">
         inflr.me is redirect infrastructure. Influencer profiles stay on the canonical Influrios origin. QR codes, NFC tags
         and wallet passes use the influencer&apos;s card link, inflr.me/{"{name}"}. Older printed /q and /n links keep working. A
-        destination change does not require a reprint. Campaign links use /c/{"{code}"} and keep their own destination.
+        destination change does not require a reprint. Campaign links use inflr.me/{"{code}"}, next to Card names, and keep their own destination. Older /c/{"{code}"} links redirect there.
       </p>
       <p className="mt-2 text-xs text-muted">
         Hosts recognized at the edge: {shortLinkHosts().join(", ")}. Add any extra hostname to SHORT_LINK_HOSTS as well
@@ -98,6 +105,23 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
       </p>
       {params.saved ? <p className="mt-4 text-sm font-semibold text-emerald-700">Saved.</p> : null}
       {params.error ? <p className="mt-4 text-sm text-amber-800">{params.error}</p> : null}
+      {clashes.length ? (
+        <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">
+            {clashes.length} campaign {clashes.length === 1 ? "code shares" : "codes share"} a name with a Card
+          </p>
+          <p className="mt-1 text-xs">
+            The Card keeps inflr.me/{"{name}"}. These campaign links still open through inflr.me/c/{"{code}"}.
+          </p>
+          <ul className="mt-2 space-y-1 text-xs">
+            {clashes.map((row) => (
+              <li key={row.id}>
+                {row.code} · {row.label} · influencer {row.creatorSlug}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {dbError ? <p className="mt-4 text-sm text-amber-800">Short links are unavailable.</p> : null}
 
       {rollup ? (
@@ -299,7 +323,7 @@ export default async function AdminShortLinksPage({ searchParams }: Props) {
                 <ul className="mt-2 space-y-1 text-xs text-muted">
                   {link.campaignLinks.map((row) => (
                     <li key={row.id}>
-                      /c/{row.code} · {row.label} · {row.status} · {row.destination}
+                      /{row.code} · {row.label} · {row.status} · {row.destination}
                     </li>
                   ))}
                 </ul>

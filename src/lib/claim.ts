@@ -556,12 +556,14 @@ async function writeDraft(draft: ClaimDraft, userId?: string | null) {
 }
 
 async function slugTaken(slug: string, exceptId?: string) {
-  const [session, creator] = await Promise.all([
+  const [session, creator, campaign] = await Promise.all([
     prisma.onboardingSession.findUnique({ where: { draftSlug: slug }, select: { id: true } }),
     prisma.creator.findUnique({ where: { slug }, select: { id: true } }),
+    // Card campaign links share inflr.me/{name} with Card names.
+    prisma.campaignLink.findUnique({ where: { code: slug }, select: { id: true } }),
   ]);
   if (session && session.id !== exceptId) return true;
-  if (creator) return true;
+  if (creator || campaign) return true;
   return false;
 }
 

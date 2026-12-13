@@ -44,3 +44,26 @@ export function scheduleIsDue(input: { status: string; startsAt: Date; now: Date
 export function scheduleStartsInFuture(startsAt: Date, now: Date): boolean {
   return startsAt.getTime() > now.getTime() + 60_000;
 }
+
+/**
+ * A Card campaign link lives at inflr.me/{code}, next to Card names. The older inflr.me/c/{code} form
+ * redirects there for good, so printed QR codes keep working. When an older code shares its name with a
+ * Card, the Card keeps the root and the /c/ form keeps serving the campaign itself.
+ */
+export function campaignPathDecision(input: {
+  campaignFound: boolean;
+  cardOwnsRoot: boolean;
+}): "redirect_root" | "serve" | "not_found" {
+  if (!input.campaignFound) return "not_found";
+  return input.cardOwnsRoot ? "serve" : "redirect_root";
+}
+
+/** The canonical address of a Card campaign link on a short-link host. */
+export function campaignRootUrl(host: string, code: string): string {
+  return `https://${host}/${code}`;
+}
+
+/** The Card campaign link address shown to people, without a scheme: inflr.me/{code}. */
+export function campaignDisplayPath(host: string, code: string): string {
+  return `${host}/${code}`;
+}

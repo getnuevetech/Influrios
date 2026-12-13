@@ -223,7 +223,7 @@ export function LinksManagementPanel({
                     <div>
                       <p className="font-semibold text-indigo">Campaign links</p>
                       <p className="mt-1 text-xs text-muted">
-                        A campaign link is https://{shortHost}/c/your-code and keeps its own destination. Visits are counted on this short link. This plan allows {campaignMax} campaign {campaignMax === 1 ? "link" : "links"}. That number is a plan feature, separate from the profile short link.
+                        A campaign link is https://{shortHost}/your-code and keeps its own destination. Visits are counted on this short link. This plan allows {campaignMax} campaign {campaignMax === 1 ? "link" : "links"}. That number is a plan feature, separate from the profile short link.
                       </p>
                     </div>
                     {campaignLinks.length ? (
@@ -231,7 +231,7 @@ export function LinksManagementPanel({
                         {campaignLinks.map((row) => (
                           <li key={row.id} className="rounded-xl border border-border p-3 text-xs">
                             <p className="font-semibold text-indigo">
-                              https://{shortHost}/c/{row.code} · {row.label} · {row.status}
+                              https://{shortHost}/{row.code} · {row.label} · {row.status}
                             </p>
                             <p className="mt-1 text-muted">{row.destination}</p>
                             <form action={actionSetCampaignLinkStatus} className="mt-2">

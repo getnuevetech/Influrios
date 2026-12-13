@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  campaignDisplayPath,
+  campaignPathDecision,
+  campaignRootUrl,
   canAddCampaignLink,
   normalizeCampaignCode,
   parseShortPath,
@@ -49,5 +52,17 @@ describe("INFLR.me phase 4 paths", () => {
     assert.equal(scheduleIsDue({ status: "pending", startsAt: now, now }), true);
     assert.equal(scheduleIsDue({ status: "pending", startsAt: new Date(now.getTime() + 1_000), now }), false);
     assert.equal(scheduleIsDue({ status: "applied", startsAt: now, now }), false);
+  });
+
+  it("sends the old /c/{code} form to the root unless a Card owns that name", () => {
+    assert.equal(campaignPathDecision({ campaignFound: false, cardOwnsRoot: false }), "not_found");
+    assert.equal(campaignPathDecision({ campaignFound: false, cardOwnsRoot: true }), "not_found");
+    assert.equal(campaignPathDecision({ campaignFound: true, cardOwnsRoot: false }), "redirect_root");
+    assert.equal(campaignPathDecision({ campaignFound: true, cardOwnsRoot: true }), "serve");
+  });
+
+  it("writes Card campaign links without /c/", () => {
+    assert.equal(campaignRootUrl("inflr.me", "spring-launch"), "https://inflr.me/spring-launch");
+    assert.equal(campaignDisplayPath("inflr.me", "spring-launch"), "inflr.me/spring-launch");
   });
 });
