@@ -9,6 +9,7 @@ import { activeDemoProfiles, marketingPairReport } from "@/lib/marketing/demo-st
 import { IDEAS_PLATFORMS } from "@/lib/marketing/ideas";
 import { accountClockFor, addDays } from "@/lib/marketing/lifecycle";
 import { getIntakeSettings } from "@/lib/marketing/settings";
+import { attributionFor } from "@/lib/marketing/traffic-store";
 import { appOrigin, emailVars, mainUserExists, newSession, recordMarketingEvent, sendMarketingEmail, startFinishSignup } from "@/lib/marketing/store";
 import type { OpportunityReport } from "@/lib/pairing-groups";
 
@@ -44,9 +45,7 @@ export async function createGlobalConcept(
       format: input.format,
       partnerIds: conceptPartnerIds(plan),
       expiresAt: addDays(now, settings.guestDraftDays),
-      source: (input.source ?? "").slice(0, 80),
-      campaign: (input.campaign ?? "").slice(0, 80),
-      medium: (input.medium ?? "").slice(0, 80),
+      ...(await attributionFor(input)),
     },
   });
   await recordMarketingEvent("global", "concept_viewed", { source: row.source, campaign: row.campaign, medium: row.medium });

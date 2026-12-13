@@ -10,6 +10,7 @@ import { activeDemoProfiles, marketingPairReport } from "@/lib/marketing/demo-st
 import { MAX_IDEAS_PER_IP_HOUR, orderByIds, PARTNERS_PER_KIND, type IdeasInput } from "@/lib/marketing/ideas";
 import { accountClockFor, addDays } from "@/lib/marketing/lifecycle";
 import { getIntakeSettings } from "@/lib/marketing/settings";
+import { attributionFor } from "@/lib/marketing/traffic-store";
 import { appOrigin, emailVars, mainUserExists, newSession, recordMarketingEvent, sendMarketingEmail, startFinishSignup } from "@/lib/marketing/store";
 import { pairFit, type OpportunityReport } from "@/lib/pairing-groups";
 import { specialtyLabel } from "@/lib/seed-data";
@@ -51,9 +52,7 @@ export async function createIdeasIntake(
       city: input.city,
       partnerIds: [...result.businesses, ...result.influencers].map((partner) => partner.id),
       expiresAt: addDays(now, settings.guestDraftDays),
-      source: (input.source ?? "").slice(0, 80),
-      campaign: (input.campaign ?? "").slice(0, 80),
-      medium: (input.medium ?? "").slice(0, 80),
+      ...(await attributionFor(input)),
     },
   });
   await recordMarketingEvent("influencer", "ideas_viewed", { source: row.source, campaign: row.campaign, medium: row.medium });

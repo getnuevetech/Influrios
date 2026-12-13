@@ -19,6 +19,7 @@ import {
 import { renderMarketingEmail, type MarketingEmailVars } from "@/lib/marketing/emails";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { unsubscribeToken } from "@/lib/marketing/unsubscribe";
+import { attributionFor, currentTouch } from "@/lib/marketing/traffic-store";
 
 export const MARKETING_SESSION_COOKIE = "influrios_marketing";
 export const MARKETING_SESSION_DAYS = 30;
@@ -106,9 +107,7 @@ export async function createCardDraft(input: CardDraftInput & { guestKeyHash: st
       specialty: input.specialty.slice(0, 60),
       locationCity: input.locationCity.slice(0, 80),
       locationCountry: input.locationCountry.slice(0, 80),
-      source: input.source.slice(0, 80),
-      campaign: input.campaign.slice(0, 80),
-      medium: input.medium.slice(0, 80),
+      ...(await attributionFor(input)),
       followers: Math.max(0, Math.round(input.followers ?? 0)),
       socialConnected: input.socialConnected ?? false,
       expiresAt: addDays(new Date(), settings.guestDraftDays),
@@ -435,7 +434,7 @@ export async function reconcileAccount(accountId: string): Promise<"none" | "mov
       await purgeAccountLeftovers(tx, account);
       await tx.marketingAccount.delete({ where: { id: account.id } });
     });
-    await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}` });
+    await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}`, source: account.source, campaign: account.campaign, medium: account.medium });
     return "moved";
   }
   const { creator } = await publishedMemberCreator(account);
@@ -468,7 +467,7 @@ export async function reconcileAccount(accountId: string): Promise<"none" | "mov
     await purgeAccountLeftovers(tx, account);
     await tx.marketingAccount.delete({ where: { id: account.id } });
   });
-  await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}` });
+  await recordMarketingEvent(funnel, "completed", { dedupeKey: `completed:${account.id}`, source: account.source, campaign: account.campaign, medium: account.medium });
   return "moved";
 }
 
@@ -650,6 +649,11 @@ export async function recordMarketingEvent(
   eventType: string,
   input: { dedupeKey?: string | null; source?: string; campaign?: string; medium?: string },
 ) {
+  // Steps that do not carry their own channel (codes sent, for example) count for the browser's first channel.
+  if (input.source === undefined && input.campaign === undefined) {
+    const touch = await currentTouch();
+    if (touch) input = { ...input, ...touch };
+  }
   await prisma.marketingEvent
     .create({
       data: {
