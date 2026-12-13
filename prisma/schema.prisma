@@ -3876,3 +3876,44 @@ model MarketingReviewRequest {
   @@unique([draftId, accountId])
   @@index([status, createdAt])
 }
+
+/// A traffic channel for the marketing pages (Instagram, Facebook, Email…). Its key is the utm_source a
+/// tracked link carries; its domains name the referring sites counted as this channel when a plain link is
+/// shared. Edited in Marketing > Tracked links. The preset list is saved here on first use.
+model MarketingChannel {
+  key       String   @id
+  label     String
+  /// utm_medium put on this channel's tracked links (social, email, qr…).
+  medium    String   @default("")
+  /// Referring sites, for example ["instagram.com"]. A visit from one of them counts for this channel.
+  domains   String[] @default([])
+  sortOrder Int      @default(0)
+  /// Hidden channels keep their numbers but are not offered for new links.
+  active    Boolean  @default(true)
+  updatedBy String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A link to one marketing landing page for one channel and campaign: the same page with UTM tags, plus a
+/// short version at influrios.com/go/{code}. Visits and signups are counted on MarketingEvent by source and
+/// campaign, so a link never holds a visitor's details.
+model MarketingTrackedLink {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  /// card | influencer | business | global
+  page       String
+  channelKey String
+  /// utm_medium, copied from the channel when the link is made.
+  medium     String   @default("")
+  /// utm_campaign. Blank for none.
+  campaign   String   @default("")
+  label      String   @default("")
+  /// Opens of the short version.
+  clicks     Int      @default(0)
+  archived   Boolean  @default(false)
+  createdBy  String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([page, channelKey, campaign])
+}

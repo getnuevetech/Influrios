@@ -11,6 +11,7 @@ import { activeDemoProfiles, marketingPossibleCollaborations } from "@/lib/marke
 import { orderByIds } from "@/lib/marketing/ideas";
 import { accountClockFor, addDays } from "@/lib/marketing/lifecycle";
 import { getIntakeSettings } from "@/lib/marketing/settings";
+import { attributionFor } from "@/lib/marketing/traffic-store";
 import { appOrigin, emailVars, mainUserExists, newSession, recordMarketingEvent, sendMarketingEmail } from "@/lib/marketing/store";
 
 type DraftRow = NonNullable<Awaited<ReturnType<typeof prisma.marketingBusinessDraft.findUnique>>>;
@@ -55,9 +56,7 @@ export async function createBriefDraft(
       brief: draftBrief(input),
       partnerIds: result.influencers.map((partner) => partner.id),
       expiresAt: addDays(now, settings.guestDraftDays),
-      source: (input.source ?? "").slice(0, 80),
-      campaign: (input.campaign ?? "").slice(0, 80),
-      medium: (input.medium ?? "").slice(0, 80),
+      ...(await attributionFor(input)),
     },
   });
   await recordMarketingEvent("business", "brief_built", { source: row.source, campaign: row.campaign, medium: row.medium });
