@@ -11,7 +11,14 @@ import {
   type CreatorShortLinkAnalytics,
   type ShortLinkPrivacyHints,
 } from "@/lib/short-link-analytics";
-import { canAddCampaignLink, normalizeCampaignCode, parseShortPath, scheduleStartsInFuture } from "@/lib/short-link-phase4";
+import {
+  campaignPathDecision,
+  campaignRootUrl,
+  canAddCampaignLink,
+  normalizeCampaignCode,
+  parseShortPath,
+  scheduleStartsInFuture,
+} from "@/lib/short-link-phase4";
 import { shortLinkRootHtml, shortLinkStatusHtml } from "@/lib/short-link-root-html";
 
 export type { ShortLinkPrivacyHints } from "@/lib/short-link-analytics";
@@ -267,6 +274,9 @@ export async function ensureCreatorShortLink(creatorSlug: string) {
   const taken = await prisma.shortLink.findUnique({ where: { slug } });
   const aliasTaken = await prisma.shortLinkAlias.findUnique({ where: { slug } });
   if (taken || aliasTaken) return null;
+  // A campaign code that already uses this name keeps it, unless it is this Card's own exact name.
+  const ownsName = creator.slug === slug || creator.card?.shortAlias === slug;
+  if (!ownsName && (await campaignCodeInUse(slug))) return null;
   try {
     const link = await prisma.shortLink.create({
       data: {
@@ -464,7 +474,24 @@ async function resolveShortRequestFromStore(
   const parsed = parseShortPath(clean);
   if (parsed.kind === "qr") return resolveQrToken(parsed.token, allowed, settings.canonicalOrigin, hints);
   if (parsed.kind === "nfc") return resolveNfcToken(parsed.token, allowed, settings.canonicalOrigin, hints);
-  if (parsed.kind === "campaign") return resolveCampaignCode(parsed.code, allowed, settings.canonicalOrigin, hints);
+  if (parsed.kind === "campaign") {
+    // Card campaign links now live at inflr.me/{code}. The old /c/{code} form redirects there for good.
+    const found = await prisma.campaignLink.findUnique({ where: { code: parsed.code }, select: { id: true } });
+    const decision = campaignPathDecision({
+      campaignFound: Boolean(found),
+      cardOwnsRoot: found ? await cardOwnsRootName(parsed.code) : false,
+    });
+    if (decision === "redirect_root") {
+      return {
+        kind: "redirect",
+        ...redirectCacheFor("alias"),
+        location: campaignRootUrl(domain.hostname, parsed.code),
+        shortLinkId: "",
+        eventType: "campaign_path_redirect",
+      };
+    }
+    return resolveCampaignCode(parsed.code, allowed, settings.canonicalOrigin, hints);
+  }
   if (parsed.kind !== "slug") {
     return { kind: "page", status: 404, title: "Link not found", message: "That Influrios short link does not exist." };
   }
@@ -510,8 +537,15 @@ async function resolveShortRequestFromStore(
     };
   }
 
+  // A Card campaign link at the root. A Card that owns the same name exactly keeps it.
+  const campaignAtRoot = await prisma.campaignLink.findUnique({ where: { code: slug }, select: { id: true } });
+  if (campaignAtRoot && !(await creatorOwnsName(slug))) {
+    return resolveCampaignCode(slug, allowed, settings.canonicalOrigin, hints);
+  }
+
   const provisioned = await provisionByPublicSlug(slug);
   if (provisioned) return finishSlug(provisioned, allowed, settings.canonicalOrigin, "destination", hints);
+  if (campaignAtRoot) return resolveCampaignCode(slug, allowed, settings.canonicalOrigin, hints);
 
   // Marketing fallback: a temporary Card made on /get-your-card. Runs only when no main link matched.
   const { marketingShortLinkTarget } = await import("@/lib/marketing/store");
@@ -680,6 +714,64 @@ async function finishSlug(
   return { kind: "redirect", ...cache, location, shortLinkId: link.id, eventType: "resolve" };
 }
 
+/** True when a Card name uses this exact name: the creator's page name or the Card's short alias. */
+async function creatorOwnsName(name: string) {
+  const [creator, card] = await Promise.all([
+    prisma.creator.findFirst({ where: { slug: name, profileState: { not: "RESTRICTED" } }, select: { id: true } }),
+    prisma.influenceCard.findFirst({ where: { shortAlias: name }, select: { id: true } }),
+  ]);
+  return Boolean(creator || card);
+}
+
+/** True when inflr.me/{name} already opens a Card: a short link, an old name, a Card name or a temporary Card. */
+export async function cardOwnsRootName(name: string) {
+  const [link, alias, marketing] = await Promise.all([
+    prisma.shortLink.findUnique({ where: { slug: name }, select: { id: true } }),
+    prisma.shortLinkAlias.findUnique({ where: { slug: name }, select: { id: true } }),
+    prisma.marketingShortLink.findUnique({ where: { slug: name }, select: { id: true } }),
+  ]);
+  if (link || alias || marketing) return true;
+  return creatorOwnsName(name);
+}
+
+/** True when a Card campaign link already uses this code. Card names check this so the two never meet. */
+export async function campaignCodeInUse(name: string) {
+  const row = await prisma.campaignLink.findUnique({ where: { code: name }, select: { id: true } }).catch(() => null);
+  return Boolean(row);
+}
+
+/**
+ * Card campaign links share inflr.me/{name} with Card names, so a code is free only when no Card name,
+ * old name, short alias, claim draft, temporary Card or reserved word uses it.
+ */
+export async function campaignCodeBlockedByName(code: string) {
+  if (isReservedSlug(code)) return true;
+  const [reserved, session, marketingCard] = await Promise.all([
+    prisma.reservedSlug.findUnique({ where: { slug: code }, select: { slug: true } }),
+    prisma.onboardingSession.findUnique({ where: { draftSlug: code }, select: { id: true } }),
+    prisma.marketingCard.findUnique({ where: { name: code }, select: { id: true } }),
+  ]);
+  if (reserved || session || marketingCard) return true;
+  return cardOwnsRootName(code);
+}
+
+/** Older campaign codes that share a name with a Card. The Card keeps the root; the code works through /c/. */
+export async function listCampaignCodeClashes() {
+  const rows = await prisma.campaignLink.findMany({
+    where: { status: { not: "archived" } },
+    select: { id: true, code: true, label: true, creator: { select: { slug: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+  const clashes: Array<{ id: string; code: string; label: string; creatorSlug: string }> = [];
+  for (const row of rows) {
+    if (await cardOwnsRootName(row.code)) {
+      clashes.push({ id: row.id, code: row.code, label: row.label, creatorSlug: row.creator.slug });
+    }
+  }
+  return clashes;
+}
+
 async function provisionByPublicSlug(slug: string) {
   const creators = await prisma.creator.findMany({
     where: {
@@ -702,6 +794,7 @@ export async function changeCreatorSlug(creatorSlug: string, nextSlug: string) {
   if (isReservedSlug(slug) || (await prisma.reservedSlug.findUnique({ where: { slug } }))) {
     return { ok: false as const, error: "That name is reserved." };
   }
+  if (await campaignCodeInUse(slug)) return { ok: false as const, error: "That short link is already taken." };
   const creator = await prisma.creator.findUnique({ where: { slug: creatorSlug } });
   if (!creator) return { ok: false as const, error: "Publish your card before changing the short link." };
   const plan = storedCreatorPlan(creator.planTier);
@@ -1066,9 +1159,9 @@ export async function createCampaignLink(input: {
   if (!location) {
     return { ok: false as const, error: "Destination must be an Influrios path or an allow-listed https host." };
   }
-  const takenSlug = await prisma.shortLink.findUnique({ where: { slug: code } });
-  const takenAlias = await prisma.shortLinkAlias.findUnique({ where: { slug: code } });
-  if (takenSlug || takenAlias) return { ok: false as const, error: "That code is already a short link." };
+  if (await campaignCodeBlockedByName(code)) {
+    return { ok: false as const, error: "That code is already a Card name or short link. Choose another code." };
+  }
   const stored = storeDestinationValue(input.destination, location);
   try {
     const row = await prisma.campaignLink.create({

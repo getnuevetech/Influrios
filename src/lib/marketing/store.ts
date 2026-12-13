@@ -45,19 +45,20 @@ export function hashSessionToken(token: string) {
 // Names
 // ---------------------------------------------------------------------------
 
-/** A name is free only if no main Card, claim draft, short link, alias, reserved word or marketing Card uses it. */
+/** A name is free only if no main Card, claim draft, short link, alias, Card campaign link, reserved word or marketing Card uses it. */
 export async function cardNameTaken(name: string) {
   const { isReservedSlug } = await import("@/lib/short-link");
   if (isReservedSlug(name)) return true;
-  const [reserved, link, alias, creator, session, card] = await Promise.all([
+  const [reserved, link, alias, creator, session, card, campaign] = await Promise.all([
     prisma.reservedSlug.findUnique({ where: { slug: name }, select: { slug: true } }),
     prisma.shortLink.findUnique({ where: { slug: name }, select: { id: true } }),
     prisma.shortLinkAlias.findUnique({ where: { slug: name }, select: { id: true } }),
     prisma.creator.findUnique({ where: { slug: name }, select: { id: true } }),
     prisma.onboardingSession.findUnique({ where: { draftSlug: name }, select: { id: true } }),
     prisma.marketingCard.findUnique({ where: { name }, select: { id: true } }),
+    prisma.campaignLink.findUnique({ where: { code: name }, select: { id: true } }),
   ]);
-  return Boolean(reserved || link || alias || creator || session || card);
+  return Boolean(reserved || link || alias || creator || session || card || campaign);
 }
 
 export async function allocateCardName(handle: string): Promise<string> {
