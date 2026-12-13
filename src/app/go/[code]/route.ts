@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveAppOrigin } from "@/lib/billing";
 import { trackedPath, type TrafficPage } from "@/lib/marketing/traffic";
 import { openShortLink } from "@/lib/marketing/traffic-store";
 
@@ -14,7 +15,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ cod
   const target = link
     ? trackedPath({ page: link.page as TrafficPage, source: link.channelKey, medium: link.medium, campaign: link.campaign })
     : "/";
-  const response = NextResponse.redirect(new URL(target, request.nextUrl.origin), 302);
+  // Behind the proxy request.nextUrl.origin is the container address (https://0.0.0.0:3000), so the
+  // redirect uses the public site origin, as the other redirects do.
+  const origin = resolveAppOrigin({
+    proto: request.headers.get("x-forwarded-proto"),
+    host: request.headers.get("x-forwarded-host") || request.headers.get("host"),
+  });
+  const response = NextResponse.redirect(new URL(target, origin), 302);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("X-Robots-Tag", "noindex");
   return response;
