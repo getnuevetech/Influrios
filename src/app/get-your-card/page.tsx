@@ -500,7 +500,6 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
                 </div>
               ))}
             />
-            <figcaption className="mt-5 text-center text-lg italic text-white/90">Example card</figcaption>
             <SliderControls labels={slides.map((slide) => slide.alt)} className="mt-4 justify-center lg:hidden" />
           </figure>
         </div>
