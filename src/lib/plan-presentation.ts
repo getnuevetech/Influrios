@@ -43,6 +43,19 @@ export const PLAN_FEATURE_META: Record<
     kind: "text",
     options: ["visible", "reduced", "minimal"],
   },
+  "card.campaign_pages.enabled": { label: "Campaign Pages", kind: "bool", hint: "Public campaign pages with AI drafting and tracked links." },
+  "card.campaign_pages.max": {
+    label: "Campaign Pages live or scheduled",
+    kind: "int",
+    hint: "Pages in review, scheduled or live at once. 0 allows none.",
+  },
+  "card.campaign_pages.ai_copy.monthly": { label: "AI campaign drafts per month", kind: "int", hint: "0 turns AI copy off for this plan." },
+  "card.campaign_pages.ai_image.monthly": { label: "AI campaign images per month", kind: "int", hint: "0 turns AI images off for this plan." },
+  "card.campaign_pages.extra_price_cents": {
+    label: "Extra campaign page",
+    kind: "int",
+    hint: "Price of one extra page, in cents (500 = $5.00). 0 means extra pages are not for sale on this plan.",
+  },
   "business.shortlist.max": { label: "Shortlist size", kind: "int" },
   "business.inquiry.max": { label: "Inquiries per month", kind: "int" },
   "business.team_seats.max": { label: "Team seats", kind: "int" },
@@ -54,6 +67,19 @@ export const PLAN_FEATURE_META: Record<
   "business.intelligence": { label: "Intelligence", kind: "bool" },
   "business.agency_workspace": { label: "Agency workspace", kind: "bool" },
   "business.custom_milestones": { label: "Custom milestones", kind: "bool" },
+  "business.campaign_pages.enabled": { label: "Campaign Pages", kind: "bool", hint: "Public campaign pages with AI drafting and tracked links." },
+  "business.campaign_pages.max": {
+    label: "Campaign Pages live or scheduled",
+    kind: "int",
+    hint: "Pages in review, scheduled or live at once, shared by the workspace. 0 allows none.",
+  },
+  "business.campaign_pages.ai_copy.monthly": { label: "AI campaign drafts per month", kind: "int", hint: "0 turns AI copy off for this plan." },
+  "business.campaign_pages.ai_image.monthly": { label: "AI campaign images per month", kind: "int", hint: "0 turns AI images off for this plan." },
+  "business.campaign_pages.extra_price_cents": {
+    label: "Extra campaign page",
+    kind: "int",
+    hint: "Price of one extra page, in cents (500 = $5.00). 0 means extra pages are not for sale on this plan.",
+  },
 };
 
 export type PlanFeatureValue = {
@@ -88,9 +114,24 @@ export function recommendedPlanCode(plans: { code: string; amountCents: number }
   return null;
 }
 
+/** "$5" or "$4.99" from cents. */
+export function centsLabel(cents: number): string {
+  const dollars = Math.max(0, Math.round(cents)) / 100;
+  return `$${dollars.toFixed(Number.isInteger(dollars) ? 0 : 2)}`;
+}
+
+/** Keys whose number is a price in cents. */
+export function isPriceKey(key: string) {
+  return key.endsWith(".campaign_pages.extra_price_cents");
+}
+
 export function presentFeature(key: string, row: PlanFeatureValue | undefined): PresentedFeature {
   const meta = PLAN_FEATURE_META[key];
   if (!meta || !row) return { included: false, text: "" };
+  if (isPriceKey(key)) {
+    const cents = typeof row.limitInt === "number" && Number.isFinite(row.limitInt) ? Math.round(row.limitInt) : 0;
+    return cents > 0 ? { included: true, text: `${centsLabel(cents)} each` } : { included: false, text: "" };
+  }
   if (meta.kind === "bool") return row.enabled ? { included: true, text: "Included" } : { included: false, text: "" };
   if (meta.kind === "int") {
     const limit = typeof row.limitInt === "number" && Number.isFinite(row.limitInt) ? Math.round(row.limitInt) : 0;
@@ -112,6 +153,12 @@ const COUNT_LINE: Record<string, (count: number) => string> = {
   "business.shortlist.max": (count) => `Shortlist of ${count}`,
   "business.inquiry.max": (count) => `${count} ${count === 1 ? "inquiry" : "inquiries"} per month`,
   "business.team_seats.max": (count) => `${count} team ${count === 1 ? "seat" : "seats"}`,
+  "card.campaign_pages.max": (count) => `Campaign Pages · ${count} live or scheduled`,
+  "card.campaign_pages.ai_copy.monthly": (count) => `${count} AI campaign ${count === 1 ? "draft" : "drafts"} a month`,
+  "card.campaign_pages.ai_image.monthly": (count) => `${count} AI campaign ${count === 1 ? "image" : "images"} a month`,
+  "business.campaign_pages.max": (count) => `Campaign Pages · ${count} live or scheduled`,
+  "business.campaign_pages.ai_copy.monthly": (count) => `${count} AI campaign ${count === 1 ? "draft" : "drafts"} a month`,
+  "business.campaign_pages.ai_image.monthly": (count) => `${count} AI campaign ${count === 1 ? "image" : "images"} a month`,
 };
 
 export function highlightLine(key: string, row: PlanFeatureValue | undefined): string | null {
@@ -120,6 +167,7 @@ export function highlightLine(key: string, row: PlanFeatureValue | undefined): s
   const label = PLAN_FEATURE_META[key]?.label;
   if (!label) return null;
   if (cell.text === "Included") return label;
+  if (isPriceKey(key)) return `Extra campaign pages ${cell.text}`;
   if (/^\d+$/.test(cell.text)) {
     const count = Number(cell.text);
     return COUNT_LINE[key]?.(count) ?? `${count} ${label.toLowerCase()}`;
@@ -178,9 +226,10 @@ export function comparisonRows(
   return rows;
 }
 
-export type ComparisonGroup = "Profile" | "Discovery" | "Collaboration" | "Analytics";
+export type ComparisonGroup = "Profile" | "Discovery" | "Collaboration" | "Campaigns" | "Analytics";
 
 export function comparisonGroup(featureKey: string): ComparisonGroup {
+  if (featureKey.includes(".campaign_pages.")) return "Campaigns";
   if (featureKey.startsWith("card.analytics") || featureKey === "business.intelligence" || featureKey === "business.exports") {
     return "Analytics";
   }

@@ -1,4 +1,6 @@
 import { BILLING_CATALOG } from "@/lib/billing";
+import { isCampaignPlanKey } from "@/lib/campaign-pages/rules";
+import { campaignPagesOn } from "@/lib/campaign-pages/settings";
 import {
   BUSINESS_ENTITLEMENTS,
   BUSINESS_FEATURE_KEYS,
@@ -68,11 +70,20 @@ export const AGENCY_DEFERRED = true;
 const HIDDEN_PLAN_CODES = new Set(AGENCY_DEFERRED ? ["AGENCY"] : []);
 const HIDDEN_FEATURE_KEYS = new Set<string>(AGENCY_DEFERRED ? ["business.agency_workspace"] : []);
 
-function decorate(audience: "creator" | "business", allPlans: Omit<PlanColumn, "highlights" | "recommended">[]): PlanMatrix {
+/** Campaign Pages rows are shown only while the admin master switch is on. */
+function hiddenKey(key: string, campaignPages: boolean) {
+  return HIDDEN_FEATURE_KEYS.has(key) || (!campaignPages && isCampaignPlanKey(key));
+}
+
+function decorate(
+  audience: "creator" | "business",
+  allPlans: Omit<PlanColumn, "highlights" | "recommended">[],
+  campaignPages = false,
+): PlanMatrix {
   const plans = allPlans
     .filter((plan) => !HIDDEN_PLAN_CODES.has(plan.code))
-    .map((plan) => ({ ...plan, features: plan.features.filter((row) => !HIDDEN_FEATURE_KEYS.has(row.featureKey)) }));
-  const keys = (KEYS[audience] as readonly string[]).filter((key) => !HIDDEN_FEATURE_KEYS.has(key)) as unknown as (typeof KEYS)[typeof audience];
+    .map((plan) => ({ ...plan, features: plan.features.filter((row) => !hiddenKey(row.featureKey, campaignPages)) }));
+  const keys = (KEYS[audience] as readonly string[]).filter((key) => !hiddenKey(key, campaignPages)) as unknown as (typeof KEYS)[typeof audience];
   const recommended = recommendedPlanCode(plans);
   const columns: PlanColumn[] = plans.map((plan) => ({
     ...plan,
@@ -129,6 +140,7 @@ function launchDefaults(audience: "creator" | "business"): PlanMatrix {
 
 export async function loadPlanMatrix(audience: "creator" | "business"): Promise<PlanMatrix> {
   try {
+    const campaignPages = await campaignPagesOn().catch(() => false);
     const saved = await prisma.entitlementPlan.findMany({
       where: { active: true, publicListing: true, audience },
       include: { features: true },
@@ -148,6 +160,7 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
         checkout: plan.amountCents > 0,
         features: asFeatures(plan.features),
       })),
+      campaignPages,
     );
   } catch (error) {
     console.error("plan matrix", error);

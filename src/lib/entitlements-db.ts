@@ -5,6 +5,8 @@ import {
   EMPTY_ENTITLEMENTS,
   PLAN_ENTITLEMENTS,
   PLAN_LIMIT_MAX,
+  PRICE_CENTS_MAX,
+  isPriceFeatureKey,
   applyFeatureRows,
   campaignLinksMaxFromRows,
   getEntitlements,
@@ -321,8 +323,9 @@ export async function updatePlanFeature(input: {
   if (!isEditableFeatureKey(input.featureKey) && !isBusinessFeatureKey(input.featureKey)) {
     throw new Error("Unknown feature");
   }
-  if (input.limitInt != null && (!Number.isFinite(input.limitInt) || input.limitInt < 0 || input.limitInt > PLAN_LIMIT_MAX)) {
-    throw new Error(`Limit must be between 0 and ${PLAN_LIMIT_MAX}`);
+  const limitMax = isPriceFeatureKey(input.featureKey) ? PRICE_CENTS_MAX : PLAN_LIMIT_MAX;
+  if (input.limitInt != null && (!Number.isFinite(input.limitInt) || input.limitInt < 0 || input.limitInt > limitMax)) {
+    throw new Error(`Limit must be between 0 and ${limitMax}`);
   }
   input = { ...input, planCode };
 

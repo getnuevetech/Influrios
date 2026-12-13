@@ -1,0 +1,237 @@
+import Link from "next/link";
+import { actionSaveCampaignPlan, actionSaveCampaignSettings } from "@/app/admin/marketing/campaign-pages/actions";
+import { requireAdminPage } from "@/app/admin/guard";
+import { hasPermission } from "@/lib/admin-auth";
+import { CAMPAIGN_SETTING_LIMITS, centsToDollarsInput, effectiveCampaignPlan } from "@/lib/campaign-pages/rules";
+import { getCampaignPageSettings, listCampaignPlanRows } from "@/lib/campaign-pages/settings";
+import { centsLabel } from "@/lib/plan-presentation";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Admin · Campaign pages" };
+
+const field = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal text-indigo";
+const cellInput = "w-20 rounded-lg border border-border px-2 py-1 text-right text-sm text-indigo";
+
+type Params = { saved?: string; error?: string };
+
+export default async function AdminCampaignPagesPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const session = await requireAdminPage("marketing");
+  const canEdit = hasPermission(session, "marketing.edit");
+  const params = await searchParams;
+  const [settings, plans] = await Promise.all([getCampaignPageSettings(), listCampaignPlanRows().catch(() => [])]);
+  const groups = [
+    { audience: "creator" as const, title: "Influencer plans", rows: plans.filter((row) => row.audience === "creator") },
+    { audience: "business" as const, title: "Business plans", rows: plans.filter((row) => row.audience === "business") },
+  ];
+
+  return (
+    <div className="max-w-6xl space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-indigo">Campaign pages</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted">
+          Influencers and Business workspaces build public campaign pages, draft them with AI, share tracked links and see
+          what works. These settings apply to every account. Page limits, AI allowances and extra-page prices are set per
+          plan below and are also shown in <Link href="/admin/plans" className="text-violet underline">Edit Plan</Link>.
+        </p>
+      </div>
+      {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved.</p> : null}
+      {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
+
+      <form action={actionSaveCampaignSettings} className="space-y-6">
+        <section className={`card-surface p-5 ${settings.enabled ? "ring-1 ring-emerald-300" : "ring-1 ring-amber-200"}`}>
+          <h2 className="font-display text-lg font-bold text-indigo">Master switch</h2>
+          <label className="mt-3 flex items-start gap-3 text-sm text-indigo">
+            <input type="checkbox" name="enabled" value="1" defaultChecked={settings.enabled} disabled={!canEdit} className="mt-1" />
+            <span>
+              <span className="font-semibold">Campaign Pages on for all accounts</span>
+              <span className="mt-0.5 block text-muted">
+                Off hides Campaign Pages from every account and from Pricing, refuses every create, AI, publish and purchase
+                action, and shows &quot;This page is unavailable&quot; on public page links. No data is deleted. Pages whose dates
+                are still open come back when it is turned on again.
+              </span>
+            </span>
+          </label>
+          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-xs font-semibold ${settings.enabled ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+            {settings.enabled ? "On for all accounts" : "Off for all accounts"}
+          </p>
+        </section>
+
+        <section className="card-surface p-5">
+          <h2 className="font-display text-lg font-bold text-indigo">Review before pages go public</h2>
+          <p className="mt-1 text-sm text-muted">
+            Every page, image and button link is reviewed after the owner submits it. Nothing is public until it is approved.
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <fieldset className="text-sm text-indigo">
+              <legend className="font-semibold">Approval</legend>
+              <label className="mt-2 flex items-start gap-2">
+                <input type="radio" name="approvalMode" value="ai" defaultChecked={settings.approvalMode === "ai"} disabled={!canEdit} className="mt-1" />
+                <span>
+                  AI approval
+                  <span className="block text-xs text-muted">AI approves or rejects. Pages it is unsure about go to the manual queue.</span>
+                </span>
+              </label>
+              <label className="mt-2 flex items-start gap-2">
+                <input type="radio" name="approvalMode" value="manual" defaultChecked={settings.approvalMode === "manual"} disabled={!canEdit} className="mt-1" />
+                <span>
+                  Manual approval
+                  <span className="block text-xs text-muted">Every page waits for an admin. AI still checks it and shows its findings.</span>
+                </span>
+              </label>
+            </fieldset>
+            <label className="text-sm font-semibold text-indigo">
+              {CAMPAIGN_SETTING_LIMITS.reviewTargetMinutes.label}
+              <input
+                type="number"
+                name="reviewTargetMinutes"
+                min={CAMPAIGN_SETTING_LIMITS.reviewTargetMinutes.min}
+                max={CAMPAIGN_SETTING_LIMITS.reviewTargetMinutes.max}
+                defaultValue={settings.reviewTargetMinutes}
+                disabled={!canEdit}
+                className={field}
+              />
+              <span className="mt-1 block text-xs font-normal text-muted">
+                Owners see &quot;Usually reviewed within {settings.reviewTargetMinutes} minutes&quot;. A page not decided by then
+                moves to the manual queue and admins are alerted.
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section className="card-surface p-5">
+          <h2 className="font-display text-lg font-bold text-indigo">Extra pages and images</h2>
+          <p className="mt-1 text-sm text-muted">
+            An account at its plan limit can buy one more page. The price is set per plan below. Each extra page covers one run
+            and brings its own AI uses.
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {(["extraMaxRunDays", "extraAiCopy", "extraAiImages", "imageRetentionDays"] as const).map((key) => (
+              <label key={key} className="text-sm font-semibold text-indigo">
+                {CAMPAIGN_SETTING_LIMITS[key].label}
+                <input
+                  type="number"
+                  name={key}
+                  min={CAMPAIGN_SETTING_LIMITS[key].min}
+                  max={CAMPAIGN_SETTING_LIMITS[key].max}
+                  defaultValue={settings[key]}
+                  disabled={!canEdit}
+                  className={field}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            Owners are told that unused images are deleted after {settings.imageRetentionDays} days. Images that were reviewed or
+            published keep a small copy for the audit log.
+          </p>
+        </section>
+
+        <section className="card-surface p-5">
+          <h2 className="font-display text-lg font-bold text-indigo">Blocked button links</h2>
+          <p className="mt-1 text-sm text-muted">
+            A page&apos;s button may link to any https site except these hosts and their subdomains. One per line.
+          </p>
+          <textarea
+            name="blockedHosts"
+            rows={4}
+            defaultValue={settings.blockedHosts.join("\n")}
+            disabled={!canEdit}
+            placeholder={"bad-site.example\nscam.example"}
+            className={`${field} font-mono`}
+          />
+        </section>
+
+        {canEdit ? <button type="submit" className="btn-primary">Save settings</button> : null}
+      </form>
+
+      <section id="plans" className="card-surface p-5">
+        <h2 className="font-display text-lg font-bold text-indigo">Plans and prices</h2>
+        <p className="mt-1 text-sm text-muted">
+          A plan offers Campaign Pages when it is ticked and its page limit is 1 or more. AI counts of 0 turn that AI off for the
+          plan. A blank price means extra pages are not for sale on that plan. Pricing and Billing show these values while the
+          master switch is on. Price extra pages above their AI cost: one AI image costs about $0.05.
+        </p>
+        {groups.map((group) => (
+          <div key={group.audience} className="mt-5">
+            <h3 className="text-sm font-bold uppercase tracking-wide text-muted">{group.title}</h3>
+            {group.rows.length === 0 ? (
+              <p className="mt-2 text-sm text-muted">No plans for this audience.</p>
+            ) : (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-[11px] uppercase tracking-wide text-muted">
+                    <tr>
+                      <th className="py-2 pr-3 font-semibold">Plan</th>
+                      <th className="py-2 pr-3 font-semibold">On</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Pages live or scheduled</th>
+                      <th className="py-2 pr-3 text-right font-semibold">AI drafts a month</th>
+                      <th className="py-2 pr-3 text-right font-semibold">AI images a month</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Extra page ($)</th>
+                      <th className="py-2 pr-3 font-semibold">Members see</th>
+                      <th className="py-2 font-semibold" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.rows.map((row) => {
+                      const effective = effectiveCampaignPlan(row.values);
+                      const formId = `plan-${row.code}`;
+                      return (
+                        <tr key={row.code} className="border-t border-[#EEF2FF] align-middle">
+                          <td className="py-2 pr-3">
+                            <p className="font-semibold text-indigo">{row.name}</p>
+                            <p className="text-xs text-muted">
+                              {row.code}
+                              {row.active ? "" : " · inactive"}
+                              {row.publicListing ? "" : " · not listed"}
+                            </p>
+                            <form id={formId} action={actionSaveCampaignPlan}>
+                              <input type="hidden" name="planCode" value={row.code} />
+                              <input type="hidden" name="audience" value={row.audience} />
+                            </form>
+                          </td>
+                          <td className="py-2 pr-3">
+                            <input form={formId} type="checkbox" name="enabled" value="1" defaultChecked={row.values.enabled} disabled={!canEdit} aria-label={`Campaign Pages on for ${row.name}`} />
+                          </td>
+                          <td className="py-2 pr-3 text-right">
+                            <input form={formId} name="max" inputMode="numeric" defaultValue={row.values.max} disabled={!canEdit} className={cellInput} aria-label={`Page limit for ${row.name}`} />
+                          </td>
+                          <td className="py-2 pr-3 text-right">
+                            <input form={formId} name="aiCopy" inputMode="numeric" defaultValue={row.values.aiCopy} disabled={!canEdit} className={cellInput} aria-label={`AI drafts for ${row.name}`} />
+                          </td>
+                          <td className="py-2 pr-3 text-right">
+                            <input form={formId} name="aiImages" inputMode="numeric" defaultValue={row.values.aiImages} disabled={!canEdit} className={cellInput} aria-label={`AI images for ${row.name}`} />
+                          </td>
+                          <td className="py-2 pr-3 text-right">
+                            <input form={formId} name="extraPrice" inputMode="decimal" defaultValue={centsToDollarsInput(row.values.extraPriceCents)} placeholder="Not for sale" disabled={!canEdit} className={`${cellInput} w-24`} aria-label={`Extra page price for ${row.name}`} />
+                          </td>
+                          <td className="py-2 pr-3 text-xs text-muted">
+                            {effective.available ? (
+                              <>
+                                {effective.max} live or scheduled
+                                {effective.aiCopy || effective.aiImages ? ` · AI ${effective.aiCopy} drafts, ${effective.aiImages} images` : " · no AI"}
+                                {effective.extraPriceCents ? ` · extra ${centsLabel(effective.extraPriceCents)}` : ""}
+                              </>
+                            ) : (
+                              "Not included"
+                            )}
+                          </td>
+                          <td className="py-2">
+                            {canEdit ? (
+                              <button form={formId} type="submit" className="btn-secondary !py-1 text-xs">
+                                Save
+                              </button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}

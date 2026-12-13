@@ -25,6 +25,16 @@ export type EntitlementLimits = {
   campaignLinksMax: number;
   /** Mint an inflr.me/n/{token} URL the creator writes onto a physical tag. */
   nfc: boolean;
+  /** Campaign Pages: public promotional pages. A missing row or a limit of 0 means no new pages. */
+  campaignPages: boolean;
+  /** Pages that may be in review, scheduled or live at once. */
+  campaignPagesMax: number;
+  /** AI copy drafts per calendar month. 0 means AI copy is off. */
+  campaignPagesAiCopyMonthly: number;
+  /** AI images per calendar month. 0 means AI images are off. */
+  campaignPagesAiImageMonthly: number;
+  /** Price of one extra page, in cents. 0 means extra pages are not for sale on this plan. */
+  campaignPageExtraPriceCents: number;
 };
 
 export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
@@ -47,6 +57,11 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     proposalsMax: 0,
     campaignLinksMax: 0,
     nfc: false,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    campaignPageExtraPriceCents: 0,
   },
   PLUS: {
     specialtiesMax: 3,
@@ -67,6 +82,11 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     proposalsMax: 8,
     campaignLinksMax: 0,
     nfc: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    campaignPageExtraPriceCents: 0,
   },
   PRO: {
     specialtiesMax: 8,
@@ -87,6 +107,11 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     proposalsMax: 30,
     campaignLinksMax: 0,
     nfc: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    campaignPageExtraPriceCents: 0,
   },
 };
 
@@ -110,6 +135,11 @@ export const EMPTY_ENTITLEMENTS: EntitlementLimits = {
   proposalsMax: 0,
   campaignLinksMax: 0,
   nfc: false,
+  campaignPages: false,
+  campaignPagesMax: 0,
+  campaignPagesAiCopyMonthly: 0,
+  campaignPagesAiImageMonthly: 0,
+  campaignPageExtraPriceCents: 0,
 };
 
 /** Launch-default fallback when the database catalog is empty or unreachable. */
@@ -167,6 +197,10 @@ const INT_FIELDS = {
   "card.shortlink.max": "shortlinkMax",
   "card.campaign_links.max": "campaignLinksMax",
   "collaboration.proposals.max": "proposalsMax",
+  "card.campaign_pages.max": "campaignPagesMax",
+  "card.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
+  "card.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
+  "card.campaign_pages.extra_price_cents": "campaignPageExtraPriceCents",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const BOOL_FIELDS = {
@@ -178,6 +212,7 @@ const BOOL_FIELDS = {
   "card.collaboration.enabled": "collabCta",
   "card.media_kit.enabled": "mediaKit",
   "card.lead_tracking.enabled": "leadTracking",
+  "card.campaign_pages.enabled": "campaignPages",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const TEXT_FIELDS = {
@@ -213,7 +248,20 @@ export const EDITABLE_FEATURE_KEYS = [
   "card.analytics.level",
   "card.custom_theme.level",
   "card.platform_branding",
+  "card.campaign_pages.enabled",
+  "card.campaign_pages.max",
+  "card.campaign_pages.ai_copy.monthly",
+  "card.campaign_pages.ai_image.monthly",
+  "card.campaign_pages.extra_price_cents",
 ] as const;
+
+/** Plan keys that hold a price in cents. They may go above PLAN_LIMIT_MAX. */
+export const PRICE_FEATURE_KEYS = ["card.campaign_pages.extra_price_cents", "business.campaign_pages.extra_price_cents"] as const;
+export const PRICE_CENTS_MAX = 1_000_000;
+
+export function isPriceFeatureKey(key: string) {
+  return (PRICE_FEATURE_KEYS as readonly string[]).includes(key);
+}
 
 export type EditableFeatureKey = (typeof EDITABLE_FEATURE_KEYS)[number];
 
