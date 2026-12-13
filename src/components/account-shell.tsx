@@ -11,6 +11,7 @@ import {
   IconHome,
   IconIdCard,
   IconIntelligence,
+  IconLink,
   IconLogout,
   IconMail,
   IconSearch,
@@ -32,6 +33,7 @@ import { sidebarBadgeCounts, sidebarBadgeFor, sidebarBadgeLabel } from "@/lib/si
 import { getWorkspace } from "@/lib/business";
 import { prisma } from "@/lib/db";
 import { planLabel } from "@/lib/entitlements";
+import { campaignPagesOn } from "@/lib/campaign-pages/settings";
 
 type NavItem = { href: string; label: string; icon: ReactNode };
 
@@ -42,6 +44,7 @@ const CREATOR_NAV: NavItem[] = [
   { href: "/collaboration/hub?view=collaborations", label: "Collaborations", icon: <IconHandshake size={18} /> },
   { href: "/collaboration/pairings", label: "Suggested collabs", icon: <IconUsers size={18} /> },
   { href: "/collaboration/contracts", label: "Contracts", icon: <IconFileText size={18} /> },
+  { href: "/creator/campaign-pages", label: "Campaign Pages", icon: <IconLink size={18} /> },
   { href: "/creator/earnings", label: "Earnings & Payouts", icon: <IconWallet size={18} /> },
   { href: "/creator/messages", label: "Messages", icon: <IconMail size={18} /> },
   { href: "/account", label: "Settings", icon: <IconSettings size={18} /> },
@@ -66,6 +69,7 @@ const BUSINESS_NAV: NavItem[] = [
   { href: "/discover", label: "Discover Influencers", icon: <IconSearch size={18} /> },
   { href: "/collaboration/business", label: "Collaborations", icon: <IconHandshake size={18} /> },
   { href: "/collaboration/contracts", label: "Contracts", icon: <IconFileText size={18} /> },
+  { href: "/business/campaign-pages", label: "Campaign Pages", icon: <IconLink size={18} /> },
   { href: "/business/intelligence", label: "Analytics", icon: <IconIntelligence size={18} /> },
   { href: "/collaboration/team", label: "Team", icon: <IconUsers size={18} /> },
   { href: "/business/billing", label: "Billing & Plans", icon: <IconIdCard size={18} /> },
@@ -169,7 +173,11 @@ export async function MemberFrame({
     });
   }
   const agencyAccount = account?.role === "AGENCY";
-  const nav = agencyAccount ? AGENCY_NAV : audience === "business" ? BUSINESS_NAV : CREATOR_NAV;
+  // Campaign Pages show only while the admin master switch is on.
+  const campaignOn = await campaignPagesOn().catch(() => false);
+  const nav = (agencyAccount ? AGENCY_NAV : audience === "business" ? BUSINESS_NAV : CREATOR_NAV).filter(
+    (item) => campaignOn || !item.href.endsWith("/campaign-pages"),
+  );
   const home = agencyAccount ? "/agency" : audience === "business" ? "/business/home" : "/creator";
   // Approved business chrome: signed-in contact person first, company name second.
   const primaryName = audience === "business" ? contactPerson || company || name : name;
