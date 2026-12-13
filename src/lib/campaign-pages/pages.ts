@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { cleanPageCode, pageHoldsSlot, type CampaignPageStatus } from "@/lib/campaign-pages/capacity";
 import { cleanContent, isTimeZone, type CampaignContent } from "@/lib/campaign-pages/content";
 import { ownedAsset } from "@/lib/campaign-pages/media";
+import { effectiveStatus } from "@/lib/campaign-pages/dates";
 import { campaignAudit, campaignPlanFor, checkCampaignAccess, slotUsage, type CampaignOwner } from "@/lib/campaign-pages/store";
 
 export const LIST_FILTERS = ["all", "draft", "in_review", "scheduled", "live", "ended"] as const;
@@ -45,7 +46,7 @@ export async function listCampaignPages(owner: CampaignOwner, input: { filter?: 
       id: page.id,
       code: page.code,
       name: page.title || content.name || page.code,
-      status: page.status as CampaignPageStatus,
+      status: effectiveStatus(page, new Date()) as CampaignPageStatus,
       startDate: content.startDate,
       endDate: content.endDate,
       assetId: content.assetId,

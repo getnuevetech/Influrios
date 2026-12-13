@@ -239,6 +239,12 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await runMarketingSweep();
     return;
   }
+  if (kind === "campaign_pages_sweep") {
+    // Campaign Pages: scheduled pages go live and pages past their end date end.
+    const { sweepCampaignPages } = await import("@/lib/campaign-pages/publish");
+    await sweepCampaignPages();
+    return;
+  }
   if (kind === "collab_notification") {
     if (!data.to || !data.subject || !data.text) {
       throw new Error("Collaboration notification job is missing a recipient or copy.");

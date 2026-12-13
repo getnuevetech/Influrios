@@ -7,6 +7,7 @@ export type ShortPath =
   | { kind: "qr"; token: string }
   | { kind: "nfc"; token: string }
   | { kind: "campaign"; code: string }
+  | { kind: "page"; code: string }
   | { kind: "slug"; slug: string }
   | { kind: "unknown" };
 
@@ -19,6 +20,9 @@ export function parseShortPath(path: string): ShortPath {
   if (nfc) return { kind: "nfc", token: nfc[1] };
   const campaign = clean.match(/^\/c\/([a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9]))$/);
   if (campaign && !campaign[1].includes("--")) return { kind: "campaign", code: campaign[1] };
+  // Campaign Pages: inflr.me/p/{code} opens the full page on the main site.
+  const page = clean.match(/^\/p\/([a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,47})$/);
+  if (page) return { kind: "page", code: page[1] };
   const slug = clean.match(/^\/([a-z0-9][a-z0-9-]{1,30})$/);
   if (slug) return { kind: "slug", slug: slug[1] };
   return { kind: "unknown" };

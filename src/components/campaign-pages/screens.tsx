@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { StatusPill } from "@/components/dashboard-ui";
 import { IconPlus, IconSearch } from "@/components/icons";
-import { actionArchiveCampaignPage, actionEndCampaignPage } from "@/components/campaign-pages/actions";
+import { actionArchiveCampaignPage, actionEndCampaignPage, actionPauseCampaignPage, actionResumeCampaignPage } from "@/components/campaign-pages/actions";
 import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
@@ -158,6 +158,10 @@ export async function CampaignListScreen({
     >
       {notice === "archived" ? <Notice tone="ok">Page archived.</Notice> : null}
       {notice === "ended" ? <Notice tone="ok">Page ended. Its slot is free again.</Notice> : null}
+      {notice === "submitted" ? <Notice tone="ok">Sent for review. It usually takes about {settings.reviewTargetMinutes} minutes; the page goes up on its start date once approved.</Notice> : null}
+      {notice === "changes" ? <Notice tone="ok">Changes sent for review. The approved version stays up until they&apos;re approved.</Notice> : null}
+      {notice === "paused" ? <Notice tone="ok">Page paused. Visitors see that the campaign is paused.</Notice> : null}
+      {notice === "resumed" ? <Notice tone="ok">Page resumed.</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -243,6 +247,20 @@ export async function CampaignListScreen({
                         <Link href={`${base}/${row.id}`} className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">
                           {row.status === "draft" ? "Edit" : "Open"}
                         </Link>
+                        {canEnd && (row.status === "scheduled" || row.status === "live") ? (
+                          <form action={actionPauseCampaignPage}>
+                            <input type="hidden" name="audience" value={audience} />
+                            <input type="hidden" name="pageId" value={row.id} />
+                            <button className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">Pause</button>
+                          </form>
+                        ) : null}
+                        {canEnd && row.status === "paused" ? (
+                          <form action={actionResumeCampaignPage}>
+                            <input type="hidden" name="audience" value={audience} />
+                            <input type="hidden" name="pageId" value={row.id} />
+                            <button className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">Resume</button>
+                          </form>
+                        ) : null}
                         {canEnd && (row.status === "scheduled" || row.status === "live" || row.status === "paused") ? (
                           <form action={actionEndCampaignPage}>
                             <input type="hidden" name="audience" value={audience} />
@@ -321,6 +339,9 @@ export async function CampaignEditorScreen({
         readOnlyReason={readOnlyReason}
         lastRejection={rejection}
         justSaved={searchParams.saved === "1"}
+        reviewTargetMinutes={settings.reviewTargetMinutes}
+        submitError={typeof searchParams.submit_error === "string" ? searchParams.submit_error : undefined}
+        canSubmit={campaignRoleAllows(owner.role, "submit") && (!page || ["draft", "scheduled", "live", "paused"].includes(page.status)) && !page?.takenDownAt}
       />
     </div>
   );

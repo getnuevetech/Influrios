@@ -492,6 +492,17 @@ async function resolveShortRequestFromStore(
     }
     return resolveCampaignCode(parsed.code, allowed, settings.canonicalOrigin, hints);
   }
+  if (parsed.kind === "page") {
+    // Campaign Pages live on the main site. The page itself shows upcoming, paused or ended states.
+    const origin = (settings.canonicalOrigin || "https://influrios.com").replace(/\/+$/, "");
+    return {
+      kind: "redirect",
+      ...redirectCacheFor("destination"),
+      location: `${origin}/p/${parsed.code}`,
+      shortLinkId: "",
+      eventType: "campaign_page",
+    };
+  }
   if (parsed.kind !== "slug") {
     return { kind: "page", status: 404, title: "Link not found", message: "That Influrios short link does not exist." };
   }

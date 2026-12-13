@@ -9,6 +9,7 @@ import { allowMediaUpload } from "@/lib/upload-limits";
 import { saveCampaignUpload } from "@/lib/campaign-pages/media";
 import { archiveCampaignPage, saveCampaignDraft } from "@/lib/campaign-pages/pages";
 import { checkCampaignAccess, endCampaignPage, resolveCampaignOwner } from "@/lib/campaign-pages/store";
+import { pauseCampaignPage, resumeCampaignPage, submitForReview } from "@/lib/campaign-pages/publish";
 import { campaignBasePath, type CampaignAudience } from "@/lib/campaign-pages/paths";
 
 /**
@@ -24,7 +25,16 @@ async function currentOwner(audienceInput: FormDataEntryValue | null) {
   return owner ? { owner, session, audience } : null;
 }
 
-export type DraftState = { ok: boolean; error?: string; field?: string; pageId?: string; savedAt?: string } | null;
+export type DraftState = {
+  ok: boolean;
+  error?: string;
+  field?: string;
+  pageId?: string;
+  savedAt?: string;
+  submitted?: "page" | "changes";
+  issues?: { field: string; message: string }[];
+  action?: "upgrade" | "buy_extra";
+} | null;
 
 export async function actionSaveCampaignDraft(_prev: DraftState, formData: FormData): Promise<DraftState> {
   const found = await currentOwner(formData.get("audience"));
@@ -47,6 +57,22 @@ export async function actionSaveCampaignDraft(_prev: DraftState, formData: FormD
   if (!result.ok) return { ok: false, error: result.error, field: result.field };
   const base = campaignBasePath(found.audience);
   revalidatePath(base);
+  if (formData.get("intent") === "submit") {
+    const sent = await submitForReview({ owner: found.owner, pageId: result.pageId, actorUserId: found.session.id });
+    if (!sent.ok) {
+      if (!pageId) redirect(`${base}/${result.pageId}?saved=1&submit_error=${encodeURIComponent(sent.message)}`);
+      return {
+        ok: false,
+        pageId: result.pageId,
+        error: sent.message,
+        field: sent.issues?.[0]?.field,
+        issues: sent.issues,
+        action: sent.refusal?.action,
+      };
+    }
+    revalidatePath(base);
+    redirect(`${base}?notice=${sent.kind === "page" ? "submitted" : "changes"}`);
+  }
   if (!pageId) redirect(`${base}/${result.pageId}?saved=1`);
   return { ok: true, pageId: result.pageId, savedAt: new Date().toISOString() };
 }
@@ -82,4 +108,22 @@ export async function actionEndCampaignPage(formData: FormData) {
   const result = await endCampaignPage({ owner: found.owner, pageId: String(formData.get("pageId") ?? ""), actorUserId: found.session.id });
   revalidatePath(base);
   redirect(result.ok ? `${base}?notice=ended` : `${base}?error=${encodeURIComponent(result.refusal.message)}`);
+}
+
+export async function actionPauseCampaignPage(formData: FormData) {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) redirect("/login");
+  const base = campaignBasePath(found.audience);
+  const result = await pauseCampaignPage({ owner: found.owner, pageId: String(formData.get("pageId") ?? ""), actorUserId: found.session.id });
+  revalidatePath(base);
+  redirect(result.ok ? `${base}?notice=paused` : `${base}?error=${encodeURIComponent(result.message)}`);
+}
+
+export async function actionResumeCampaignPage(formData: FormData) {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) redirect("/login");
+  const base = campaignBasePath(found.audience);
+  const result = await resumeCampaignPage({ owner: found.owner, pageId: String(formData.get("pageId") ?? ""), actorUserId: found.session.id });
+  revalidatePath(base);
+  redirect(result.ok ? `${base}?notice=resumed` : `${base}?error=${encodeURIComponent(result.message)}`);
 }
