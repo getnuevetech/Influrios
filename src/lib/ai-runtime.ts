@@ -1,20 +1,38 @@
 import { prisma } from "@/lib/db";
 import { explainMatchFromFactors, flattenSpecialtyCatalog, suggestSpecialties, type SpecialtySuggestion } from "@/lib/ai-suggest";
+import {
+  AI_TAKEOVER_SETTING_KEY,
+  attemptOrder,
+  outcomeForError,
+  parseTakeoverSettings,
+  shouldSkipPrimary,
+  summarizeAiCalls,
+  type AiOutcome,
+  type AiRole,
+  type AiTakeoverSettings,
+} from "@/lib/ai-takeover";
 import { aiEndpointAllowed, routeAiFunction } from "@/lib/providers";
 import { decryptSecret } from "@/lib/provider-secrets";
 import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 
+/** The chat address for each allowed host, when the admin saved only the host or its API root. */
+const CHAT_PATHS: Record<string, { roots: string[]; path: string }> = {
+  "api.openai.com": { roots: ["", "/v1"], path: "/v1/chat/completions" },
+  "api.anthropic.com": { roots: ["", "/v1"], path: "/v1/messages" },
+  "generativelanguage.googleapis.com": { roots: ["", "/v1beta", "/v1beta/openai"], path: "/v1beta/openai/chat/completions" },
+  "api.mistral.ai": { roots: ["", "/v1"], path: "/v1/chat/completions" },
+  "api.x.ai": { roots: ["", "/v1"], path: "/v1/chat/completions" },
+  "api.deepseek.com": { roots: ["", "/v1"], path: "/chat/completions" },
+  "openrouter.ai": { roots: ["", "/api", "/api/v1"], path: "/api/v1/chat/completions" },
+};
+
 function chatUrl(baseUrl: string): string | null {
   if (!aiEndpointAllowed(baseUrl)) return null;
   const url = new URL(baseUrl);
-  // Accept the host alone, ".../v1" (the admin form's example) or the full endpoint.
+  // Accept the host alone, the API root (the admin form's examples) or the full endpoint.
   const path = url.pathname.replace(/\/+$/, "");
-  if (url.hostname === "api.openai.com" && (path === "" || path === "/v1")) {
-    url.pathname = "/v1/chat/completions";
-  }
-  if (url.hostname === "api.anthropic.com" && (path === "" || path === "/v1")) {
-    url.pathname = "/v1/messages";
-  }
+  const known = CHAT_PATHS[url.hostname];
+  if (known && known.roots.includes(path)) url.pathname = known.path;
   return url.toString();
 }
 
@@ -64,6 +82,23 @@ export function setAiFailureRecorderForTests(next: FailureRecorder | null) {
 
 type AiRouteOverride = { endpoint: string; secret: string; model?: string };
 
+/** What a caller may pass: one route (tests, the old form), or a primary and secondary pair (tests). */
+type AiCallOptions = {
+  fetchImpl?: typeof fetch;
+  route?: AiRouteOverride | null;
+  routes?: { primary?: AiRouteOverride | null; secondary?: AiRouteOverride | null };
+  /** The person asked for another version: the secondary answers first. */
+  secondOption?: boolean;
+};
+
+type LiveRoute = AiRouteOverride & {
+  model: string;
+  providerId: string;
+  providerCode: string;
+  timeoutMs: number;
+  maxTokens: number;
+};
+
 function jsonFromAssistant(raw: string): unknown {
   let text = raw;
   try {
@@ -93,6 +128,8 @@ async function postChat(input: {
   model: string;
   prompt: string;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  maxTokens?: number;
 }) {
   const model = input.model.trim();
   if (!model) throw new Error("No model is assigned.");
@@ -109,7 +146,7 @@ async function postChat(input: {
           },
           body: JSON.stringify({
             model,
-            max_tokens: 400,
+            max_tokens: input.maxTokens ?? 400,
             messages: [{ role: "user", content: input.prompt }],
           }),
         }
@@ -121,16 +158,39 @@ async function postChat(input: {
             messages: [{ role: "user", content: input.prompt }],
           }),
         };
-  const response = await fetchImpl(input.endpoint, { ...init, signal: AbortSignal.timeout(8000) });
+  const response = await fetchImpl(input.endpoint, { ...init, signal: AbortSignal.timeout(input.timeoutMs ?? 8000) });
   if (!response.ok) throw new Error(`Provider returned ${response.status}`);
   return response.text();
 }
 
-async function resolveAiRoute(functionKey: string, override?: AiRouteOverride | null) {
-  if (override) return override;
-  if (override === null) return null;
+function liveRoute(
+  provider: { id: string; code: string; enabled: boolean; baseUrl: string | null; secretCipher: string | null; extraJson: unknown } | null,
+  modelOverride: string,
+  limits: { timeoutMs: number; maxTokens: number },
+): LiveRoute | null {
+  if (!provider || !provider.enabled || !provider.secretCipher) return null;
+  const endpoint = chatUrl(provider.baseUrl ?? "");
+  const secret = decryptSecret(provider.secretCipher);
+  if (!endpoint || !secret) return null;
+  const extra = provider.extraJson && typeof provider.extraJson === "object" ? (provider.extraJson as { model?: unknown }) : {};
+  const model = modelOverride.trim() || (typeof extra.model === "string" ? extra.model.trim() : "");
+  if (!model) return null;
+  return { endpoint, secret, model, providerId: provider.id, providerCode: provider.code, ...limits };
+}
+
+function overrideRoute(route: AiRouteOverride | null | undefined, label: string): LiveRoute | null {
+  if (!route || !route.model?.trim()) return null;
+  return { ...route, model: route.model.trim(), providerId: "", providerCode: label, timeoutMs: 8000, maxTokens: 400 };
+}
+
+/** The primary and secondary AI for a function. A function that is off, or has no ready primary, has none. */
+async function resolveAiRoutes(functionKey: string, options?: AiCallOptions): Promise<{ primary: LiveRoute | null; secondary: LiveRoute | null }> {
+  if (options?.routes) {
+    return { primary: overrideRoute(options.routes.primary, "override-primary"), secondary: overrideRoute(options.routes.secondary, "override-secondary") };
+  }
+  if (options?.route !== undefined) return { primary: overrideRoute(options.route, "override"), secondary: null };
   const route = await prisma.aiFunctionRoute
-    .findUnique({ where: { functionKey }, include: { provider: true } })
+    .findUnique({ where: { functionKey }, include: { provider: true, secondaryProvider: true } })
     .catch(() => null);
   const decision = routeAiFunction({
     functionKey,
@@ -139,18 +199,93 @@ async function resolveAiRoute(functionKey: string, override?: AiRouteOverride | 
     hasSecret: Boolean(route?.provider?.secretCipher),
     routeEnabled: route?.enabled,
   });
-  if (decision.mode === "fallback" || !route?.provider) return null;
-  const endpoint = chatUrl(route.provider.baseUrl ?? "");
-  const secret = route.provider.secretCipher ? decryptSecret(route.provider.secretCipher) : null;
-  if (!endpoint || !secret) return null;
-  const model =
-    typeof route.provider.extraJson === "object" &&
-    route.provider.extraJson &&
-    "model" in route.provider.extraJson &&
-    typeof (route.provider.extraJson as { model?: string }).model === "string"
-      ? (route.provider.extraJson as { model: string }).model
-      : "";
-  return { endpoint, secret, model };
+  if (!route || !route.enabled) return { primary: null, secondary: null };
+  const limits = { timeoutMs: route.timeoutMs || 8000, maxTokens: route.maxTokens || 400 };
+  const primary = decision.mode === "provider" ? liveRoute(route.provider, route.primaryModel, limits) : null;
+  const secondary = liveRoute(route.secondaryProvider, route.secondaryModel, limits);
+  return { primary, secondary };
+}
+
+type CallLogEntry = {
+  functionKey: string;
+  route: LiveRoute;
+  role: AiRole | "test";
+  outcome: AiOutcome;
+  reason: string;
+  takeover: boolean;
+  secondOption: boolean;
+  latencyMs: number;
+};
+
+async function writeCallLog(entry: CallLogEntry) {
+  try {
+    await prisma.aiCallLog.create({
+      data: {
+        functionKey: entry.functionKey.slice(0, 80),
+        providerId: entry.route.providerId,
+        providerCode: entry.route.providerCode.slice(0, 60),
+        model: entry.route.model.slice(0, 80),
+        role: entry.role,
+        outcome: entry.outcome,
+        reason: entry.reason.slice(0, 300),
+        takeover: entry.takeover,
+        secondOption: entry.secondOption,
+        latencyMs: Math.max(0, Math.round(entry.latencyMs)),
+      },
+    });
+  } catch {
+    /* the answer still returns */
+  }
+}
+
+type CallLogger = (entry: CallLogEntry) => Promise<void>;
+let callLogger: CallLogger = writeCallLog;
+
+export function setAiCallLoggerForTests(next: CallLogger | null) {
+  callLogger = next ?? writeCallLog;
+}
+
+async function takeoverSettings(): Promise<AiTakeoverSettings> {
+  const row = await prisma.platformSetting.findUnique({ where: { key: AI_TAKEOVER_SETTING_KEY } }).catch(() => null);
+  return parseTakeoverSettings(row?.value);
+}
+
+export async function getAiTakeoverSettings() {
+  return takeoverSettings();
+}
+
+export async function saveAiTakeoverSettings(input: unknown) {
+  const value = parseTakeoverSettings(input);
+  await prisma.platformSetting.upsert({
+    where: { key: AI_TAKEOVER_SETTING_KEY },
+    create: { key: AI_TAKEOVER_SETTING_KEY, value },
+    update: { value },
+  });
+  return value;
+}
+
+/** True while a primary that failed too often lately is being skipped. */
+async function primaryCoolingDown(functionKey: string, route: LiveRoute): Promise<boolean> {
+  if (!route.providerId) return false;
+  try {
+    const settings = await takeoverSettings();
+    if (settings.failures < 1) return false;
+    const since = new Date(Date.now() - settings.windowMinutes * 60_000);
+    const where = {
+      functionKey,
+      providerId: route.providerId,
+      role: "primary",
+      outcome: { not: "ok" },
+      createdAt: { gte: since },
+    };
+    const [recentFailures, last] = await Promise.all([
+      prisma.aiCallLog.count({ where }),
+      prisma.aiCallLog.findFirst({ where, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    ]);
+    return shouldSkipPrimary({ settings, recentFailures, lastFailureAt: last?.createdAt ?? null });
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -159,7 +294,7 @@ async function resolveAiRoute(functionKey: string, override?: AiRouteOverride | 
  */
 export async function classifyProfileTopics(
   text: string,
-  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+  options?: AiCallOptions,
 ): Promise<{
   suggestions: SpecialtySuggestion[];
   source: "fallback" | "provider";
@@ -172,13 +307,15 @@ export async function classifyProfileTopics(
     "profile_topic_classification",
     `Suggest up to 3 specialty slugs from this list only: ${[...allowed].join(", ")}. Profile:\n${text.slice(0, 1200)}\nReply with JSON {"slugs":[]} only.`,
     options,
+    (json) => {
+      const slugs = slugsFromBody(JSON.stringify(json), allowed);
+      return slugs.length ? slugs : null;
+    },
   );
   if (!called.ok) {
     return { suggestions: fallback, source: "fallback", ...(called.message ? { providerError: called.message } : {}) };
   }
-  const slugs = slugsFromBody(JSON.stringify(called.json), allowed);
-  if (!slugs.length) return { suggestions: fallback, source: "fallback" };
-  const suggestions = slugs.slice(0, 3).map((slug) => {
+  const suggestions = called.value.slice(0, 3).map((slug) => {
     const item = catalog.find((row) => row.slug === slug);
     return { slug, name: item?.name ?? slug, reason: "The assigned provider suggested this specialty. Confirm it before it is saved." };
   });
@@ -210,40 +347,76 @@ export function emptyProfileDraft() {
   return { title: "", bio: "", specialties: [] as string[] };
 }
 
-async function providerJson(functionKey: string, prompt: string, options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null }) {
-  const route = await resolveAiRoute(functionKey, options?.route);
-  if (!route || !route.model?.trim()) {
-    return { ok: false as const, unassigned: options?.route !== undefined ? options.route === null || !options.route.model?.trim() : true };
+type ProviderAnswer<T> =
+  | { ok: true; value: T; role: AiRole; takeover: boolean }
+  | { ok: false; unassigned: boolean; message?: string };
+
+/**
+ * Ask the function's AIs in turn. An answer counts only when `accept` returns a value: an error, a timeout,
+ * an answer that is not JSON or one that fails `accept` lets the next AI take over. Every attempt is logged.
+ */
+async function providerJson<T = Record<string, unknown>>(
+  functionKey: string,
+  prompt: string,
+  options?: AiCallOptions,
+  accept: (json: Record<string, unknown>) => T | null = (json) => json as T,
+): Promise<ProviderAnswer<T>> {
+  const routes = await resolveAiRoutes(functionKey, options);
+  const secondOption = Boolean(options?.secondOption);
+  const skipPrimary = routes.primary && routes.secondary && !secondOption ? await primaryCoolingDown(functionKey, routes.primary) : false;
+  const order = attemptOrder({
+    hasPrimary: Boolean(routes.primary),
+    hasSecondary: Boolean(routes.secondary),
+    secondOption,
+    skipPrimary,
+  });
+  if (!order.length) return { ok: false, unassigned: true };
+  let lastMessage = "";
+  for (const [index, role] of order.entries()) {
+    const route = role === "primary" ? routes.primary! : routes.secondary!;
+    // The secondary taking a skipped primary's place counts as a takeover too.
+    const takeover = index > 0 || (role === "secondary" && Boolean(skipPrimary));
+    const started = Date.now();
+    let outcome: AiOutcome = "ok";
+    let reason = "";
+    let value: T | null = null;
+    try {
+      const raw = await postChat({ ...route, prompt, fetchImpl: options?.fetchImpl });
+      const json = jsonFromAssistant(raw);
+      if (!json || typeof json !== "object") {
+        outcome = "invalid";
+        reason = "Provider response was not the expected JSON.";
+      } else {
+        value = accept(json as Record<string, unknown>);
+        if (value === null) {
+          outcome = "invalid";
+          reason = "The answer failed this function's check.";
+        }
+      }
+    } catch (error) {
+      ({ outcome, reason } = outcomeForError(error));
+    }
+    await callLogger({ functionKey, route, role, outcome, reason, takeover, secondOption, latencyMs: Date.now() - started });
+    if (outcome === "ok" && value !== null) return { ok: true, value, role, takeover };
+    lastMessage = reason;
+    await failureRecorder(functionKey, `${role === "primary" ? "Primary" : "Secondary"} AI (${route.providerCode}): ${reason}`);
   }
-  try {
-    const raw = await postChat({ ...route, model: route.model ?? "", prompt, fetchImpl: options?.fetchImpl });
-    const json = jsonFromAssistant(raw);
-    if (!json || typeof json !== "object") throw new Error("Provider response was not the expected JSON.");
-    return { ok: true as const, json };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "AI provider call failed";
-    await failureRecorder(functionKey, message);
-    return { ok: false as const, unassigned: false, message };
-  }
+  return { ok: false, unassigned: false, message: lastMessage };
 }
 
 export async function explainCollaborationMatch(
   factors: { label: string; value: number }[],
-  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+  options?: AiCallOptions,
 ): Promise<{ explanation: string; source: "rules" | "provider" }> {
   const rules = explainMatchFromFactors(factors);
   const called = await providerJson(
     "collaboration_match_explanation",
     `Explain this collaboration match. Reply with JSON {"explanation":""} only. Factors: ${JSON.stringify(factors).slice(0, 1500)}`,
     options,
+    (json) => (typeof json.explanation === "string" && json.explanation.trim() ? json.explanation.trim() : null),
   );
   if (!called.ok) return { explanation: rules, source: "rules" };
-  const explanation = (called.json as { explanation?: unknown }).explanation;
-  if (typeof explanation !== "string" || !explanation.trim()) {
-    await failureRecorder("collaboration_match_explanation", "Provider JSON did not include an explanation.");
-    return { explanation: rules, source: "rules" };
-  }
-  return { explanation: explanation.trim(), source: "provider" };
+  return { explanation: called.value, source: "provider" };
 }
 
 /**
@@ -254,7 +427,7 @@ export async function explainCollaborationMatch(
 export async function writeOpportunityReport(
   members: import("@/lib/seed-data").SeedCreator[],
   rules: import("@/lib/pairing-groups").OpportunityReport,
-  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+  options?: AiCallOptions,
 ): Promise<import("@/lib/pairing-groups").OpportunityReport> {
   const facts = {
     members: members.map((member) => ({
@@ -272,6 +445,8 @@ export async function writeOpportunityReport(
     audienceShares: rules.audienceShares,
     estimatedJointDeal: rules.earningRange,
   };
+  const { mergeProviderReport } = await import("@/lib/pairing-groups");
+  const slugs = members.map((member) => member.slug);
   const called = await providerJson(
     "collaboration_opportunity_report",
     [
@@ -282,17 +457,17 @@ export async function writeOpportunityReport(
       `Facts: ${JSON.stringify(facts).slice(0, 3500)}`,
     ].join("\n"),
     options,
+    (json) => {
+      const merged = mergeProviderReport(rules, json, slugs);
+      return merged.source === "provider" ? merged : null;
+    },
   );
-  if (!called.ok) return rules;
-  const { mergeProviderReport } = await import("@/lib/pairing-groups");
-  const merged = mergeProviderReport(rules, called.json, members.map((member) => member.slug));
-  if (merged.source !== "provider") await failureRecorder("collaboration_opportunity_report", "Provider JSON was not a report.");
-  return merged;
+  return called.ok ? called.value : rules;
 }
 
 export async function matchCreatorsForBrief(
   input: { brief: string; creators: { slug: string; specialties: string[] }[] },
-  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+  options?: AiCallOptions,
 ): Promise<{ slugs: string[]; source: "rules" | "provider" }> {
   const rules = rankCreatorsByBrief(input.brief, input.creators);
   const allowed = new Set(input.creators.map((creator) => creator.slug));
@@ -300,39 +475,33 @@ export async function matchCreatorsForBrief(
     "business_creator_match",
     `Rank creator slugs for this brief. Use only these slugs: ${[...allowed].join(", ")}. Reply with JSON {"slugs":[]} only. Brief:\n${input.brief.slice(0, 1500)}`,
     options,
+    (json) => {
+      if (!Array.isArray(json.slugs)) return null;
+      const picked = json.slugs.filter((slug): slug is string => typeof slug === "string" && allowed.has(slug));
+      return picked.length ? picked : null;
+    },
   );
   if (!called.ok) return { slugs: rules, source: "rules" };
-  const slugs = (called.json as { slugs?: unknown }).slugs;
-  if (!Array.isArray(slugs)) {
-    await failureRecorder("business_creator_match", "Provider JSON did not include slugs.");
-    return { slugs: rules, source: "rules" };
-  }
-  const picked = slugs.filter((slug): slug is string => typeof slug === "string" && allowed.has(slug));
-  if (!picked.length) {
-    await failureRecorder("business_creator_match", "Provider JSON did not include a known creator slug.");
-    return { slugs: rules, source: "rules" };
-  }
-  return { slugs: picked, source: "provider" };
+  return { slugs: called.value, source: "provider" };
 }
 
 export async function extractProfileDraft(
   text: string,
-  options?: { fetchImpl?: typeof fetch; route?: AiRouteOverride | null },
+  options?: AiCallOptions,
 ): Promise<{ title: string; bio: string; specialties: string[]; source: "rules" | "provider" }> {
   const rules = emptyProfileDraft();
   const called = await providerJson(
     "profile_draft_extraction",
     `Extract a profile draft. Reply with JSON {"title":"","bio":"","specialties":[]} only. Source:\n${text.slice(0, 1500)}`,
     options,
+    (record) => {
+      if (typeof record.title !== "string" || typeof record.bio !== "string" || !Array.isArray(record.specialties)) return null;
+      const specialties = record.specialties.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+      return { title: record.title.trim(), bio: record.bio.trim(), specialties };
+    },
   );
   if (!called.ok) return { ...rules, source: "rules" };
-  const record = called.json as { title?: unknown; bio?: unknown; specialties?: unknown };
-  if (typeof record.title !== "string" || typeof record.bio !== "string" || !Array.isArray(record.specialties)) {
-    await failureRecorder("profile_draft_extraction", "Provider JSON did not match the profile draft schema.");
-    return { ...rules, source: "rules" };
-  }
-  const specialties = record.specialties.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-  return { title: record.title.trim(), bio: record.bio.trim(), specialties, source: "provider" };
+  return { ...called.value, source: "provider" };
 }
 
 /** Admin "Test connection": one tiny request to a saved provider. Nothing is stored except a failure job. */
@@ -343,7 +512,7 @@ export async function testAiProvider(
   const provider = await prisma.integrationProvider.findFirst({ where: { id: providerId, kind: "ai" } });
   if (!provider) return { ok: false, error: "That provider no longer exists." };
   const endpoint = chatEndpointFor(provider.baseUrl ?? "");
-  if (!endpoint) return { ok: false, error: "Set the base URL to https://api.openai.com/v1 or https://api.anthropic.com." };
+  if (!endpoint) return { ok: false, error: "Set the base URL to one of the AI hosts listed on this page." };
   const secret = provider.secretCipher ? decryptSecret(provider.secretCipher) : null;
   if (!secret) return { ok: false, error: "Save an API secret first." };
   const extra = provider.extraJson && typeof provider.extraJson === "object" ? (provider.extraJson as { model?: unknown }) : {};
@@ -374,4 +543,18 @@ export async function recentAiFailures(limit = 5) {
       error: row.lastError ?? "",
     };
   });
+}
+
+/** Per-provider results for the admin AI page, over the last `days` days. */
+export async function aiCallStats(days = 7) {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const rows = await prisma.aiCallLog
+    .findMany({
+      where: { createdAt: { gte: since }, role: { not: "test" } },
+      select: { providerId: true, providerCode: true, role: true, outcome: true, takeover: true, latencyMs: true },
+      orderBy: { createdAt: "desc" },
+      take: 20_000,
+    })
+    .catch(() => []);
+  return summarizeAiCalls(rows);
 }

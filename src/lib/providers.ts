@@ -1,5 +1,6 @@
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { prisma } from "@/lib/db";
+import { aiCapabilitiesText, parseAiCapabilities, type AiCapability } from "@/lib/ai-takeover";
 import { encryptSecret, secretStatus } from "@/lib/provider-secrets";
 import { AIRWALLEX_IDENTITY_COUNTRIES } from "@/lib/providers/airwallex";
 import { classifyStripeKey } from "@/lib/stripe-admin";
@@ -11,6 +12,7 @@ export const AI_FUNCTIONS = [
     label: "Profile topic classification",
     description: "Suggest specialties from a profile. Nothing is published until a person confirms the suggestion.",
     fallback: "Taxonomy keyword match",
+    needs: "text",
     usedBy: "Influencer profile editor: suggested specialties",
   },
   {
@@ -18,6 +20,7 @@ export const AI_FUNCTIONS = [
     label: "Collaboration match explanation",
     description: "Write why two influencers would work well together. Used in the influencer pairing catalog and the notices both influencers receive.",
     fallback: "Rules-based match explanation",
+    needs: "text",
     usedBy: "Influencer Pairings: the reason shown to both influencers",
   },
   {
@@ -25,6 +28,7 @@ export const AI_FUNCTIONS = [
     label: "Collaboration opportunity report",
     description: "For a suggested group of 2–3 influencers: the benefits for each member, content ideas, the industries and brands that would hire them, the business and earning opportunities, and the reasons to collaborate. Audience and earning figures always come from the profiles.",
     fallback: "Rules-based opportunity report",
+    needs: "text",
     usedBy: "Influencer Pairings: the report every member sees",
   },
   {
@@ -32,6 +36,7 @@ export const AI_FUNCTIONS = [
     label: "Business creator match",
     description: "Rank creators for a business brief. Not connected to a page yet; search uses the platform fit rule.",
     fallback: "Platform fit rule",
+    needs: "text",
     usedBy: "",
   },
   {
@@ -39,13 +44,36 @@ export const AI_FUNCTIONS = [
     label: "Profile draft extraction",
     description: "Draft a profile from a public handle. Not connected to a page yet; profiles are filled in by hand.",
     fallback: "Manual admin entry",
+    needs: "text",
     usedBy: "",
   },
 ] as const;
 
 export type AiFunctionKey = (typeof AI_FUNCTIONS)[number]["key"];
 
-export const AI_CALL_HOSTS = ["api.openai.com", "api.anthropic.com"] as const;
+/**
+ * Hosts a live AI call may reach. Each speaks the OpenAI chat format, except Anthropic, which has its own.
+ * The list keeps saved secrets from being sent anywhere else.
+ */
+export const AI_CALL_HOSTS = [
+  "api.openai.com",
+  "api.anthropic.com",
+  "generativelanguage.googleapis.com",
+  "api.mistral.ai",
+  "api.x.ai",
+  "api.deepseek.com",
+  "openrouter.ai",
+] as const;
+
+export const AI_HOST_EXAMPLES: ReadonlyArray<{ name: string; baseUrl: string }> = [
+  { name: "OpenAI", baseUrl: "https://api.openai.com/v1" },
+  { name: "Anthropic", baseUrl: "https://api.anthropic.com" },
+  { name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
+  { name: "xAI", baseUrl: "https://api.x.ai/v1" },
+  { name: "DeepSeek", baseUrl: "https://api.deepseek.com" },
+  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
+];
 
 /**
  * @deprecated Geographic labels only — never assign a payment gateway from this list.
@@ -96,6 +124,8 @@ export type GatewayRemovalImpact = {
 
 export type ProviderExtra = {
   model?: string;
+  /** AI providers: what the provider can do, as a comma list (text, vision, image). */
+  capabilities?: string;
   isDefaultBackup?: boolean;
   lastWebhookAt?: string;
   holdingAccountId?: string;
@@ -123,6 +153,7 @@ export function readProviderExtra(extraJson: unknown): ProviderExtra {
   const raw = extraJson as Record<string, unknown>;
   return {
     model: extraString(raw, "model"),
+    capabilities: extraString(raw, "capabilities"),
     isDefaultBackup: raw.isDefaultBackup === true ? true : undefined,
     lastWebhookAt: extraString(raw, "lastWebhookAt"),
     holdingAccountId: extraString(raw, "holdingAccountId"),
@@ -149,6 +180,7 @@ function putExtraString(next: ProviderExtra, key: keyof ProviderExtra, value: st
 export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExtra>): ProviderExtra | undefined {
   const next: ProviderExtra = { ...readProviderExtra(existing) };
   if (patch.model !== undefined) putExtraString(next, "model", patch.model);
+  if (patch.capabilities !== undefined) putExtraString(next, "capabilities", patch.capabilities);
   if (patch.isDefaultBackup !== undefined) {
     if (patch.isDefaultBackup) next.isDefaultBackup = true;
     else delete next.isDefaultBackup;
@@ -166,6 +198,7 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
   if (patch.oauthBaseUrl !== undefined) putExtraString(next, "oauthBaseUrl", patch.oauthBaseUrl);
   if (
     !next.model &&
+    !next.capabilities &&
     !next.isDefaultBackup &&
     !next.lastWebhookAt &&
     !next.holdingAccountId &&
@@ -481,6 +514,7 @@ export async function listProviders(kind: "ai" | "payment" | "signing" | "connec
       secret: secretStatus(row.secretCipher),
       webhook: secretStatus(row.webhookCipher),
       model: extra.model ?? "",
+      capabilities: parseAiCapabilities(extra.capabilities),
       isDefaultBackup: kind === "payment" ? Boolean(extra.isDefaultBackup) : false,
       lastWebhookAt: extra.lastWebhookAt ?? "",
       holdingAccountId: extra.holdingAccountId ?? "",
@@ -508,6 +542,8 @@ export async function saveProvider(input: {
   secret: string;
   webhook: string;
   model: string;
+  /** AI providers only. */
+  capabilities?: string[];
   clearSecret?: boolean;
   clearWebhook?: boolean;
   holdingAccountId?: string;
@@ -530,7 +566,7 @@ export async function saveProvider(input: {
   if (!name) throw new Error("A provider name is required.");
   const baseUrl = input.baseUrl.trim().slice(0, 200);
   if (baseUrl && input.kind === "ai" && !aiEndpointAllowed(baseUrl)) {
-    throw new Error("AI calls are limited to https://api.openai.com and https://api.anthropic.com.");
+    throw new Error(`AI calls are limited to these hosts: ${AI_CALL_HOSTS.join(", ")}.`);
   }
   if (baseUrl && input.kind === "search") {
     let allowed = false;
@@ -560,6 +596,7 @@ export async function saveProvider(input: {
 
   const extraJson = mergeProviderExtra(existing?.extraJson, {
     model: input.model.trim().slice(0, 80),
+    ...(input.kind === "ai" && input.capabilities !== undefined ? { capabilities: aiCapabilitiesText(input.capabilities) } : {}),
     ...(input.holdingAccountId !== undefined ? { holdingAccountId: input.holdingAccountId.slice(0, 120) } : {}),
     ...(input.operationsAccountId !== undefined ? { operationsAccountId: input.operationsAccountId.slice(0, 120) } : {}),
     ...(input.hostedFlowTemplate !== undefined ? { hostedFlowTemplate: input.hostedFlowTemplate.slice(0, 120) } : {}),
@@ -865,9 +902,13 @@ export async function resolvePaymentGatewayForCountry(countryCode: string) {
   };
 }
 
+function providerReady(provider: { code: string; enabled: boolean; secretCipher: string | null } | null | undefined) {
+  return Boolean(provider && provider.enabled && provider.secretCipher);
+}
+
 export async function aiFunctionRoutes() {
   await ensureIntegrationCatalog();
-  const routes = await prisma.aiFunctionRoute.findMany({ include: { provider: true } });
+  const routes = await prisma.aiFunctionRoute.findMany({ include: { provider: true, secondaryProvider: true } });
   const byKey = new Map(routes.map((route) => [route.functionKey, route]));
   return AI_FUNCTIONS.map((fn) => {
     const route = byKey.get(fn.key);
@@ -878,20 +919,69 @@ export async function aiFunctionRoutes() {
       hasSecret: Boolean(route?.provider?.secretCipher),
       routeEnabled: route?.enabled,
     });
-    return { ...fn, providerId: route?.providerId ?? "", enabled: route?.enabled ?? false, decision };
+    return {
+      ...fn,
+      providerId: route?.providerId ?? "",
+      primaryModel: route?.primaryModel ?? "",
+      secondaryProviderId: route?.secondaryProviderId ?? "",
+      secondaryModel: route?.secondaryModel ?? "",
+      secondaryReady: Boolean(route?.enabled && providerReady(route?.secondaryProvider)),
+      timeoutMs: route?.timeoutMs ?? 8000,
+      maxTokens: route?.maxTokens ?? 400,
+      enabled: route?.enabled ?? false,
+      decision,
+    };
   });
 }
 
-export async function assignAiFunction(functionKey: string, providerId: string, enabled = false) {
-  if (!AI_FUNCTIONS.some((fn) => fn.key === functionKey)) throw new Error("Unknown AI function.");
-  const provider = providerId
-    ? await prisma.integrationProvider.findFirst({ where: { id: providerId, kind: "ai" } })
-    : null;
-  if (providerId && !provider) throw new Error("Choose an AI provider.");
+/** Set the primary and secondary AI for one function. Each must be able to do what the function needs. */
+export async function assignAiFunction(input: {
+  functionKey: string;
+  providerId: string;
+  primaryModel?: string;
+  secondaryProviderId?: string;
+  secondaryModel?: string;
+  timeoutMs?: number;
+  maxTokens?: number;
+  enabled?: boolean;
+}) {
+  const fn = AI_FUNCTIONS.find((row) => row.key === input.functionKey);
+  if (!fn) throw new Error("Unknown AI function.");
+  const ids = [input.providerId, input.secondaryProviderId ?? ""].filter(Boolean);
+  const providers = ids.length
+    ? await prisma.integrationProvider.findMany({ where: { id: { in: ids }, kind: "ai" } })
+    : [];
+  const pick = (id: string, label: string) => {
+    if (!id) return null;
+    const provider = providers.find((row) => row.id === id);
+    if (!provider) throw new Error(`Choose an AI provider for the ${label}.`);
+    const can = parseAiCapabilities(readProviderExtra(provider.extraJson).capabilities);
+    if (!can.includes(fn.needs as AiCapability)) {
+      throw new Error(`${provider.name} is not marked as able to do this task (${fn.needs}). Tick it on the provider first.`);
+    }
+    return provider;
+  };
+  const primary = pick(input.providerId, "primary");
+  const secondary = pick(input.secondaryProviderId ?? "", "secondary");
+  const primaryModel = (input.primaryModel ?? "").trim().slice(0, 80);
+  const secondaryModel = (input.secondaryModel ?? "").trim().slice(0, 80);
+  if (secondary && !primary) throw new Error("Choose a primary AI before a secondary.");
+  if (primary && secondary && primary.id === secondary.id && primaryModel === secondaryModel) {
+    throw new Error("The secondary must be a different provider or a different model.");
+  }
+  const data = {
+    providerId: primary?.id ?? null,
+    primaryModel,
+    secondaryProviderId: secondary?.id ?? null,
+    secondaryModel: secondary ? secondaryModel : "",
+    timeoutMs: input.timeoutMs ?? 8000,
+    maxTokens: input.maxTokens ?? 400,
+    enabled: input.enabled ?? false,
+  };
   return prisma.aiFunctionRoute.upsert({
-    where: { functionKey },
-    update: { providerId: provider?.id ?? null, enabled },
-    create: { functionKey, providerId: provider?.id ?? null, enabled },
+    where: { functionKey: fn.key },
+    update: data,
+    create: { functionKey: fn.key, ...data },
   });
 }
 
