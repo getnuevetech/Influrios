@@ -3510,6 +3510,204 @@ model PeerCollaborationMember {
 }
 
 // ---------------------------------------------------------------------------
+// Campaign Pages (account feature). Kept before the marketing block, which must not reference member tables.
+/// A campaign landing page owned by one influencer (creatorUserId) or one business workspace (workspaceId), never both.
+/// ownerKey is "u:{userId}" or "w:{workspaceId}"; the slot check locks on it.
+model CampaignPage {
+  id              String                  @id @default(cuid())
+  ownerKey        String
+  /// creator | business
+  ownerType       String
+  creatorUserId   String?
+  creatorUser     User?                   @relation("CampaignPageCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  workspaceId     String?
+  workspace       BusinessWorkspace?      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Public code for influrios.com/p/{code} and inflr.me/p/{code}. Lowercase.
+  code            String                  @unique
+  title           String                  @default("")
+  /// draft | in_review | scheduled | live | paused | ended | archived
+  status          String                  @default("draft")
+  /// The editable draft (headline, body, button, link, template, asset id). Published content lives in revisions.
+  draft           Json                    @default("{}")
+  /// IANA zone the dates were entered in, for example "America/Chicago".
+  timeZone        String                  @default("UTC")
+  startsAt        DateTime?
+  endsAt          DateTime?
+  liveRevisionId  String?
+  /// Set while the page holds a bought extra-page credit instead of a plan slot.
+  creditId        String?                 @unique
+  credit          CampaignPageCredit?     @relation("CampaignPageCreditUse", fields: [creditId], references: [id], onDelete: SetNull)
+  /// Last rejection reasons, shown in the editor until the next submit.
+  lastRejection   Json?
+  createdByUserId String
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  pausedAt        DateTime?
+  endedAt         DateTime?
+  archivedAt      DateTime?
+  takenDownAt     DateTime?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  revisions       CampaignPageRevision[]
+  assets          CampaignPageAsset[]
+  reviews         CampaignPageReview[]
+  placements      CampaignPagePlacement[]
+  events          CampaignPageEvent[]
+
+  @@index([ownerKey, status])
+  @@index([status, startsAt])
+  @@index([status, endsAt])
+}
+
+/// Content as it was approved. Never changes after it is written.
+model CampaignPageRevision {
+  id              String       @id @default(cuid())
+  pageId          String
+  page            CampaignPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  number          Int
+  content         Json
+  assetId         String?
+  createdByUserId String
+  createdAt       DateTime     @default(now())
+  approvedAt      DateTime?
+
+  @@unique([pageId, number])
+}
+
+/// An uploaded or AI-made image. Drafts and AI candidates are private (data/); approval copies one to public.
+model CampaignPageAsset {
+  id            String             @id @default(cuid())
+  ownerKey      String
+  creatorUserId String?
+  creatorUser   User?              @relation("CampaignAssetCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  workspaceId   String?
+  workspace     BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pageId        String?
+  page          CampaignPage?      @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  /// upload | ai
+  source        String
+  privatePath   String             @default("")
+  publicPath    String             @default("")
+  /// Small compressed copy kept for the audit log after review or publish.
+  auditPath     String             @default("")
+  mime          String             @default("")
+  bytes         Int                @default(0)
+  width         Int                @default(0)
+  height        Int                @default(0)
+  sha256        String             @default("")
+  altText       String             @default("")
+  crop          Json?
+  /// The AI prompt for AI images.
+  prompt        String             @default("")
+  reviewedAt    DateTime?
+  deleteAfter   DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime           @default(now())
+
+  @@index([ownerKey, createdAt])
+  @@index([deleteAfter])
+}
+
+/// One review of one submitted version.
+model CampaignPageReview {
+  id          String       @id @default(cuid())
+  pageId      String
+  page        CampaignPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  revisionId  String?
+  /// ai | manual
+  mode        String
+  /// pending | approved | rejected | manual
+  outcome     String       @default("pending")
+  reasons     Json?
+  findings    Json?
+  reviewer    String       @default("")
+  dueAt       DateTime?
+  createdAt   DateTime     @default(now())
+  decidedAt   DateTime?
+
+  @@index([outcome, dueAt])
+  @@index([pageId, createdAt])
+}
+
+/// A named link to a page for one place it is shared (for example "Instagram bio").
+model CampaignPagePlacement {
+  id         String              @id @default(cuid())
+  pageId     String
+  page       CampaignPage        @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  name       String
+  code       String              @unique
+  source     String              @default("")
+  medium     String              @default("")
+  createdAt  DateTime            @default(now())
+  archivedAt DateTime?
+  events     CampaignPageEvent[]
+
+  @@index([pageId])
+}
+
+/// A visit or button click on a page. One visit per browser, page and UTC day.
+model CampaignPageEvent {
+  id          String                 @id @default(cuid())
+  pageId      String
+  page        CampaignPage           @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  placementId String?
+  placement   CampaignPagePlacement? @relation(fields: [placementId], references: [id], onDelete: SetNull)
+  /// visit | cta_click
+  kind        String
+  channel     String                 @default("")
+  visitorHash String                 @default("")
+  day         String                 @default("")
+  createdAt   DateTime               @default(now())
+
+  @@index([pageId, kind, createdAt])
+  @@index([pageId, day])
+}
+
+/// AI uses per owner, month ("2026-12") and kind (copy | image).
+model CampaignAiUsage {
+  id            String             @id @default(cuid())
+  ownerKey      String
+  creatorUserId String?
+  creatorUser   User?              @relation("CampaignAiUsageCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  workspaceId   String?
+  workspace     BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  month         String
+  kind          String
+  count         Int                @default(0)
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([ownerKey, month, kind])
+}
+
+/// One bought extra page. available → held (page in review) → spent (page went live); back to available on rejection.
+model CampaignPageCredit {
+  id                String             @id @default(cuid())
+  ownerKey          String
+  creatorUserId     String?
+  creatorUser       User?              @relation("CampaignCreditCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  workspaceId       String?
+  workspace         BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// available | held | spent | refunded
+  status            String             @default("available")
+  /// Stripe Checkout session; one credit per payment.
+  checkoutSessionId String?            @unique
+  amountCents       Int                @default(0)
+  currency          String             @default("usd")
+  /// AI uses that came with this page and the longest run it allows, copied from settings at purchase.
+  aiCopy            Int                @default(0)
+  aiImages          Int                @default(0)
+  aiCopyUsed        Int                @default(0)
+  aiImagesUsed      Int                @default(0)
+  maxRunDays        Int                @default(30)
+  purchasedByUserId String             @default("")
+  page              CampaignPage?      @relation("CampaignPageCreditUse")
+  createdAt         DateTime           @default(now())
+  heldAt            DateTime?
+  spentAt           DateTime?
+
+  @@index([ownerKey, status])
+}
+
 // Marketing intakes (growth landing pages). A separate marketing store: no row
 // here points at a main account, Card or short link, and deleting these rows
 // never touches the main tables.
@@ -3983,201 +4181,4 @@ model CampaignPageSettings {
   blockedHosts        String[] @default([])
   updatedBy           String   @default("")
   updatedAt           DateTime @updatedAt
-}
-
-/// A campaign landing page owned by one influencer (creatorUserId) or one business workspace (workspaceId), never both.
-/// ownerKey is "u:{userId}" or "w:{workspaceId}"; the slot check locks on it.
-model CampaignPage {
-  id              String                  @id @default(cuid())
-  ownerKey        String
-  /// creator | business
-  ownerType       String
-  creatorUserId   String?
-  creatorUser     User?                   @relation("CampaignPageCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
-  workspaceId     String?
-  workspace       BusinessWorkspace?      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  /// Public code for influrios.com/p/{code} and inflr.me/p/{code}. Lowercase.
-  code            String                  @unique
-  title           String                  @default("")
-  /// draft | in_review | scheduled | live | paused | ended | archived
-  status          String                  @default("draft")
-  /// The editable draft (headline, body, button, link, template, asset id). Published content lives in revisions.
-  draft           Json                    @default("{}")
-  /// IANA zone the dates were entered in, for example "America/Chicago".
-  timeZone        String                  @default("UTC")
-  startsAt        DateTime?
-  endsAt          DateTime?
-  liveRevisionId  String?
-  /// Set while the page holds a bought extra-page credit instead of a plan slot.
-  creditId        String?                 @unique
-  credit          CampaignPageCredit?     @relation("CampaignPageCreditUse", fields: [creditId], references: [id], onDelete: SetNull)
-  /// Last rejection reasons, shown in the editor until the next submit.
-  lastRejection   Json?
-  createdByUserId String
-  submittedAt     DateTime?
-  approvedAt      DateTime?
-  pausedAt        DateTime?
-  endedAt         DateTime?
-  archivedAt      DateTime?
-  takenDownAt     DateTime?
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
-  revisions       CampaignPageRevision[]
-  assets          CampaignPageAsset[]
-  reviews         CampaignPageReview[]
-  placements      CampaignPagePlacement[]
-  events          CampaignPageEvent[]
-
-  @@index([ownerKey, status])
-  @@index([status, startsAt])
-  @@index([status, endsAt])
-}
-
-/// Content as it was approved. Never changes after it is written.
-model CampaignPageRevision {
-  id              String       @id @default(cuid())
-  pageId          String
-  page            CampaignPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  number          Int
-  content         Json
-  assetId         String?
-  createdByUserId String
-  createdAt       DateTime     @default(now())
-  approvedAt      DateTime?
-
-  @@unique([pageId, number])
-}
-
-/// An uploaded or AI-made image. Drafts and AI candidates are private (data/); approval copies one to public.
-model CampaignPageAsset {
-  id            String             @id @default(cuid())
-  ownerKey      String
-  creatorUserId String?
-  creatorUser   User?              @relation("CampaignAssetCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
-  workspaceId   String?
-  workspace     BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  pageId        String?
-  page          CampaignPage?      @relation(fields: [pageId], references: [id], onDelete: SetNull)
-  /// upload | ai
-  source        String
-  privatePath   String             @default("")
-  publicPath    String             @default("")
-  /// Small compressed copy kept for the audit log after review or publish.
-  auditPath     String             @default("")
-  mime          String             @default("")
-  bytes         Int                @default(0)
-  width         Int                @default(0)
-  height        Int                @default(0)
-  sha256        String             @default("")
-  altText       String             @default("")
-  crop          Json?
-  /// The AI prompt for AI images.
-  prompt        String             @default("")
-  reviewedAt    DateTime?
-  deleteAfter   DateTime?
-  deletedAt     DateTime?
-  createdAt     DateTime           @default(now())
-
-  @@index([ownerKey, createdAt])
-  @@index([deleteAfter])
-}
-
-/// One review of one submitted version.
-model CampaignPageReview {
-  id          String       @id @default(cuid())
-  pageId      String
-  page        CampaignPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  revisionId  String?
-  /// ai | manual
-  mode        String
-  /// pending | approved | rejected | manual
-  outcome     String       @default("pending")
-  reasons     Json?
-  findings    Json?
-  reviewer    String       @default("")
-  dueAt       DateTime?
-  createdAt   DateTime     @default(now())
-  decidedAt   DateTime?
-
-  @@index([outcome, dueAt])
-  @@index([pageId, createdAt])
-}
-
-/// A named link to a page for one place it is shared (for example "Instagram bio").
-model CampaignPagePlacement {
-  id         String              @id @default(cuid())
-  pageId     String
-  page       CampaignPage        @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  name       String
-  code       String              @unique
-  source     String              @default("")
-  medium     String              @default("")
-  createdAt  DateTime            @default(now())
-  archivedAt DateTime?
-  events     CampaignPageEvent[]
-
-  @@index([pageId])
-}
-
-/// A visit or button click on a page. One visit per browser, page and UTC day.
-model CampaignPageEvent {
-  id          String                 @id @default(cuid())
-  pageId      String
-  page        CampaignPage           @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  placementId String?
-  placement   CampaignPagePlacement? @relation(fields: [placementId], references: [id], onDelete: SetNull)
-  /// visit | cta_click
-  kind        String
-  channel     String                 @default("")
-  visitorHash String                 @default("")
-  day         String                 @default("")
-  createdAt   DateTime               @default(now())
-
-  @@index([pageId, kind, createdAt])
-  @@index([pageId, day])
-}
-
-/// AI uses per owner, month ("2026-12") and kind (copy | image).
-model CampaignAiUsage {
-  id            String             @id @default(cuid())
-  ownerKey      String
-  creatorUserId String?
-  creatorUser   User?              @relation("CampaignAiUsageCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
-  workspaceId   String?
-  workspace     BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  month         String
-  kind          String
-  count         Int                @default(0)
-  updatedAt     DateTime           @updatedAt
-
-  @@unique([ownerKey, month, kind])
-}
-
-/// One bought extra page. available → held (page in review) → spent (page went live); back to available on rejection.
-model CampaignPageCredit {
-  id                String             @id @default(cuid())
-  ownerKey          String
-  creatorUserId     String?
-  creatorUser       User?              @relation("CampaignCreditCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
-  workspaceId       String?
-  workspace         BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  /// available | held | spent | refunded
-  status            String             @default("available")
-  /// Stripe Checkout session; one credit per payment.
-  checkoutSessionId String?            @unique
-  amountCents       Int                @default(0)
-  currency          String             @default("usd")
-  /// AI uses that came with this page and the longest run it allows, copied from settings at purchase.
-  aiCopy            Int                @default(0)
-  aiImages          Int                @default(0)
-  aiCopyUsed        Int                @default(0)
-  aiImagesUsed      Int                @default(0)
-  maxRunDays        Int                @default(30)
-  purchasedByUserId String             @default("")
-  page              CampaignPage?      @relation("CampaignPageCreditUse")
-  createdAt         DateTime           @default(now())
-  heldAt            DateTime?
-  spentAt           DateTime?
-
-  @@index([ownerKey, status])
 }

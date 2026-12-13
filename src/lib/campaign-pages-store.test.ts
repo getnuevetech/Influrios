@@ -11,7 +11,7 @@ import {
   type CampaignOwner,
 } from "./campaign-pages/store";
 import { saveCampaignPageSettings, saveCampaignPlanRow } from "./campaign-pages/settings";
-import { invalidateEntitlementCache } from "./entitlements-db";
+import { ensureLaunchEntitlements, invalidateEntitlementCache } from "./entitlements-db";
 
 async function dbReady(t: { skip: (msg?: string) => void }) {
   if (!process.env.DATABASE_URL) {
@@ -47,6 +47,7 @@ async function draft(owner: CampaignOwner, actor: string, name: string) {
 
 test("slot check, credits, downgrade and roles against Postgres", async (t) => {
   if (!(await dbReady(t))) return;
+  await ensureLaunchEntitlements();
   const before = await prisma.campaignPageSettings.findUnique({ where: { id: "default" } });
   await saveCampaignPageSettings({ ...(before ?? {}), enabled: true }, "test");
   try {
