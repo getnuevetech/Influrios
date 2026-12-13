@@ -10,7 +10,8 @@ import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
-import { getLandingContent } from "@/lib/marketing/content";
+import { fillCities, getLandingContent } from "@/lib/marketing/content";
+import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import { PairingCard, PlanDetails, VisualIconSvg } from "@/components/marketing/pairing-card";
 import { initialsOf } from "@/components/marketing/idea-pairing";
 import { compactCount, deliverableTiles, timelineSegments, timelineWeeks, whyBadges, type DeliverableTile } from "@/lib/marketing/pairing-visual";
@@ -112,6 +113,117 @@ function ExamplePhrase({ text }: { text: string }) {
 
 const TAG_SPOTS = ["bottom-[4%] left-[10%]", "bottom-[6%] left-[44%]", "bottom-[6%] right-[8%]"];
 
+const ROYAL = "#1F2BD3";
+const NAVY = "#0E1440";
+/** City labels on the intro photos: the top-left of each third. */
+const PIN_SPOTS = ["left-[1.5%]", "left-[34.8%]", "left-[68.2%]"];
+
+/** The three step icons from the approved design: a camera, a bowl, a chef's hat. */
+const STEP_ICONS = [
+  <svg key="camera" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke={NAVY} strokeWidth="2.6" strokeLinejoin="round" aria-hidden>
+    <rect x="5" y="11" width="21" height="18" rx="3" />
+    <path d="M26 17l9-5v16l-9-5z" />
+  </svg>,
+  <svg key="bowl" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke={NAVY} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M6 20h28a14 14 0 0 1-28 0z" />
+    <path d="M15 8c-1.5 2 1.5 3.5 0 6M20 7c-1.5 2 1.5 3.5 0 6M25 8c-1.5 2 1.5 3.5 0 6" />
+  </svg>,
+  <svg key="hat" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke={NAVY} strokeWidth="2.6" strokeLinejoin="round" aria-hidden>
+    <path d="M12 24c-4 0-7-3-7-7s3-7 7-7c1-3 4-5 8-5s7 2 8 5c4 0 7 3 7 7s-3 7-7 7v8H12z" />
+    <path d="M12 27h16" />
+  </svg>,
+];
+
+function Pin() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" />
+    </svg>
+  );
+}
+
+/**
+ * The intro before the form (approved design 2026-12-13): a royal-blue band, three cities on the hero photo,
+ * then the example collaboration. The example title and the cities in its steps change with each slide.
+ */
+async function Intro({ params }: { params: Params }) {
+  const content = await getLandingContent("global");
+  const intro = content.intro;
+  const slides = content.slides;
+  return (
+    <SliderGroup count={slides.length} intervalSeconds={content.intervalSeconds} className="bg-[#FBF5EE] text-[#0E1440]">
+      <div className="px-4 pb-8 pt-10 text-center text-white sm:px-6 sm:pt-12" style={{ background: ROYAL }}>
+        <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl xl:text-7xl">
+          {intro.headline}
+          {intro.headlineAccent ? <span className="block text-[#FFC48A]">{intro.headlineAccent}</span> : null}
+        </h1>
+        <p className="mx-auto mt-4 max-w-5xl text-lg leading-snug text-white/90 sm:text-xl">{intro.subheading}</p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
+          <Link href={introFormHref("/global-collab", params)} className="inline-flex items-center rounded-full bg-[#FFB878] px-10 py-4 text-xl font-bold shadow-lg shadow-black/20 transition hover:bg-[#FFC793]" style={{ color: NAVY }}>
+            {intro.ctaLabel}
+          </Link>
+          {intro.secondaryLabel ? (
+            <Link href="/global-collab?step=return" className="text-lg font-semibold text-white underline decoration-2 underline-offset-[6px]">
+              {intro.secondaryLabel}
+            </Link>
+          ) : null}
+        </div>
+      </div>
+      <div className="relative aspect-[16/9] w-full sm:aspect-[2.4/1] xl:aspect-[3.2/1]">
+        <SlideImages slides={slides} className="absolute inset-0" imgClassName="object-[center_30%]" />
+        <SlideSwitch
+          className="absolute inset-0"
+          items={slides.map((slide, index) => (
+            <div key={index} className="relative h-full w-full" aria-hidden>
+              {slide.tags.map((tag, spot) => (
+                <span key={tag} className={`absolute top-3 flex items-center gap-1.5 rounded-lg bg-black/55 px-2 py-1 text-sm font-bold text-white backdrop-blur-sm sm:top-5 sm:px-3 sm:text-xl ${PIN_SPOTS[spot] ?? ""}`}>
+                  <Pin />
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ))}
+        />
+        <SliderControls labels={slides.map((slide) => slide.alt)} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/40 px-3 py-1.5" />
+      </div>
+      <div className="mx-auto max-w-6xl px-4 py-10 text-center sm:px-6">
+        <p className="text-lg font-bold uppercase tracking-[0.12em]" style={{ color: ROYAL }}>
+          {intro.exampleLabel}
+        </p>
+        <SlideSwitch
+          items={slides.map((slide, index) => {
+            const example = intro.examples.length ? intro.examples[index % intro.examples.length]! : null;
+            return (
+              <div key={index}>
+                {example ? <p className="mt-2 font-display text-4xl font-extrabold tracking-tight sm:text-6xl">{example.title}</p> : null}
+                {intro.steps.length ? (
+                  <ol className="mt-8 flex flex-col items-center justify-center gap-5 md:flex-row md:gap-4">
+                    {intro.steps.map((step, position) => (
+                      <li key={position} className="flex items-center gap-4">
+                        {position ? (
+                          <span aria-hidden className="hidden px-4 text-3xl md:block" style={{ color: ROYAL }}>
+                            →
+                          </span>
+                        ) : null}
+                        <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-[#FDD8B5]">{STEP_ICONS[position % STEP_ICONS.length]}</span>
+                        <span className="text-left text-xl font-semibold leading-tight sm:text-2xl">
+                          <span className="block">{fillCities(step.title, slide.tags)}</span>
+                          {step.line ? <span className="block">{fillCities(step.line, slide.tags)}</span> : null}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : null}
+              </div>
+            );
+          })}
+        />
+        {intro.footnote ? <p className="mt-8 text-xl text-[#1E2550]">{intro.footnote}</p> : null}
+      </div>
+    </SliderGroup>
+  );
+}
+
 async function Entry({ error, params }: { error: string; params: Params }) {
   const content = await getLandingContent("global");
   const phrases = content.examples.length ? content.examples.map((example) => example.title) : ["One dish, three cities"];
@@ -121,6 +233,9 @@ async function Entry({ error, params }: { error: string; params: Params }) {
       <Brush className="-right-10 bottom-10 w-80" />
       <div className="relative mx-auto grid max-w-[90rem] gap-10 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,32rem)_1fr] lg:py-14">
         <div className="relative z-10 space-y-5">
+          <Link href={introHref("/global-collab", params)} className="inline-flex items-center gap-1.5 font-semibold text-white/90 underline-offset-4 hover:underline">
+            <span aria-hidden>←</span> Back
+          </Link>
           <h1 className="font-display text-5xl font-extrabold leading-[0.92] tracking-tight sm:text-6xl lg:text-7xl">
             {content.headline}
             {content.headlineAccent ? (
@@ -373,7 +488,11 @@ export default async function GlobalCollabPage({ searchParams }: { searchParams:
   const id = one(params, "r");
   const account = await currentMarketingAccount();
   const concept = id ? await conceptForOwner(id, { guestKeyHash: await guestKeyHash(), accountId: account?.id ?? null }) : null;
-  if (!concept) return <Entry error={id ? "This concept has expired or belongs to another browser. Start again." : error} params={params} />;
+  if (!concept) {
+    // The intro comes first; its button (?step=form), a form error, prefilled values or a lost result open the form.
+    if (showIntro(params)) return <Intro params={params} />;
+    return <Entry error={id ? "This concept has expired or belongs to another browser. Start again." : error} params={params} />;
+  }
 
   const { plan, report } = await conceptResult(concept);
   const saved = Boolean(concept.accountId && account && concept.accountId === account.id);

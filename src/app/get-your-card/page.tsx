@@ -17,6 +17,7 @@ import { resolveDefaultAvatar } from "@/lib/profile-media";
 import { getLandingContent, type LandingContent } from "@/lib/marketing/content";
 import { demoExamples } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
+import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import {
   actionBuildCard,
   actionConnectSocial,
@@ -381,6 +382,9 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
     );
   }
 
+  // The intro comes first; its button (?step=form), a form error or prefilled values open the form.
+  if (showIntro(params, ["member"])) return <Intro params={params} shortHost={shortHost} />;
+
   const ideasOn = settings.influencerIntakeEnabled;
   const { marketingSocialNetworks } = await import("@/lib/social-connect");
   const networks = settings.socialConnectEnabled ? await marketingSocialNetworks().catch(() => []) : [];
@@ -404,6 +408,9 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
         <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[30%] bg-[radial-gradient(60%_50%_at_60%_40%,#5B21B6_0%,transparent_70%)] opacity-70 lg:block" aria-hidden />
         <div className="relative mx-auto grid max-w-[90rem] items-center gap-10 px-4 pb-14 pt-10 sm:px-8 lg:min-h-[44rem] lg:grid-cols-[minmax(0,30rem)_1fr_19rem] lg:pb-16">
           <div className="space-y-5">
+            <Link href={introHref("/get-your-card", params)} className="inline-flex items-center gap-1.5 font-semibold text-white/90 underline-offset-4 hover:underline">
+              <span aria-hidden>←</span> Back
+            </Link>
             <h1 className="font-display text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-7xl">
               {content.headline}
               {content.headlineAccent ? <span className="block text-[#D7F53A]">{content.headlineAccent}</span> : null}
@@ -532,6 +539,124 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
           </div>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+const INDIGO = "#2B1C9B";
+
+/** Strip icons from the approved design: preview, save by email, publish. */
+const STRIP_ICONS = [
+  <svg key="eye" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke={INDIGO} strokeWidth="3.2" aria-hidden>
+    <path d="M3 24s8-13 21-13 21 13 21 13-8 13-21 13S3 24 3 24z" />
+    <circle cx="24" cy="24" r="6.5" />
+  </svg>,
+  <svg key="mail" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke={INDIGO} strokeWidth="3.2" strokeLinejoin="round" aria-hidden>
+    <rect x="5" y="10" width="38" height="28" rx="4" />
+    <path d="M6 13l18 14 18-14" />
+  </svg>,
+  <svg key="rocket" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke={INDIGO} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+    <path d="M28 8c6-3 12-3 12-3s0 6-3 12L26 28l-6-6z" />
+    <path d="M20 22l-7 1-5 5 8 2M26 28l-1 7-5 5-2-8" />
+    <circle cx="31" cy="17" r="3" />
+    <path d="M13 35l-5 5M17 38l-3 3M10 31l-3 3" />
+  </svg>,
+];
+
+/** The hand-drawn arrow from the "Example card" note to the card. */
+function NoteArrow() {
+  return (
+    <svg width="72" height="48" viewBox="0 0 72 48" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+      <path d="M66 4C62 26 40 38 8 40" />
+      <path d="M18 31L7 40l12 6" />
+    </svg>
+  );
+}
+
+/**
+ * The intro before the form (approved design 2026-12-13): an indigo hero with the example Cards (a woman and a
+ * man, changing on their own), then the Preview / Save by email / Publish strip.
+ */
+async function Intro({ params, shortHost }: { params: Params; shortHost: string }) {
+  const content = await getLandingContent("card");
+  const intro = content.intro;
+  const cards = intro.examples.map((example, index) => {
+    const handle = (example.subtitle || example.title).replace(/^@/, "").toLowerCase().replace(/[^a-z0-9._]/g, "") || `example${index + 1}`;
+    return {
+      name: handle.replace(/[._]/g, ""),
+      displayName: example.title,
+      platform: "INSTAGRAM",
+      handle,
+      avatarUrl: example.image,
+      specialty: example.tags[0] ?? "",
+      locationCity: example.tags[1] ?? "",
+      locationCountry: "",
+    };
+  });
+  return (
+    <div className="bg-white text-[#14104A]">
+      <SliderGroup
+        count={cards.length}
+        intervalSeconds={content.intervalSeconds}
+        className="relative overflow-hidden text-white"
+        style={{ background: "radial-gradient(60% 70% at 72% 40%, #4C2BD9 0%, transparent 65%), radial-gradient(50% 60% at 10% 90%, #3A1C9E 0%, transparent 60%), linear-gradient(135deg, #160A4A 0%, #22107A 55%, #1A0B5E 100%)" }}
+      >
+        <div className="relative mx-auto grid max-w-[90rem] items-center gap-10 px-4 py-12 sm:px-8 lg:min-h-[40rem] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:py-14">
+          <div className="space-y-6">
+            <h1 className="font-display text-6xl font-extrabold leading-[0.98] tracking-tight sm:text-7xl xl:text-[5.5rem]">
+              {intro.headline}
+              {intro.headlineAccent ? <span className="block">{intro.headlineAccent}</span> : null}
+            </h1>
+            <p className="max-w-2xl text-xl leading-snug text-white/90 sm:text-[1.75rem] sm:leading-snug">{intro.subheading}</p>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-4 pt-2">
+              <Link href={introFormHref("/get-your-card", params)} className="inline-flex items-center rounded-full bg-[#8DF0B6] px-10 py-4 text-xl font-bold text-[#14104A] shadow-lg shadow-black/25 transition hover:bg-[#A6F5C7]">
+                {intro.ctaLabel}
+              </Link>
+              {intro.secondaryLabel ? (
+                <Link href="/get-your-card?step=return" className="text-lg font-semibold text-white underline decoration-2 underline-offset-[6px]">
+                  {intro.secondaryLabel}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+          <figure className="relative mx-auto w-full max-w-[19rem] lg:mr-[30%]">
+            <SlideSwitch
+              items={cards.map((card) => (
+                <div key={card.name} className="drop-shadow-[0_25px_45px_rgba(76,43,217,0.6)]">
+                  <TemporaryCard card={card} shortHost={shortHost} qrSrc="/marketing/example-qr.svg" compact />
+                </div>
+              ))}
+            />
+            {intro.exampleLabel ? (
+              <figcaption className="mt-4 text-center text-lg text-white/90 lg:absolute lg:left-full lg:top-1/3 lg:ml-6 lg:mt-0 lg:w-40 lg:text-left xl:text-xl">
+                {intro.exampleLabel}
+                <span className="mt-1 hidden text-white/90 lg:block">
+                  <NoteArrow />
+                </span>
+              </figcaption>
+            ) : null}
+            <SliderControls labels={cards.map((card) => card.displayName)} className="mt-4 justify-center" />
+          </figure>
+        </div>
+      </SliderGroup>
+      {intro.steps.length ? (
+        <section className="bg-[#ECE8FB]" aria-label="How it works">
+          <ol className={`mx-auto grid max-w-[90rem] gap-6 px-4 py-8 sm:px-8 md:gap-0 ${intro.steps.length === 4 ? "md:grid-cols-4" : intro.steps.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+            {intro.steps.map((step, index) => (
+              <li key={index} className={`flex items-center justify-center gap-5 ${index ? "md:border-l md:border-[#C9C0EE]" : ""}`}>
+                <span className="shrink-0">{STRIP_ICONS[index % STRIP_ICONS.length]}</span>
+                <span>
+                  <span className="block font-display text-2xl font-bold sm:text-3xl" style={{ color: "#14104A" }}>
+                    {step.title}
+                  </span>
+                  {step.line ? <span className="block text-lg text-[#3B3670]">{step.line}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+      {intro.footnote ? <p className="mx-auto max-w-[90rem] px-4 py-6 text-center text-lg text-[#14104A] sm:px-8 sm:text-2xl">{intro.footnote}</p> : null}
     </div>
   );
 }

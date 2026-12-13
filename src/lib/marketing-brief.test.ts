@@ -109,10 +109,12 @@ describe("business page hero photos", () => {
 describe("business page intro", () => {
   const page = readFileSync("src/app/campaign-brief/page.tsx", "utf8");
   it("shows the intro first and opens the form on the same single-segment URL", () => {
-    assert.match(page, /if \(!id && !error && step !== "form"\) return <Intro params=\{params\} \/>/);
-    assert.match(page, /withUtm\(params, \{ step: "form" \}\)/);
+    assert.match(page, /if \(showIntro\(params\)\) return <Intro params=\{params\} \/>/);
+    assert.match(page, /introFormHref\("\/campaign-brief", params\)/);
+    // The intro copy is editable in admin; its built-in text lives with the other page defaults.
+    const content = readFileSync("src/lib/marketing/content.ts", "utf8");
     for (const text of ["From idea to introduction", "Build a brief", "Review influencer fit", "Request introductions", "Open a saved brief"]) {
-      assert.ok(page.includes(text), text);
+      assert.ok(content.includes(text), text);
     }
   });
   it("pairs each intro photo with an influencer of the example campaign's field", () => {

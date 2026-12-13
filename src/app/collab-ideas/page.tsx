@@ -16,6 +16,7 @@ import { ideaPairingProps } from "@/components/marketing/idea-pairing";
 import { photoPicker } from "@/lib/marketing/result-photos";
 import { resolveCountry } from "@/lib/countries";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
+import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import {
   actionFindIdeas,
   actionIdeasFinishSignup,
@@ -128,6 +129,83 @@ function ExampleTicket({ ticket }: { ticket: Ticket }) {
   );
 }
 
+const WINE = "#8E1C4F";
+
+/**
+ * The intro before the form (approved design 2026-12-13): cream page, photo hero cut on a diagonal, then an
+ * example collaboration whose photo and partner roles change with the hero photo.
+ */
+async function Intro({ params }: { params: Params }) {
+  const content = await getLandingContent("collab");
+  const intro = content.intro;
+  const slides = content.slides;
+  return (
+    <SliderGroup count={slides.length} intervalSeconds={content.intervalSeconds} className="bg-[#FDF4EC] text-[#14101A]">
+      <div className="relative overflow-hidden">
+        {/* Photo: under the text on phones, the right of the hero on wide screens, its left edge cut on a diagonal. */}
+        <div className="relative aspect-[4/3] w-full sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[64%]">
+          <SlideImages slides={slides} className="absolute inset-0 lg:[clip-path:polygon(24%_0,100%_0,100%_100%,0_100%)]" imgClassName="object-[center_30%]" />
+          <span aria-hidden className="absolute bottom-0 right-0 h-28 w-24 bg-[#F79A3E] sm:h-40 sm:w-32" style={{ clipPath: "polygon(100% 0, 100% 100%, 0 100%)" }} />
+          <SliderControls labels={slides.map((slide) => slide.alt)} className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/35 px-3 py-1.5 lg:left-auto lg:right-36 lg:translate-x-0" />
+        </div>
+        <div className="relative mx-auto max-w-[90rem] px-4 sm:px-6 lg:min-h-[36rem]">
+          <div className="max-w-[44rem] space-y-6 py-10 lg:py-20">
+            <h1 className="font-display text-5xl font-extrabold leading-[1] tracking-tight sm:text-6xl xl:text-[4rem]">
+              {intro.headline}
+              {intro.headlineAccent ? (
+                <span className="block" style={{ color: WINE }}>
+                  {intro.headlineAccent}
+                </span>
+              ) : null}
+            </h1>
+            <p className="max-w-xl text-xl leading-snug text-[#2B2430] sm:text-2xl">{intro.subheading}</p>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-4 pt-2">
+              <Link href={introFormHref("/collab-ideas", params)} className="inline-flex items-center rounded-full px-10 py-4 text-xl font-bold text-white shadow-lg shadow-[#8E1C4F]/25 transition hover:brightness-110" style={{ background: WINE }}>
+                {intro.ctaLabel}
+              </Link>
+              {intro.secondaryLabel ? (
+                <Link href="/collab-ideas?step=return" className="text-lg font-semibold underline decoration-2 underline-offset-[6px]" style={{ color: WINE }}>
+                  {intro.secondaryLabel}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="mx-auto max-w-[90rem] px-4 py-10 sm:px-6 lg:py-12">
+        <SlideSwitch
+          items={intro.examples.map((example, index) => (
+            <div key={index} className="grid items-center gap-8 md:grid-cols-[minmax(0,34rem)_1fr]">
+              {example.image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={example.image} alt="" className="aspect-[2/1] w-full rounded-2xl object-cover shadow-md" />
+              ) : (
+                <span className="hidden md:block" />
+              )}
+              <div>
+                <span className="inline-block rounded-full bg-[#FDDCBD] px-5 py-1.5 text-lg font-bold text-[#B4410F]">{intro.exampleLabel}</span>
+                <p className="mt-3 font-display text-4xl font-extrabold tracking-tight sm:text-5xl" style={{ color: WINE }}>
+                  {example.title}
+                </p>
+                <dl className="mt-5 space-y-3 text-lg sm:text-xl">
+                  {example.lines.map((line, row) => (
+                    <div key={row} className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                      {line.label ? <dt className="font-display font-bold">{line.label}</dt> : null}
+                      {line.label ? <span aria-hidden className="h-6 w-0.5 self-center bg-[#F79A3E]" /> : null}
+                      <dd className="text-[#2B2430]">{line.text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </div>
+          ))}
+        />
+        {intro.footnote ? <p className="mt-10 text-center text-lg text-[#2B2430]">{intro.footnote}</p> : null}
+      </div>
+    </SliderGroup>
+  );
+}
+
 async function Entry({ error, params }: { error: string; params: Params }) {
   const content = await getLandingContent("collab");
   const tickets: Ticket[] = content.examples.length
@@ -145,6 +223,9 @@ async function Entry({ error, params }: { error: string; params: Params }) {
       <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#3A0B4D]/70 to-transparent" aria-hidden />
       <div className="relative mx-auto grid max-w-[90rem] items-end gap-10 px-4 py-12 sm:px-6 lg:min-h-[40rem] lg:grid-cols-[minmax(0,44rem)_1fr] lg:py-16">
         <div className="relative z-10 space-y-6">
+          <Link href={introHref("/collab-ideas", params)} className="inline-flex items-center gap-1.5 font-semibold text-white/90 underline-offset-4 hover:underline">
+            <span aria-hidden>←</span> Back
+          </Link>
           <h1 className="font-display text-5xl font-extrabold leading-[0.92] tracking-tight drop-shadow-lg sm:text-6xl lg:text-[4.75rem]">
             {content.headline}
             {content.headlineAccent ? <span className="block text-[#D7F53A]">{content.headlineAccent}</span> : null}
@@ -328,7 +409,11 @@ export default async function CollabIdeasPage({ searchParams }: { searchParams: 
   const id = one(params, "r");
   const account = await currentMarketingAccount();
   const intake = id ? await intakeForOwner(id, { guestKeyHash: await guestKeyHash(), accountId: account?.id ?? null }) : null;
-  if (!intake) return <Entry error={id ? "These ideas have expired or belong to another browser. Search again." : error} params={params} />;
+  if (!intake) {
+    // The intro comes first; its button (?step=form), a form error, prefilled values or a lost result open the form.
+    if (showIntro(params)) return <Intro params={params} />;
+    return <Entry error={id ? "These ideas have expired or belong to another browser. Search again." : error} params={params} />;
+  }
 
   const input: IdeasInput = { platform: intake.platform as IdeasInput["platform"], handle: intake.handle, specialty: intake.specialty, country: intake.country, city: intake.city };
   const { result, report } = await ideasResult(intake);
