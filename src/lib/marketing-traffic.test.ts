@@ -128,3 +128,14 @@ describe("Marketing traffic: attribution wiring", () => {
     }
   });
 });
+
+describe("Marketing traffic: delete", () => {
+  it("asks to type delete and keeps channels that still have live links", () => {
+    const actions = readFileSync("src/app/admin/marketing/links/actions.ts", "utf8");
+    assert.match(actions, /export async function actionDeleteTrackedLink[\s\S]*confirmed\(formData\)/);
+    assert.match(actions, /export async function actionDeleteChannel[\s\S]*confirmed\(formData\)/);
+    const store = readFileSync("src/lib/marketing/traffic-store.ts", "utf8");
+    assert.match(store, /marketingTrackedLink\.count\(\{ where: \{ channelKey: key, archived: false \} \}\)/);
+    assert.match(store, /action: "marketing_channel_deleted"/);
+  });
+});
