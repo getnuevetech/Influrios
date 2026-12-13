@@ -731,7 +731,8 @@ model IntegrationProvider {
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
   countryRoutes PaymentCountryRoute[]
-  aiRoutes      AiFunctionRoute[]
+  aiRoutes      AiFunctionRoute[]     @relation("AiPrimary")
+  aiBackupRoutes AiFunctionRoute[]    @relation("AiSecondary")
   signatures    SignatureRequest[]
 
   @@unique([kind, code])
@@ -748,12 +749,48 @@ model PaymentCountryRoute {
 }
 
 /// Which AI provider serves a pipeline function. A null provider means the platform fallback.
+/// One AI function. The primary provider answers first; the secondary takes over when the primary fails or
+/// gives an answer that fails the function's check, and answers "Try another version" requests.
 model AiFunctionRoute {
-  functionKey String               @id
-  providerId  String?
-  provider    IntegrationProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
-  enabled     Boolean              @default(false)
-  updatedAt   DateTime             @updatedAt
+  functionKey         String               @id
+  providerId          String?
+  provider            IntegrationProvider? @relation("AiPrimary", fields: [providerId], references: [id], onDelete: SetNull)
+  /// Blank uses the provider's own model.
+  primaryModel        String               @default("")
+  secondaryProviderId String?
+  secondaryProvider   IntegrationProvider? @relation("AiSecondary", fields: [secondaryProviderId], references: [id], onDelete: SetNull)
+  /// Blank uses the provider's own model.
+  secondaryModel      String               @default("")
+  /// How long one AI may take before the next one takes over.
+  timeoutMs           Int                  @default(8000)
+  /// Longest answer, in tokens, where the provider needs a cap (Anthropic).
+  maxTokens           Int                  @default(400)
+  enabled             Boolean              @default(false)
+  updatedAt           DateTime             @updatedAt
+}
+
+/// One attempt by one AI on one function. Shows which AI does each task best and how often the secondary took over.
+model AiCallLog {
+  id           String   @id @default(cuid())
+  functionKey  String
+  providerId   String   @default("")
+  providerCode String   @default("")
+  model        String   @default("")
+  /// primary | secondary | test
+  role         String
+  /// ok | error | timeout | invalid
+  outcome      String
+  reason       String   @default("")
+  /// True when the secondary answered after the primary failed.
+  takeover     Boolean  @default(false)
+  /// True when the person asked for another version.
+  secondOption Boolean  @default(false)
+  latencyMs    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([functionKey, createdAt])
+  @@index([providerId, role, outcome, createdAt])
+  @@index([createdAt])
 }
 
 /// A signature request inside a collaboration. Queued is not signed.
