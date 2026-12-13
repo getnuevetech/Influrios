@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { prisma } from "@/lib/db";
-import { createTrackedLink, saveChannel, setTrackedLinkArchived } from "@/lib/marketing/traffic-store";
+import { createTrackedLink, deleteChannel, deleteTrackedLink, saveChannel, setTrackedLinkArchived } from "@/lib/marketing/traffic-store";
 
 const PATH = "/admin/marketing/links";
 
@@ -63,4 +63,30 @@ export async function actionSaveChannel(formData: FormData) {
   await audit(session.email, mode === "create" ? "marketing_channel_created" : "marketing_channel_updated", "MarketingChannel", result.key);
   revalidatePath(PATH);
   back({ saved: result.key, tab: "channels" });
+}
+
+function confirmed(formData: FormData) {
+  return String(formData.get("confirm") ?? "").trim().toLowerCase() === "delete";
+}
+
+export async function actionDeleteTrackedLink(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const id = String(formData.get("id") ?? "");
+  const view: Record<string, string> = formData.get("archived") === "1" ? { show: "archived" } : {};
+  if (!confirmed(formData)) back({ error: "Type delete in the box to delete the link.", ...view });
+  if (!(await deleteTrackedLink(id).catch(() => false))) back({ error: "That link no longer exists.", ...view });
+  await audit(session.email, "marketing_link_deleted", "MarketingTrackedLink", id);
+  revalidatePath(PATH);
+  back({ done: "deleted", ...view });
+}
+
+export async function actionDeleteChannel(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const key = String(formData.get("key") ?? "");
+  if (!confirmed(formData)) back({ error: "Type delete in the box to delete the channel.", tab: "channels" });
+  const result = await deleteChannel(key).catch(() => ({ ok: false as const, problem: "Could not delete the channel." }));
+  if (!result.ok) back({ error: `${key}: ${result.problem}`, tab: "channels" });
+  await audit(session.email, "marketing_channel_deleted", "MarketingChannel", key);
+  revalidatePath(PATH);
+  back({ deleted: key, tab: "channels" });
 }

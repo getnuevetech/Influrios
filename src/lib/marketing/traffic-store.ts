@@ -33,7 +33,11 @@ export type ChannelRow = ChannelDef & { sortOrder: number; active: boolean };
 export async function listChannels(): Promise<ChannelRow[]> {
   try {
     let rows = await prisma.marketingChannel.findMany({ orderBy: [{ sortOrder: "asc" }, { label: "asc" }] });
-    if (!rows.length) {
+    // The preset list is saved once. After an admin has deleted channels, an empty list stays empty.
+    const everDeleted = rows.length
+      ? true
+      : Boolean(await prisma.auditLog.findFirst({ where: { action: "marketing_channel_deleted" }, select: { id: true } }).catch(() => null));
+    if (!rows.length && !everDeleted) {
       await prisma.marketingChannel.createMany({
         data: DEFAULT_CHANNELS.map((channel, index) => ({ ...channel, sortOrder: (index + 1) * 10 })),
         skipDuplicates: true,
@@ -79,6 +83,17 @@ export async function saveChannel(input: ChannelInput, actor: string, mode: "cre
     await prisma.marketingChannel.update({ where: { key }, data: { ...rest, updatedBy: actor } });
   }
   return { ok: true as const, key };
+}
+
+/**
+ * Deletes a channel nobody posts any more. A channel with live links is kept until they are archived or
+ * deleted. Past visits keep their channel key and show it as their name.
+ */
+export async function deleteChannel(key: string) {
+  const live = await prisma.marketingTrackedLink.count({ where: { channelKey: key, archived: false } });
+  if (live) return { ok: false as const, problem: `Archive or delete its ${live} live ${live === 1 ? "link" : "links"} first.` };
+  const removed = await prisma.marketingChannel.deleteMany({ where: { key } });
+  return removed.count ? { ok: true as const } : { ok: false as const, problem: "That channel no longer exists." };
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +144,12 @@ export async function listTrackedLinks(options: { archived?: boolean } = {}) {
 
 export async function setTrackedLinkArchived(id: string, archived: boolean) {
   await prisma.marketingTrackedLink.update({ where: { id }, data: { archived } });
+}
+
+/** Deletes a link: its short version stops working. Visits it brought stay in the traffic numbers. */
+export async function deleteTrackedLink(id: string) {
+  const removed = await prisma.marketingTrackedLink.deleteMany({ where: { id } });
+  return removed.count > 0;
 }
 
 /** Short link target: the tracked page with its UTM tags. Archived and unknown codes return null. */

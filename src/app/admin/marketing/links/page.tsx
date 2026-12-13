@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
-import { actionArchiveTrackedLink, actionCreateTrackedLink, actionSaveChannel } from "@/app/admin/marketing/links/actions";
+import { actionArchiveTrackedLink, actionCreateTrackedLink, actionDeleteChannel, actionDeleteTrackedLink, actionSaveChannel } from "@/app/admin/marketing/links/actions";
 import { CopyTextButton } from "@/components/copy-text-button";
 import { hasPermission } from "@/lib/admin-auth";
 import { appOrigin } from "@/lib/marketing/store";
@@ -16,7 +16,7 @@ const label = "block text-sm font-semibold text-indigo";
 export default async function AdminTrackedLinksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ created?: string; error?: string; done?: string; saved?: string; show?: string }>;
+  searchParams: Promise<{ created?: string; error?: string; done?: string; saved?: string; deleted?: string; show?: string }>;
 }) {
   const session = await requireAdminPage("marketing");
   const canEdit = hasPermission(session, "marketing.edit");
@@ -44,6 +44,7 @@ export default async function AdminTrackedLinksPage({
         <p className="rounded-xl bg-[#EAF8F2] px-3 py-2 text-sm font-semibold text-[#087B5A]">Link made: {origin}{shortPath(params.created)}</p>
       ) : null}
       {params.saved ? <p className="rounded-xl bg-[#EAF8F2] px-3 py-2 text-sm font-semibold text-[#087B5A]">Channel saved: {params.saved}</p> : null}
+      {params.deleted ? <p className="rounded-xl bg-[#EAF8F2] px-3 py-2 text-sm font-semibold text-[#087B5A]">Channel deleted: {params.deleted}</p> : null}
       {params.done ? <p className="rounded-xl bg-[#EAF8F2] px-3 py-2 text-sm font-semibold text-[#087B5A]">Link {params.done}.</p> : null}
       {params.error ? <p className="rounded-xl bg-[#FDECEC] px-3 py-2 text-sm font-semibold text-[#B42318]">{params.error}</p> : null}
 
@@ -160,6 +161,12 @@ export default async function AdminTrackedLinksPage({
                               {showArchived ? "Restore" : "Archive"}
                             </button>
                           </form>
+                          <form action={actionDeleteTrackedLink} className="mt-2 flex items-center gap-1 text-xs">
+                            <input type="hidden" name="id" value={link.id} />
+                            <input type="hidden" name="archived" value={showArchived ? "1" : "0"} />
+                            <input name="confirm" placeholder="delete" aria-label="Type delete to confirm" className="w-16 rounded border border-border px-1" />
+                            <button type="submit" className="text-[#B42318] underline">Delete</button>
+                          </form>
                         </td>
                       ) : null}
                     </tr>
@@ -168,7 +175,7 @@ export default async function AdminTrackedLinksPage({
               </tbody>
             </table>
             <p className="mt-2 text-xs text-muted">
-              Visits, saved and signups count since the link was made, for its page, channel and campaign. An archived short link opens the home page.
+              Visits, saved and signups count since the link was made, for its page, channel and campaign. An archived or deleted short link opens the home page. Deleting a link keeps the visits it brought in Traffic.
             </p>
           </div>
         ) : (
@@ -180,11 +187,12 @@ export default async function AdminTrackedLinksPage({
         <h2 className="font-semibold text-indigo">Channels</h2>
         <p className="mt-1 text-sm text-muted">
           The key goes on links as utm_source. When someone shares a plain link, a visit from one of the listed sites still counts for that
-          channel. Hidden channels keep their numbers.
+          channel. Hidden channels keep their numbers. To delete one, type delete beside it; a channel with live links stays until they are archived or deleted.
         </p>
         <div className="mt-3 space-y-2">
           {channels.map((channel) => (
-            <form key={channel.key} action={actionSaveChannel} className="grid items-end gap-2 border-t border-border pt-2 md:grid-cols-[110px_1fr_110px_2fr_70px_80px_auto]">
+            <div key={channel.key} className="flex flex-wrap items-end gap-2 border-t border-border pt-2">
+            <form action={actionSaveChannel} className="grid flex-1 items-end gap-2 md:grid-cols-[110px_1fr_110px_2fr_70px_80px_auto]">
               <input type="hidden" name="mode" value="update" />
               <input type="hidden" name="key" value={channel.key} />
               <div className="text-sm">
@@ -216,6 +224,14 @@ export default async function AdminTrackedLinksPage({
                 <span />
               )}
             </form>
+            {canEdit ? (
+              <form action={actionDeleteChannel} className="flex items-center gap-1 pb-2 text-xs">
+                <input type="hidden" name="key" value={channel.key} />
+                <input name="confirm" placeholder="delete" aria-label="Type delete to confirm" className="w-16 rounded border border-border px-1" />
+                <button type="submit" className="text-[#B42318] underline">Delete</button>
+              </form>
+            ) : null}
+            </div>
           ))}
         </div>
         {canEdit ? (
