@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { brandNameFrom, brandPairings, draftBrief, parseBriefEdits, parseBriefInput, type BriefInput } from "./marketing/brief";
 import { CHALLENGE_PURPOSES } from "./marketing/codes";
 import { demoSeedSet, possibleCollaborations, type DemoProfile } from "./marketing/demo";
-import { briefHeroSlides, demoBriefExamples } from "./marketing/examples";
+import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor } from "./marketing/examples";
 import { categoryImageFor } from "./seed-data";
 
 const demos: DemoProfile[] = demoSeedSet().map((row, index) => ({ ...row, id: `d${index}`, status: "active" }));
@@ -103,5 +103,28 @@ describe("business page hero photos", () => {
     );
     assert.equal(slides[0].image, "/uploads/phone.jpg");
     assert.equal(slides[1].image, categoryImageFor("food"));
+  });
+});
+
+describe("business page intro", () => {
+  const page = readFileSync("src/app/campaign-brief/page.tsx", "utf8");
+  it("shows the intro first and opens the form on the same single-segment URL", () => {
+    assert.match(page, /if \(!id && !error && step !== "form"\) return <Intro params=\{params\} \/>/);
+    assert.match(page, /withUtm\(params, \{ step: "form" \}\)/);
+    for (const text of ["From idea to introduction", "Build a brief", "Review influencer fit", "Request introductions", "Open a saved brief"]) {
+      assert.ok(page.includes(text), text);
+    }
+  });
+  it("pairs each intro photo with an influencer of the example campaign's field", () => {
+    const briefs = demoBriefExamples(demos, 4);
+    const slides = briefHeroSlides(briefs, [], influencerPhotoFor);
+    briefs.forEach((brief, index) => assert.equal(slides[index].image, influencerPhotoFor(brief.specialty)));
+    assert.equal(influencerPhotoFor("tech"), "/demo/creators/creator-jordan.jpg");
+    assert.equal(influencerPhotoFor("food"), categoryImageFor("food"));
+  });
+  it("gives every example campaign a name and three tags", () => {
+    assert.deepEqual(campaignCard({ specialty: "tech" }), { campaign: "Launch a new tech product", tags: ["Tech reviewers", "Short videos", "Product review"] });
+    const other = campaignCard({ specialty: "pets" });
+    assert.ok(other.campaign.length > 0 && other.tags.length === 3);
   });
 });

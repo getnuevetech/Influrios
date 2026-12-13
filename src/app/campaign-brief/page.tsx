@@ -17,7 +17,7 @@ import { whyBadges } from "@/lib/marketing/pairing-visual";
 import { VisualIconSvg } from "@/components/marketing/pairing-card";
 import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
-import { briefHeroSlides, demoBriefExamples, type BriefExample } from "@/lib/marketing/examples";
+import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, type BriefExample } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import {
   actionBriefFinishSignup,
@@ -144,6 +144,174 @@ function Headline({ headline, accent }: { headline: string; accent: string }) {
   );
 }
 
+const UTM_KEYS = ["utm_source", "utm_campaign", "utm_medium"] as const;
+
+/** Campaign links keep their UTM tags from the intro to the form and back. */
+function withUtm(params: Params, base: Record<string, string>) {
+  const query = new URLSearchParams(base);
+  for (const key of UTM_KEYS) if (one(params, key)) query.set(key, one(params, key));
+  const text = query.toString();
+  return `/campaign-brief${text ? `?${text}` : ""}`;
+}
+
+const formHref = (params: Params) => withUtm(params, { step: "form" });
+const introHref = (params: Params) => withUtm(params, {});
+
+const INTRO_STEPS: { title: string; line: string; icon: React.ReactNode }[] = [
+  {
+    title: "Build a brief",
+    line: "Set your goal and market.",
+    icon: (
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden>
+        <rect x="6" y="6" width="40" height="50" rx="8" stroke="#0E7C70" strokeWidth="4" />
+        <path d="M15 20h22M15 29h22M15 38h12" stroke="#0E7C70" strokeWidth="4" strokeLinecap="round" />
+        <path d="M34 52l3-10 16-16a4.2 4.2 0 0 1 6 6L43 48z" fill="#F8C146" stroke="#F6B23A" strokeWidth="2" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    title: "Review influencer fit",
+    line: "Explore profiles that fit your brief.",
+    icon: (
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden>
+        <circle cx="18" cy="19" r="7" fill="#0E7C70" />
+        <path d="M4 46c0-9 6-15 14-15 5 0 9 2 11 5-3 3-5 6-5 10z" fill="#0E7C70" />
+        <circle cx="35" cy="14" r="8" fill="#0E7C70" />
+        <path d="M22 44c1-11 7-18 15-18 6 0 10 3 12 7-7 1-12 6-13 11z" fill="#0E7C70" />
+        <circle cx="47" cy="43" r="9" stroke="#F6B23A" strokeWidth="4.5" />
+        <path d="M54 50l7 7" stroke="#F6B23A" strokeWidth="5" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    title: "Request introductions",
+    line: "Send your brief to Influrios for review.",
+    icon: (
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden>
+        <path d="M58 6L6 27l20 9 9 21z" stroke="#0E7C70" strokeWidth="4.5" strokeLinejoin="round" />
+        <path d="M58 6L26 36" stroke="#0E7C70" strokeWidth="4.5" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+];
+
+/** The intro before the form (approved design): an auto-playing photo hero with a matching example campaign, then the three steps. */
+async function Intro({ params }: { params: Params }) {
+  const content = await getLandingContent("brief");
+  const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
+  const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
+  // Each photo shows an influencer of its own example campaign's field, so the two always slide together and match.
+  const heroSlides = briefHeroSlides(examples, content.slides, influencerPhotoFor);
+  return (
+    <>
+      <SliderGroup count={heroSlides.length} intervalSeconds={content.intervalSeconds} className="relative overflow-hidden bg-[#062F34] text-white">
+        {/* Photo: below the text on phones, filling the right of the hero on wide screens. */}
+        <div className="relative aspect-[4/3] w-full sm:aspect-[16/9] lg:absolute lg:inset-y-0 lg:right-0 lg:aspect-auto lg:w-[58%]">
+          <SlideImages slides={heroSlides} className="absolute inset-0" imgClassName="object-[50%_22%]" />
+        </div>
+        {/* The teal panel with its curved edge, over the photo's left side. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 hidden w-[53%] bg-[#0B5257] lg:block"
+          style={{ clipPath: "ellipse(100% 140% at 0% 40%)" }}
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 hidden w-[50%] bg-[linear-gradient(160deg,#062F34_0%,#073B3F_60%,#0A4A4C_100%)] lg:block"
+          style={{ clipPath: "ellipse(100% 140% at 0% 40%)" }}
+        />
+        <div className="relative mx-auto grid max-w-[90rem] px-4 sm:px-6 lg:min-h-[36rem] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="order-first space-y-6 py-10 lg:py-20">
+            <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow sm:text-6xl xl:text-[4rem]">
+              {content.headlineAccent ? (
+                <>
+                  {content.headline}
+                  <br />
+                  <span className="text-[#F8C146]">{content.headlineAccent}</span>
+                </>
+              ) : (
+                <Headline headline={content.headline} accent="" />
+              )}
+            </h1>
+            <p className="max-w-xl text-xl leading-snug text-white/90 sm:text-2xl">{content.subheading}</p>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-4 pt-2">
+              <Link href={formHref(params)} className={`inline-flex items-center gap-2 text-xl ${AMBER} !px-8 !py-4`}>
+                {content.ctaLabel}
+                <span aria-hidden>→</span>
+              </Link>
+              <Link href="/campaign-brief?step=return" className="text-lg font-semibold text-white underline decoration-2 underline-offset-[6px]">
+                Open a saved brief
+              </Link>
+            </div>
+          </div>
+          <div className="relative hidden items-end justify-end pb-10 lg:flex">
+            <div className="w-full max-w-md rounded-2xl bg-[#FFF8EA] px-6 py-4 text-[#0B2E33] shadow-2xl shadow-black/30">
+              <SlideSwitch
+                items={examples.map((brief) => {
+                  const card = campaignCard(brief);
+                  return (
+                    <div key={brief.key}>
+                      <p className="flex items-center gap-2 font-bold">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8C146]">
+                          <VisualIconSvg name="spark" size={14} />
+                        </span>
+                        {content.examplesTitle}
+                      </p>
+                      <p className="mt-1 font-display text-2xl font-extrabold leading-tight">{card.campaign}</p>
+                      <p className="mt-1 text-[#2B4A4E]">{card.tags.join(" · ")}</p>
+                    </div>
+                  );
+                })}
+              />
+            </div>
+          </div>
+        </div>
+        <div className="relative mx-auto max-w-[90rem] px-4 pb-8 sm:px-6 lg:hidden">
+          <div className="rounded-2xl bg-[#FFF8EA] px-5 py-4 text-[#0B2E33] shadow-2xl shadow-black/30">
+            <SlideSwitch
+              items={examples.map((brief) => {
+                const card = campaignCard(brief);
+                return (
+                  <div key={brief.key}>
+                    <p className="font-bold">{content.examplesTitle}</p>
+                    <p className="mt-1 font-display text-xl font-extrabold leading-tight">{card.campaign}</p>
+                    <p className="mt-1 text-sm text-[#2B4A4E]">{card.tags.join(" · ")}</p>
+                  </div>
+                );
+              })}
+            />
+          </div>
+        </div>
+        <SliderControls labels={heroSlides.map((slide) => slide.alt)} className="absolute right-4 top-4 rounded-full bg-black/35 px-3 py-1.5" />
+      </SliderGroup>
+      <section className="bg-[#FBF3E4] text-[#0B2E33]" aria-labelledby="brief-how">
+        <div className="mx-auto max-w-[90rem] px-4 py-14 sm:px-6">
+          <h2 id="brief-how" className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">
+            From idea to introduction
+          </h2>
+          <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-0">
+            {INTRO_STEPS.map((step, index) => (
+              <li key={step.title} className={`flex items-center gap-5 ${index ? "md:border-l md:border-[#E7D3AE] md:pl-8" : ""} md:pr-6`}>
+                <span className="shrink-0">{step.icon}</span>
+                <span>
+                  <span className="block font-display text-2xl font-bold">{step.title}</span>
+                  <span className="mt-1 block text-lg text-[#2B4A4E]">{step.line}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-12">
+            <Link href={formHref(params)} className={`inline-flex items-center gap-2 text-lg ${AMBER}`}>
+              {content.ctaLabel}
+              <span aria-hidden>→</span>
+            </Link>
+          </p>
+        </div>
+      </section>
+    </>
+  );
+}
+
 async function Entry({ error, params }: { error: string; params: Params }) {
   const content = await getLandingContent("brief");
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
@@ -155,10 +323,13 @@ async function Entry({ error, params }: { error: string; params: Params }) {
       <AmberSweep className="top-[30%]" />
       <div className="relative mx-auto grid max-w-[90rem] items-start gap-10 px-4 pb-8 pt-10 sm:px-6 lg:grid-cols-2 lg:pt-12">
         <div className="space-y-5">
+          <Link href={introHref(params)} className="inline-flex items-center gap-1.5 font-semibold text-white/90 underline-offset-4 hover:underline">
+            <span aria-hidden>←</span> Back
+          </Link>
           <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow sm:text-6xl">
-            <Headline headline={content.headline} accent={content.headlineAccent} />
+            <Headline headline="Build your influencer" accent="campaign" />
           </h1>
-          <p className="text-xl text-white/90 sm:text-2xl">{content.subheading}</p>
+          <p className="text-xl text-white/90 sm:text-2xl">Turn your goals into a brief you can review and share.</p>
           <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
             {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
               <input key={key} type="hidden" name={key} value={one(params, key)} />
@@ -251,7 +422,7 @@ async function Entry({ error, params }: { error: string; params: Params }) {
             <SlideSwitch
               items={examples.map((brief) => (
                 <div key={brief.key} className="space-y-3">
-                  <span className="inline-block rounded-lg bg-[#CDEFE7] px-3 py-1 text-base font-bold text-[#0B2E33]">{content.examplesTitle}</span>
+                  <span className="inline-block rounded-lg bg-[#CDEFE7] px-3 py-1 text-base font-bold text-[#0B2E33]">Example brief</span>
                   <h2 className="font-display text-3xl font-bold leading-tight">{brief.title}</h2>
                   <dl className="divide-y divide-[#DCE7E5] border-t border-[#DCE7E5]">
                     {brief.rows.map(([term, text]) => (
@@ -793,7 +964,11 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
   const id = one(params, "r");
   const account = await currentMarketingAccount();
   const draft = id ? await draftForOwner(id, { guestKeyHash: await guestKeyHash(), accountId: account?.id ?? null }) : null;
-  if (!draft) return <Entry error={id ? "This brief has expired or belongs to another browser. Build it again." : error} params={params} />;
+  if (!draft) {
+    // The intro comes first; "Build my campaign brief" (?step=form), a form error or a lost brief opens the form.
+    if (!id && !error && step !== "form") return <Intro params={params} />;
+    return <Entry error={id ? "This brief has expired or belongs to another browser. Build it again." : error} params={params} />;
+  }
   const saved = Boolean(draft.accountId && account && draft.accountId === account.id);
 
   const view = one(params, "view");
