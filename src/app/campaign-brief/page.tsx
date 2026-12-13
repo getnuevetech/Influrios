@@ -19,6 +19,7 @@ import { getLandingContent } from "@/lib/marketing/content";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, type BriefExample } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
+import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import {
   actionBriefFinishSignup,
   actionBriefReturnSignIn,
@@ -144,23 +145,12 @@ function Headline({ headline, accent }: { headline: string; accent: string }) {
   );
 }
 
-const UTM_KEYS = ["utm_source", "utm_campaign", "utm_medium"] as const;
+const formHref = (params: Params) => introFormHref("/campaign-brief", params);
+const introBackHref = (params: Params) => introHref("/campaign-brief", params);
 
-/** Campaign links keep their UTM tags from the intro to the form and back. */
-function withUtm(params: Params, base: Record<string, string>) {
-  const query = new URLSearchParams(base);
-  for (const key of UTM_KEYS) if (one(params, key)) query.set(key, one(params, key));
-  const text = query.toString();
-  return `/campaign-brief${text ? `?${text}` : ""}`;
-}
-
-const formHref = (params: Params) => withUtm(params, { step: "form" });
-const introHref = (params: Params) => withUtm(params, {});
-
-const INTRO_STEPS: { title: string; line: string; icon: React.ReactNode }[] = [
+/** Step icons from the approved design, in order; admin edits the step text. */
+const INTRO_ICONS: { icon: React.ReactNode }[] = [
   {
-    title: "Build a brief",
-    line: "Set your goal and market.",
     icon: (
       <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden>
         <rect x="6" y="6" width="40" height="50" rx="8" stroke="#0E7C70" strokeWidth="4" />
@@ -170,8 +160,6 @@ const INTRO_STEPS: { title: string; line: string; icon: React.ReactNode }[] = [
     ),
   },
   {
-    title: "Review influencer fit",
-    line: "Explore profiles that fit your brief.",
     icon: (
       <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden>
         <circle cx="18" cy="19" r="7" fill="#0E7C70" />
@@ -184,8 +172,6 @@ const INTRO_STEPS: { title: string; line: string; icon: React.ReactNode }[] = [
     ),
   },
   {
-    title: "Request introductions",
-    line: "Send your brief to Influrios for review.",
     icon: (
       <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden>
         <path d="M58 6L6 27l20 9 9 21z" stroke="#0E7C70" strokeWidth="4.5" strokeLinejoin="round" />
@@ -198,6 +184,7 @@ const INTRO_STEPS: { title: string; line: string; icon: React.ReactNode }[] = [
 /** The intro before the form (approved design): an auto-playing photo hero with a matching example campaign, then the three steps. */
 async function Intro({ params }: { params: Params }) {
   const content = await getLandingContent("brief");
+  const intro = content.intro;
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
   const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
   // Each photo shows an influencer of its own example campaign's field, so the two always slide together and match.
@@ -223,25 +210,27 @@ async function Intro({ params }: { params: Params }) {
         <div className="relative mx-auto grid max-w-[90rem] px-4 sm:px-6 lg:min-h-[36rem] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           <div className="order-first space-y-6 py-10 lg:py-20">
             <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow sm:text-6xl xl:text-[4rem]">
-              {content.headlineAccent ? (
+              {intro.headlineAccent ? (
                 <>
-                  {content.headline}
+                  {intro.headline}
                   <br />
-                  <span className="text-[#F8C146]">{content.headlineAccent}</span>
+                  <span className="text-[#F8C146]">{intro.headlineAccent}</span>
                 </>
               ) : (
-                <Headline headline={content.headline} accent="" />
+                <Headline headline={intro.headline} accent="" />
               )}
             </h1>
-            <p className="max-w-xl text-xl leading-snug text-white/90 sm:text-2xl">{content.subheading}</p>
+            <p className="max-w-xl text-xl leading-snug text-white/90 sm:text-2xl">{intro.subheading}</p>
             <div className="flex flex-wrap items-center gap-x-8 gap-y-4 pt-2">
               <Link href={formHref(params)} className={`inline-flex items-center gap-2 text-xl ${AMBER} !px-8 !py-4`}>
-                {content.ctaLabel}
+                {intro.ctaLabel}
                 <span aria-hidden>→</span>
               </Link>
-              <Link href="/campaign-brief?step=return" className="text-lg font-semibold text-white underline decoration-2 underline-offset-[6px]">
-                Open a saved brief
-              </Link>
+              {intro.secondaryLabel ? (
+                <Link href="/campaign-brief?step=return" className="text-lg font-semibold text-white underline decoration-2 underline-offset-[6px]">
+                  {intro.secondaryLabel}
+                </Link>
+              ) : null}
             </div>
           </div>
           <div className="relative hidden items-end justify-end pb-10 lg:flex">
@@ -255,7 +244,7 @@ async function Intro({ params }: { params: Params }) {
                         <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8C146]">
                           <VisualIconSvg name="spark" size={14} />
                         </span>
-                        {content.examplesTitle}
+                        {intro.exampleLabel}
                       </p>
                       <p className="mt-1 font-display text-2xl font-extrabold leading-tight">{card.campaign}</p>
                       <p className="mt-1 text-[#2B4A4E]">{card.tags.join(" · ")}</p>
@@ -273,7 +262,7 @@ async function Intro({ params }: { params: Params }) {
                 const card = campaignCard(brief);
                 return (
                   <div key={brief.key}>
-                    <p className="font-bold">{content.examplesTitle}</p>
+                    <p className="font-bold">{intro.exampleLabel}</p>
                     <p className="mt-1 font-display text-xl font-extrabold leading-tight">{card.campaign}</p>
                     <p className="mt-1 text-sm text-[#2B4A4E]">{card.tags.join(" · ")}</p>
                   </div>
@@ -284,15 +273,17 @@ async function Intro({ params }: { params: Params }) {
         </div>
         <SliderControls labels={heroSlides.map((slide) => slide.alt)} className="absolute right-4 top-4 rounded-full bg-black/35 px-3 py-1.5" />
       </SliderGroup>
-      <section className="bg-[#FBF3E4] text-[#0B2E33]" aria-labelledby="brief-how">
+      <section className="bg-[#FBF3E4] text-[#0B2E33]">
         <div className="mx-auto max-w-[90rem] px-4 py-14 sm:px-6">
-          <h2 id="brief-how" className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">
-            From idea to introduction
-          </h2>
-          <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-0">
-            {INTRO_STEPS.map((step, index) => (
-              <li key={step.title} className={`flex items-center gap-5 ${index ? "md:border-l md:border-[#E7D3AE] md:pl-8" : ""} md:pr-6`}>
-                <span className="shrink-0">{step.icon}</span>
+          {intro.stepsTitle ? (
+            <h2 id="brief-how" className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">
+              {intro.stepsTitle}
+            </h2>
+          ) : null}
+          <ol className={`grid gap-8 md:gap-0 ${intro.stepsTitle ? "mt-10" : ""} ${intro.steps.length === 4 ? "md:grid-cols-4" : intro.steps.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`} aria-label={intro.stepsTitle || "How it works"}>
+            {intro.steps.map((step, index) => (
+              <li key={index} className={`flex items-center gap-5 ${index ? "md:border-l md:border-[#E7D3AE] md:pl-8" : ""} md:pr-6`}>
+                <span className="shrink-0">{INTRO_ICONS[index % INTRO_ICONS.length]!.icon}</span>
                 <span>
                   <span className="block font-display text-2xl font-bold">{step.title}</span>
                   <span className="mt-1 block text-lg text-[#2B4A4E]">{step.line}</span>
@@ -300,12 +291,6 @@ async function Intro({ params }: { params: Params }) {
               </li>
             ))}
           </ol>
-          <p className="mt-12">
-            <Link href={formHref(params)} className={`inline-flex items-center gap-2 text-lg ${AMBER}`}>
-              {content.ctaLabel}
-              <span aria-hidden>→</span>
-            </Link>
-          </p>
         </div>
       </section>
     </>
@@ -323,7 +308,7 @@ async function Entry({ error, params }: { error: string; params: Params }) {
       <AmberSweep className="top-[30%]" />
       <div className="relative mx-auto grid max-w-[90rem] items-start gap-10 px-4 pb-8 pt-10 sm:px-6 lg:grid-cols-2 lg:pt-12">
         <div className="space-y-5">
-          <Link href={introHref(params)} className="inline-flex items-center gap-1.5 font-semibold text-white/90 underline-offset-4 hover:underline">
+          <Link href={introBackHref(params)} className="inline-flex items-center gap-1.5 font-semibold text-white/90 underline-offset-4 hover:underline">
             <span aria-hidden>←</span> Back
           </Link>
           <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow sm:text-6xl">
@@ -966,7 +951,7 @@ export default async function CampaignBriefPage({ searchParams }: { searchParams
   const draft = id ? await draftForOwner(id, { guestKeyHash: await guestKeyHash(), accountId: account?.id ?? null }) : null;
   if (!draft) {
     // The intro comes first; "Build my campaign brief" (?step=form), a form error or a lost brief opens the form.
-    if (!id && !error && step !== "form") return <Intro params={params} />;
+    if (showIntro(params)) return <Intro params={params} />;
     return <Entry error={id ? "This brief has expired or belongs to another browser. Build it again." : error} params={params} />;
   }
   const saved = Boolean(draft.accountId && account && draft.accountId === account.id);

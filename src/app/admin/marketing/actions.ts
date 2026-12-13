@@ -106,7 +106,7 @@ export async function actionTestMarketingEmail(formData: FormData) {
 /** Saves one landing page's copy, slides and examples (Marketing › Landing pages). */
 export async function actionSaveLandingContent(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
-  const { isLandingPageKey, normalizeContent, parseExampleLines, saveLandingContent, slidesFromRows, MAX_SLIDES } = await import("@/lib/marketing/content");
+  const { introFromForm, isLandingPageKey, normalizeContent, parseExampleLines, saveLandingContent, slidesFromRows, MAX_SLIDES } = await import("@/lib/marketing/content");
   const { saveUploadedImage } = await import("@/lib/cms");
   const page = String(formData.get("page") ?? "");
   if (!isLandingPageKey(page)) back("/admin/marketing/pages", { error: "Unknown page." });
@@ -126,6 +126,16 @@ export async function actionSaveLandingContent(formData: FormData) {
   } catch (error) {
     back("/admin/marketing/pages", { error: error instanceof Error ? error.message : "Could not save the image.", page });
   }
+  // Intro example photos: an upload wins over the typed path.
+  const introImages: string[] = [];
+  try {
+    for (let index = 0; index < MAX_SLIDES; index += 1) {
+      const uploaded = await saveUploadedImage(formData.get(`intro_ex${index}_file`));
+      introImages.push(uploaded ?? String(formData.get(`intro_ex${index}_image`) ?? ""));
+    }
+  } catch (error) {
+    back("/admin/marketing/pages", { error: error instanceof Error ? error.message : "Could not save the image.", page });
+  }
   const slides = slidesFromRows(rows);
   if (!slides.length) back("/admin/marketing/pages", { error: "Keep at least one slide with an image.", page });
   const content = normalizeContent(page, {
@@ -137,6 +147,7 @@ export async function actionSaveLandingContent(formData: FormData) {
     ctaLabel: formData.get("ctaLabel"),
     examplesTitle: formData.get("examplesTitle"),
     examples: parseExampleLines(String(formData.get("examples") ?? "")),
+    intro: introFromForm(page, (key) => String(formData.get(key) ?? ""), introImages),
   });
   await saveLandingContent(page, content, session.email);
   revalidatePath("/admin/marketing/pages");
