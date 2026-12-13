@@ -3954,3 +3954,25 @@ model MarketingTrackedLink {
 
   @@index([page, channelKey, campaign])
 }
+
+/// Campaign Pages: one row, edited in Admin > Marketing > Campaign pages. Plan limits and prices live on the plans.
+model CampaignPageSettings {
+  id                  String   @id @default("default")
+  /// Master switch for every account. Off hides the feature and refuses every action; no data is deleted.
+  enabled             Boolean  @default(false)
+  /// ai | manual
+  approvalMode        String   @default("ai")
+  /// Shown to people as the usual review time. A page AI has not decided by then goes to the manual queue.
+  reviewTargetMinutes Int      @default(15)
+  /// The longest run one extra (bought) page may have.
+  extraMaxRunDays     Int      @default(30)
+  /// AI uses that come with each extra page, used after the plan's monthly ones.
+  extraAiCopy         Int      @default(10)
+  extraAiImages       Int      @default(5)
+  /// Days an unused draft or AI image is kept before it is deleted.
+  imageRetentionDays  Int      @default(30)
+  /// Hosts a page's button may never link to, one per entry (for example "bad.example").
+  blockedHosts        String[] @default([])
+  updatedBy           String   @default("")
+  updatedAt           DateTime @updatedAt
+}

@@ -19,6 +19,14 @@ export type BusinessEntitlements = {
   agencyWorkspace: boolean;
   /** Collab OS P3 — custom milestone schedules (requires influencer accept) */
   customMilestones: boolean;
+  /** Campaign Pages for the workspace. A missing row or a limit of 0 means no new pages. */
+  campaignPages: boolean;
+  /** Pages in review, scheduled or live at once, shared by the whole workspace. */
+  campaignPagesMax: number;
+  campaignPagesAiCopyMonthly: number;
+  campaignPagesAiImageMonthly: number;
+  /** Price of one extra page, in cents. 0 means extra pages are not for sale on this plan. */
+  campaignPageExtraPriceCents: number;
 };
 
 export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlements> = {
@@ -34,6 +42,11 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     intelligence: false,
     agencyWorkspace: false,
     customMilestones: false,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    campaignPageExtraPriceCents: 0,
   },
   BUSINESS_PRO: {
     shortlistMax: 100,
@@ -47,6 +60,11 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     intelligence: true,
     agencyWorkspace: false,
     customMilestones: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    campaignPageExtraPriceCents: 0,
   },
   AGENCY: {
     shortlistMax: 500,
@@ -60,6 +78,11 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     intelligence: true,
     agencyWorkspace: true,
     customMilestones: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    campaignPageExtraPriceCents: 0,
   },
 };
 
@@ -83,12 +106,21 @@ export const EMPTY_BUSINESS_ENTITLEMENTS: BusinessEntitlements = {
   intelligence: false,
   agencyWorkspace: false,
   customMilestones: false,
+  campaignPages: false,
+  campaignPagesMax: 0,
+  campaignPagesAiCopyMonthly: 0,
+  campaignPagesAiImageMonthly: 0,
+  campaignPageExtraPriceCents: 0,
 };
 
 const BUSINESS_INT_FIELDS = {
   "business.shortlist.max": "shortlistMax",
   "business.inquiry.max": "inquiryMaxPerMonth",
   "business.team_seats.max": "teamSeats",
+  "business.campaign_pages.max": "campaignPagesMax",
+  "business.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
+  "business.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
+  "business.campaign_pages.extra_price_cents": "campaignPageExtraPriceCents",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
 
 const BUSINESS_BOOL_FIELDS = {
@@ -100,6 +132,7 @@ const BUSINESS_BOOL_FIELDS = {
   "business.intelligence": "intelligence",
   "business.agency_workspace": "agencyWorkspace",
   "business.custom_milestones": "customMilestones",
+  "business.campaign_pages.enabled": "campaignPages",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
 
 export const BUSINESS_FEATURE_KEYS = [
@@ -114,6 +147,11 @@ export const BUSINESS_FEATURE_KEYS = [
   "business.intelligence",
   "business.agency_workspace",
   "business.custom_milestones",
+  "business.campaign_pages.enabled",
+  "business.campaign_pages.max",
+  "business.campaign_pages.ai_copy.monthly",
+  "business.campaign_pages.ai_image.monthly",
+  "business.campaign_pages.extra_price_cents",
 ] as const;
 
 export type BusinessFeatureKey = (typeof BUSINESS_FEATURE_KEYS)[number];
