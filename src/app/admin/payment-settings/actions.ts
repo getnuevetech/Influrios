@@ -447,3 +447,23 @@ export async function actionResetNonUsCountries(formData: FormData) {
     `/admin/payment-settings?section=routes&saved=${encodeURIComponent(`provider settings cleared on ${cleared} countr${cleared === 1 ? "y" : "ies"}`)}`,
   );
 }
+
+/** Move paid mentorship and campaign page fees that are still in the main account to Operations. */
+export async function actionMoveOwingOneOffFees() {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { moveOneOffFee, oneOffFeesOwing } = await import("@/lib/one-off-payments");
+  const owing = await oneOffFeesOwing();
+  let moved = 0;
+  let failed = 0;
+  for (const row of owing) {
+    const result = await moveOneOffFee(row).catch((error: unknown) => ({ ok: false as const, error: String(error) }));
+    if (result.ok) moved += 1;
+    else failed += 1;
+  }
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "one_off_fees.move", objectType: "MoneyMovement", objectId: "operations", after: { moved, failed } } })
+    .catch(() => undefined);
+  revalidatePath("/admin/payment-settings");
+  const note = failed ? `moved ${moved} fee${moved === 1 ? "" : "s"}; ${failed} could not move yet` : `moved ${moved} fee${moved === 1 ? "" : "s"} to Operations`;
+  redirect(`/admin/payment-settings?section=providers&saved=${encodeURIComponent(note)}`);
+}

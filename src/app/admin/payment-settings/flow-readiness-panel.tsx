@@ -1,9 +1,16 @@
+import { actionMoveOwingOneOffFees } from "@/app/admin/payment-settings/actions";
+import { oneOffFeesOwing, type OwingFee } from "@/lib/one-off-payments";
 import { gatewayFlowReadiness } from "@/lib/payment-flow-facts";
 import { PAYMENT_FLOW_HELP, PAYMENT_FLOW_LABELS, PAYMENT_FLOWS } from "@/lib/payment-flows";
 
 /** Which money flows each gateway can take, from its keys and the accounts saved on Account roles. */
 export async function FlowReadinessPanel() {
-  const rows = await gatewayFlowReadiness().catch(() => null);
+  const [rows, owing] = await Promise.all([
+    gatewayFlowReadiness().catch(() => null),
+    oneOffFeesOwing().catch((): OwingFee[] => []),
+  ]);
+  const owingTotals = new Map<string, number>();
+  for (const row of owing) owingTotals.set(row.currency, (owingTotals.get(row.currency) ?? 0) + row.amountCents);
   return (
     <section className="mx-auto max-w-5xl rounded-2xl border border-[#E4EBFF] bg-white p-4">
       <h2 className="font-display text-lg font-bold text-indigo">What each gateway can take</h2>
@@ -50,6 +57,20 @@ export async function FlowReadinessPanel() {
           </table>
         </div>
       )}
+      {owing.length > 0 ? (
+        <div className="mt-4 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-900">
+          <p>
+            {owing.length} mentorship or campaign page fee{owing.length === 1 ? " is" : "s are"} still in the main account
+            and owed to Operations:{" "}
+            {[...owingTotals.entries()].map(([currency, cents]) => `${(cents / 100).toFixed(2)} ${currency}`).join(", ")}.
+          </p>
+          <form action={actionMoveOwingOneOffFees} className="mt-2">
+            <button type="submit" className="btn-secondary !px-4 !py-2 text-xs">
+              Move them to Operations now
+            </button>
+          </form>
+        </div>
+      ) : null}
     </section>
   );
 }

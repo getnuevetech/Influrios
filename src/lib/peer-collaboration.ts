@@ -364,13 +364,13 @@ export async function signAndPay(input: { userId: string; email: string; id: str
     await maybeStart(row.id);
     return { ok: true as const, paid: true };
   }
-  const opened = await openPeerCheckout({ peerId: row.id, memberId: member.id, amountCents: total, title: row.title, email: input.email, userId: input.userId });
+  const opened = await openPeerCheckout({ peerId: row.id, memberId: member.id, amountCents: total, title: row.title, email: input.email, userId: input.userId, countryCode: row.jurisdiction });
   if (!opened.ok) return opened;
   await prisma.peerCollaborationMember.update({ where: { id: member.id }, data: { gateway: opened.gateway, paymentRef: opened.reference } });
   return { ok: true as const, paid: false, url: opened.url };
 }
 
-async function openPeerCheckout(input: { peerId: string; memberId: string; amountCents: number; title: string; email: string; userId: string }) {
+async function openPeerCheckout(input: { peerId: string; memberId: string; amountCents: number; title: string; email: string; userId: string; countryCode?: string | null }) {
   const back = `${appOrigin()}/collaboration/peer/${input.peerId}`;
   const { openOneOffFeeCheckout } = await import("@/lib/providers");
   return openOneOffFeeCheckout({
@@ -382,6 +382,7 @@ async function openPeerCheckout(input: { peerId: string; memberId: string; amoun
     successUrl: `${back}?paid=1`,
     backUrl: back,
     metadata: { purpose: "peer_collaboration_fee", peerId: input.peerId, memberId: input.memberId, userId: input.userId },
+    countryCode: input.countryCode,
   });
 }
 

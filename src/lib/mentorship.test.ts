@@ -143,6 +143,8 @@ describe("paid mentorship checkout", () => {
   it("does not create collaboration funding when paid mentoring is on", async (t) => {
     if (!(await requireDb(t))) return;
     setProductSwitchForTests("paid_mentoring", true);
+    const { useReadyStripeDefault } = await import("./test-support/deal-gateway");
+    t.after(useReadyStripeDefault());
     const { setStripeTransportForTests } = await import("./stripe-admin");
     const { requestMentorship } = await import("./mentorship");
     const { saveCollabControlPlane, DEFAULT_COLLAB_CONTROL_PLANE } = await import("./collab-control-plane");
