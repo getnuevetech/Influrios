@@ -16,7 +16,19 @@ type Opener = (input: {
   metadata: Record<string, string>;
 }) => Promise<{ ok: true; id: string; url: string } | { ok: false; error: string }>;
 
-async function stripeOpener(): Promise<Opener | null> {
+/**
+ * Extra pages are paid on Stripe. Stripe must hold the one-off account chain (main, Operations, Tax) as
+ * the default gateway or the owner's country gateway; otherwise nothing opens.
+ */
+async function stripeOpener(): Promise<Opener | { error: string } | null> {
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  const choice = await resolveGatewayFor({ countryCode: null, flow: "ONE_OFF" });
+  if (!choice.ok) {
+    await recordBlockedPayment({ countryCode: null, flow: "ONE_OFF", error: choice.error, reference: "campaign_page_credit" });
+    return { error: choice.error };
+  }
+  if (gatewayFamily(choice.code) !== "stripe") return { error: "Extra campaign pages are paid on Stripe only for now. Nothing was charged." };
   const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
   const creds = await stripeCredentials().catch(() => null);
   if (!creds?.ok) return null;
@@ -52,6 +64,7 @@ export async function startExtraPagePurchase(input: {
   if (!offer) return { ok: false, error: "Extra campaign pages aren't available on this plan." };
   const open = input.open ?? (await stripeOpener());
   if (!open) return { ok: false, error: "Payments aren't set up yet. Nothing was charged." };
+  if (typeof open !== "function") return { ok: false, error: open.error };
   const opened = await open({
     amountCents: offer.priceCents,
     name: "Influrios extra campaign page",
@@ -110,6 +123,11 @@ export async function confirmCampaignCreditPayment(input: {
       pageId: credit.id,
       after: { ownerKey: input.ownerKey, checkoutSessionId: input.checkoutSessionId, amountCents: input.amountCents },
     });
+    // The fee moves to Operations; if it can't yet, it stays listed as owing on Payment settings.
+    const { moveOneOffFee } = await import("@/lib/one-off-payments");
+    await moveOneOffFee({ gateway: "stripe", kind: "campaign_credit", id: credit.id, amountCents: credit.amountCents, currency: credit.currency }).catch(
+      () => undefined,
+    );
     return { ok: true, creditId: credit.id, duplicate: false };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

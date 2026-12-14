@@ -138,6 +138,11 @@ export async function confirmMentorshipPayment(input: {
       checkoutRef: row.checkoutRef || input.checkoutRef,
     },
   });
+  // The fee moves to Operations; if it can't yet, it stays listed as owing on Payment settings.
+  const { moveOneOffFee } = await import("@/lib/one-off-payments");
+  await moveOneOffFee({ gateway: input.provider, kind: "mentorship", id: row.id, amountCents: row.amountCents, currency: "USD" }).catch(
+    () => undefined,
+  );
   return { ok: true as const, duplicate: false };
 }
 
@@ -159,11 +164,24 @@ async function openPaidMentorshipCheckout(input: {
   amountCents: number;
   customerEmail?: string;
   userId?: string;
+  countryCode?: string | null;
 }) {
   const origin = appOrigin();
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const choice = await resolveGatewayFor({ countryCode: input.countryCode, flow: "ONE_OFF" });
+  if (!choice.ok) {
+    await recordBlockedPayment({ countryCode: input.countryCode, flow: "ONE_OFF", error: choice.error, reference: `mentorship:${input.requestId}` });
+    return { ok: false as const, error: choice.error };
+  }
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  const family = gatewayFamily(choice.code);
   const successUrl = `${origin}/mentorship?returned=1&request=${input.requestId}`;
   const cancelUrl = `${origin}/mentorship?error=${encodeURIComponent("Checkout was cancelled. Nothing was confirmed.")}`;
-  const creds = await stripeCredentials().catch(() => ({ ok: false as const, reason: "missing" as const }));
+  const creds =
+    family === "stripe"
+      ? await stripeCredentials().catch(() => ({ ok: false as const, reason: "missing" as const }))
+      : ({ ok: false as const, reason: "missing" as const });
+  if (family === "stripe" && !creds.ok) return { ok: false as const, error: "Stripe is not connected. Nothing was charged." };
   if (creds.ok) {
     const opened = await openStripeOneTimeCheckout({
       secret: creds.secret,
@@ -182,6 +200,7 @@ async function openPaidMentorshipCheckout(input: {
     if (!opened.ok) return opened;
     return { ok: true as const, provider: "stripe", checkoutRef: opened.id, url: opened.url };
   }
+  if (family !== "airwallex") return { ok: false as const, error: `${choice.name} can't take a mentorship payment yet. Nothing was charged.` };
   const airwallex = await airwallexMentorshipCredentials();
   if (airwallex.ok) {
     const opened = await createAirwallexMentorshipIntent({
@@ -419,11 +438,16 @@ export async function requestMentorship(input: {
     },
   });
   if (!paid) return { ok: true as const, request: row, usesCollaborationHolding: false as const, checkoutUrl: null };
+  const mentee = await prisma.creator
+    .findUnique({ where: { id: input.menteeCreatorId }, select: { locationCountry: true } })
+    .catch(() => null);
+  const { resolveCountry } = await import("@/lib/countries");
   const opened = await openPaidMentorshipCheckout({
     requestId: row.id,
     amountCents: MENTORSHIP_SESSION_CENTS,
     customerEmail: input.customerEmail,
     userId: input.userId,
+    countryCode: mentee?.locationCountry ? resolveCountry(mentee.locationCountry)?.code ?? null : null,
   });
   if (!opened.ok) {
     await prisma.mentorshipRequest.delete({ where: { id: row.id } }).catch(() => undefined);

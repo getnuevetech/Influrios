@@ -1197,10 +1197,20 @@ export async function openOneOffFeeCheckout(input: {
   successUrl: string;
   backUrl: string;
   metadata: Record<string, string>;
+  /** The payer's country. Without one, the default gateway takes it. */
+  countryCode?: string | null;
 }): Promise<{ ok: true; gateway: string; reference: string; url: string } | { ok: false; error: string }> {
-  const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
-  const creds = await stripeCredentials().catch(() => null);
-  if (creds?.ok) {
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const choice = await resolveGatewayFor({ countryCode: input.countryCode, flow: "ONE_OFF" });
+  if (!choice.ok) {
+    await recordBlockedPayment({ countryCode: input.countryCode, flow: "ONE_OFF", error: choice.error, reference: input.reference });
+    return { ok: false, error: choice.error };
+  }
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  if (gatewayFamily(choice.code) === "stripe") {
+    const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
+    const creds = await stripeCredentials().catch(() => null);
+    if (!creds?.ok) return { ok: false, error: "Stripe is not connected. Nothing was charged." };
     const opened = await openStripeOneTimeCheckout({
       secret: creds.secret,
       mode: creds.mode,
@@ -1217,7 +1227,7 @@ export async function openOneOffFeeCheckout(input: {
   const { openAirwallexPeerCheckout } = await import("@/lib/providers/airwallex-peer");
   const opened = await openAirwallexPeerCheckout(input);
   if (opened) return opened;
-  return { ok: false, error: "No payment gateway is connected. Nothing was charged." };
+  return { ok: false, error: `${choice.name} could not open a checkout. Nothing was charged.` };
 }
 
 /** Move collected fees or tax from the Collaboration account to Operations or Tax on a gateway. */
