@@ -127,3 +127,17 @@ export async function recentBlockedPayments(limit = 10) {
     select: { id: true, objectId: true, after: true, createdAt: true },
   });
 }
+
+export type DealPayoutRoute = { providerCode: string | null; providerName: string | null; ready: boolean; reason: string };
+
+/**
+ * The gateway a deal in this jurisdiction is funded on, which is also the gateway every influencer on the
+ * deal is paid from. Influencers need their payout account on this gateway, whatever their own country uses.
+ */
+export async function dealPayoutRoute(jurisdictionCode: string | null | undefined): Promise<DealPayoutRoute> {
+  const code = (jurisdictionCode ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return { providerCode: null, providerName: null, ready: false, reason: "Choose the deal's country first." };
+  const choice = await resolveGatewayFor({ countryCode: code, flow: "DEAL" });
+  if (!choice.ok) return { providerCode: null, providerName: null, ready: false, reason: choice.error };
+  return { providerCode: choice.code, providerName: choice.name, ready: true, reason: "ready" };
+}

@@ -59,7 +59,6 @@ import {
 import {
   collectionPayoutBlocker,
   collectionPayoutReady,
-  paymentRoutes,
 } from "@/lib/providers";
 import {
   creatorAmountsForMilestone,
@@ -141,10 +140,9 @@ export default async function ContractWizardPage({ searchParams }: Props) {
 
   const ws = await getWorkspace(account.id);
   await ensureMarketplaceDefaults();
-  const [config, creators, routes, corridors] = await Promise.all([
+  const [config, creators, corridors] = await Promise.all([
     marketplaceConfig(),
     listDirectoryCreators().catch(() => []),
-    paymentRoutes().catch(() => []),
     prisma.countryActivationCorridor.findMany({ orderBy: { countryCode: "asc" } }).catch(() => []),
   ]);
   // Every payout method on every corridor; narrowed to the deal country once it is known (below).
@@ -259,7 +257,9 @@ export default async function ContractWizardPage({ searchParams }: Props) {
   const creatorCountry =
     countryCodeFromLocation(creator?.locationCountry) ??
     (creatorSlug && jurisdictionCode.length === 2 ? jurisdictionCode : null);
-  const route = creatorCountry ? routes.find((row) => row.countryCode === creatorCountry) : undefined;
+  // Influencers are paid from the gateway the deal is funded on, so their payout account must be on it.
+  const { dealPayoutRoute } = await import("@/lib/payment-gateway-resolver");
+  const route = await dealPayoutRoute(jurisdictionCode);
   const dbCreator = creatorSlug
     ? await prisma.creator.findUnique({ where: { slug: creatorSlug } }).catch(() => null)
     : null;
@@ -293,9 +293,10 @@ export default async function ContractWizardPage({ searchParams }: Props) {
 
   const gatewayAccounts = dbCreator ? await loadGatewayAccounts(dbCreator.id).catch(() => []) : [];
   const routeGateInput = {
-    providerCode: route?.providerCode,
-    providerName: route?.providerName,
-    routeReady: Boolean(route?.ready),
+    providerCode: route.providerCode,
+    providerName: route.providerName,
+    routeReady: route.ready,
+    routeBlocker: route.ready ? null : route.reason,
     accounts: gatewayAccounts,
   };
   const paymentRouteBlocker = collectionPayoutBlocker(routeGateInput);
@@ -342,6 +343,7 @@ export default async function ContractWizardPage({ searchParams }: Props) {
           teamMemberReadiness({
             creatorSlug: party.creatorSlug,
             businessName: ws.name,
+            jurisdictionCode,
             jurisdictionProtectedPayments: Boolean(jurisdiction?.protectedPaymentsEnabled),
             marketplaceProviderReady: marketplaceGate.ready,
           }),
@@ -776,12 +778,8 @@ export default async function ContractWizardPage({ searchParams }: Props) {
                     : "unknown"}
               </li>
               <li>
-                Payment route:{" "}
-                {route?.ready
-                  ? `ready (${route.providerName})`
-                  : route
-                    ? route.reason.replace(/_/g, " ")
-                    : "no route"}
+                Deal gateway (pays the influencer):{" "}
+                {route.ready ? `ready (${route.providerName})` : route.reason}
               </li>
               {influencerAccountConnected !== null ? (
                 <li>

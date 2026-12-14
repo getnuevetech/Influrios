@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { GatewayFacts } from "./payment-flows";
-import { isBlockedGroupName, pickGateway } from "./payment-gateway-resolver";
+import { readFileSync } from "node:fs";
+import { dealPayoutRoute, isBlockedGroupName, pickGateway } from "./payment-gateway-resolver";
+import { useReadyStripeDefault } from "./test-support/deal-gateway";
 
 function facts(code: string, accounts: GatewayFacts["accounts"], extra: Partial<GatewayFacts> = {}): GatewayFacts {
   return { code, name: code === "stripe" ? "Stripe" : "Airwallex", enabled: true, hasSecret: true, hasWebhook: true, accounts, takesSubscriptions: true, ...extra };
@@ -84,5 +86,28 @@ describe("gateway for a new payment", () => {
   it("knows the Blocked group by name", () => {
     assert.equal(isBlockedGroupName(" blocked "), true);
     assert.equal(isBlockedGroupName("West Africa"), false);
+  });
+});
+
+describe("influencers follow the deal's gateway", () => {
+  it("pays every influencer from the gateway the deal's country is funded on", async () => {
+    const restore = useReadyStripeDefault();
+    try {
+      const route = await dealPayoutRoute("zw");
+      assert.equal(route.ready, true);
+      assert.equal(route.providerCode, "stripe");
+      const none = await dealPayoutRoute("");
+      assert.equal(none.ready, false);
+    } finally {
+      restore();
+    }
+  });
+
+  it("checks the deal gateway, not the influencer's country, before a contract is sent", () => {
+    for (const file of ["src/app/collaboration/contract/actions.ts", "src/app/collaboration/contract/page.tsx", "src/lib/team-proposal.ts"]) {
+      const source = readFileSync(file, "utf8");
+      assert.match(source, /dealPayoutRoute\(/, file);
+      assert.equal(/routes\.find\(\(row\) => row\.countryCode === (creatorCountry|country)\)/.test(source), false, file);
+    }
   });
 });

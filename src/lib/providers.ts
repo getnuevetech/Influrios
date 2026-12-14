@@ -395,11 +395,13 @@ export function collectionPayoutBlocker(input: {
   routeReady: boolean;
   /** The influencer's gateway accounts. The route's gateway decides which one is needed. */
   accounts?: readonly GatewayAccountRow[] | null;
+  /** Why the route is not ready, when the caller knows. */
+  routeBlocker?: string | null;
 }): string | null {
   const code = (input.providerCode ?? "").trim().toLowerCase();
   const label = (input.providerName ?? input.providerCode ?? "payment provider").trim() || "payment provider";
   if (!input.routeReady) {
-    return "No ready payment route for the influencer country.";
+    return input.routeBlocker || "No ready payment route for the influencer country.";
   }
   if (gatewayNeedsInfluencerAccount(code) && !gatewayAccountId(input.accounts, code)) {
     return code === "stripe"
@@ -415,6 +417,7 @@ export function collectionPayoutReady(input: {
   providerName?: string | null;
   routeReady: boolean;
   accounts?: readonly GatewayAccountRow[] | null;
+  routeBlocker?: string | null;
 }) {
   return collectionPayoutBlocker(input) === null;
 }
@@ -1252,4 +1255,3 @@ export async function moveOwnFunds(gateway: string, input: {
   }
   return { ok: false as const, error: `Moving funds on ${gateway} is not connected.` };
 }
-
