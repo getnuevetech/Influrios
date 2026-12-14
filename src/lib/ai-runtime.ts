@@ -11,7 +11,7 @@ import {
   type AiRole,
   type AiTakeoverSettings,
 } from "@/lib/ai-takeover";
-import { aiEndpointAllowed, aiRouteProblem, routeAiFunction } from "@/lib/providers";
+import { AI_FUNCTIONS, aiEndpointAllowed, aiRouteProblem, isImageModel, routeAiFunction } from "@/lib/providers";
 import { decryptSecret } from "@/lib/provider-secrets";
 import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 
@@ -784,14 +784,17 @@ export async function aiSetupProblem(functionKey: string): Promise<string | null
     .findUnique({ where: { functionKey }, include: { provider: true, secondaryProvider: true } })
     .catch(() => undefined);
   if (route === undefined) return "the AI settings couldn't be read";
-  return aiRouteProblem(route);
+  return aiRouteProblem(route, AI_FUNCTIONS.find((fn) => fn.key === functionKey)?.needs ?? "");
 }
+
+const NO_IMAGE_HOSTS = ["api.anthropic.com", "api.mistral.ai", "api.deepseek.com", "openrouter.ai"];
 
 /** The image address for a provider that speaks the OpenAI images format. */
 export function imageEndpointFor(chatEndpoint: string): string | null {
   try {
     const url = new URL(chatEndpoint);
-    if (url.hostname === "api.anthropic.com") return null;
+    // These hosts have no OpenAI-style image endpoint.
+    if (NO_IMAGE_HOSTS.includes(url.hostname)) return null;
     if (!url.pathname.endsWith("/chat/completions")) return null;
     url.pathname = url.pathname.replace(/\/chat\/completions$/, "/images/generations");
     return url.toString();
@@ -801,11 +804,19 @@ export function imageEndpointFor(chatEndpoint: string): string | null {
 }
 
 /**
- * The request for one landscape image. GPT Image models take 1536x1024 at medium quality and always answer
+ * The request for one landscape image. On OpenAI, GPT Image models take 1536x1024 at medium quality and always answer
  * with base64; DALL·E 3 only knows 1792x1024 and standard/hd, and DALL·E 2 has no landscape size at all.
  */
-export function imageRequestBody(model: string, prompt: string): Record<string, unknown> {
+export function imageRequestBody(model: string, prompt: string, endpoint = ""): Record<string, unknown> {
   const id = model.trim().toLowerCase();
+  let host = "";
+  try {
+    host = new URL(endpoint).hostname;
+  } catch {
+    host = "";
+  }
+  // Gemini and xAI answer only in base64 when asked, and reject or ignore OpenAI's size and quality values.
+  if (host === "generativelanguage.googleapis.com" || host === "api.x.ai") return { model, prompt, response_format: "b64_json", n: 1 };
   if (id.startsWith("dall-e-3")) return { model, prompt: prompt.slice(0, 4000), size: "1792x1024", quality: "standard", response_format: "b64_json", n: 1 };
   if (id.startsWith("dall-e-2")) return { model, prompt: prompt.slice(0, 1000), size: "1024x1024", response_format: "b64_json", n: 1 };
   return { model, prompt, size: "1536x1024", quality: "medium", n: 1 };
@@ -835,10 +846,11 @@ export async function generateCampaignImage(
     let reason = "";
     try {
       if (!endpoint) throw new Error("This provider can't make images.");
+      if (route.providerId && !isImageModel(route.model)) throw new Error(`${route.model} can't make images. Choose an image model such as gpt-image-1 in Admin > AI.`);
       const response = await fetchImpl(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${route.secret}` },
-        body: JSON.stringify(imageRequestBody(route.model, input.prompt)),
+        body: JSON.stringify(imageRequestBody(route.model, input.prompt, endpoint)),
         signal: AbortSignal.timeout(Math.max(route.timeoutMs || 0, 90_000)),
       });
       if (!response.ok) throw new Error(await providerErrorText(response));
@@ -860,7 +872,7 @@ export async function generateCampaignImage(
       return { ok: true, mime, bytes, role };
     } catch (error) {
       ({ outcome, reason } = outcomeForError(error));
-      if (error instanceof Error && error.message === "This provider can't make images.") reason = error.message;
+      if (error instanceof Error && /can't make images/.test(error.message)) reason = error.message;
       await callLogger({ functionKey: "campaign_page_image", route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
       await failureRecorder("campaign_page_image", `${role === "primary" ? "Primary" : "Secondary"} AI (${route.providerCode}): ${reason}`);
     }

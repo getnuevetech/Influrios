@@ -934,10 +934,16 @@ export async function resolvePaymentGatewayForCountry(countryCode: string) {
   };
 }
 
+/** True for a model id that makes images: OpenAI GPT Image and DALL·E, Google Imagen and Gemini image, xAI Grok image. */
+export function isImageModel(model: string): boolean {
+  const id = model.trim().toLowerCase();
+  return /^(gpt-image|chatgpt-image|dall-e)|^imagen|^gemini-.*image|^grok-.*image/.test(id);
+}
+
 type RouteProvider = { name: string; enabled: boolean; baseUrl: string | null; secretCipher: string | null; extraJson: unknown };
 
 /** Why one AI of a task can't be called, in words an admin can act on, or null when it is ready. */
-function aiProviderProblem(provider: RouteProvider | null | undefined, modelOverride: string): string | null {
+function aiProviderProblem(provider: RouteProvider | null | undefined, modelOverride: string, needsImage = false): string | null {
   if (!provider) return "no AI is chosen";
   if (!provider.enabled) return `the AI provider ${provider.name} is switched off`;
   if (!provider.secretCipher) return `${provider.name} has no API key saved`;
@@ -949,6 +955,7 @@ function aiProviderProblem(provider: RouteProvider | null | undefined, modelOver
   if (!decryptSecret(provider.secretCipher)) return `${provider.name}'s saved API key can't be read; type it in again and save`;
   const model = modelOverride.trim() || (readProviderExtra(provider.extraJson).model ?? "").trim();
   if (!model) return `no model is set for ${provider.name}`;
+  if (needsImage && !isImageModel(model)) return `${model} can't make images; choose an image model such as gpt-image-1`;
   return null;
 }
 
@@ -964,13 +971,19 @@ export function aiRouteProblem(
     provider: RouteProvider | null;
     secondaryProvider: RouteProvider | null;
   } | null | undefined,
+  needs = "",
 ): string | null {
+  const needsImage = needs === "image";
   if (!route) return "the task has never been saved in Admin > AI";
   if (!route.enabled) return "the task is switched off in Admin > AI";
-  const primary = aiProviderProblem(route.provider, route.primaryModel);
-  if (!primary) return null;
-  if (route.secondaryProvider && !aiProviderProblem(route.secondaryProvider, route.secondaryModel)) return null;
-  return primary;
+  const primary = aiProviderProblem(route.provider, route.primaryModel, needsImage);
+  const secondary = route.secondaryProvider ? aiProviderProblem(route.secondaryProvider, route.secondaryModel, needsImage) : null;
+  const working = (!primary && Boolean(route.provider)) || (!secondary && Boolean(route.secondaryProvider));
+  if (!working) return primary ?? secondary;
+  if (!needsImage) return null;
+  // An image model mistake makes every call to that AI fail, so name it even when the other AI works.
+  const named = [route.provider && primary ? `primary: ${primary}` : "", route.secondaryProvider && secondary ? `secondary: ${secondary}` : ""].filter(Boolean);
+  return named.length ? named.join("; ") : null;
 }
 
 function providerReady(provider: { code: string; enabled: boolean; secretCipher: string | null } | null | undefined) {
@@ -1001,7 +1014,7 @@ export async function aiFunctionRoutes() {
       maxTokens: route?.maxTokens ?? 400,
       enabled: route?.enabled ?? false,
       decision,
-      problem: aiRouteProblem(route),
+      problem: aiRouteProblem(route, fn.needs),
     };
   });
 }
@@ -1037,6 +1050,17 @@ export async function assignAiFunction(input: {
   const secondary = pick(input.secondaryProviderId ?? "", "secondary");
   const primaryModel = (input.primaryModel ?? "").trim().slice(0, 80);
   const secondaryModel = (input.secondaryModel ?? "").trim().slice(0, 80);
+  if (fn.needs === "image") {
+    for (const [provider, override, label] of [[primary, primaryModel, "primary"], [secondary, secondaryModel, "secondary"]] as const) {
+      if (!provider) continue;
+      const model = override || (readProviderExtra(provider.extraJson).model ?? "").trim();
+      if (!isImageModel(model)) {
+        throw new Error(
+          `The ${label} model ${model ? `"${model}"` : "(blank)"} can't make images. Type an image model, for example gpt-image-1 or dall-e-3 for OpenAI, or imagen-4.0-generate-001 for Gemini.`,
+        );
+      }
+    }
+  }
   if (secondary && !primary) throw new Error("Choose a primary AI before a secondary.");
   if (primary && secondary && primary.id === secondary.id && primaryModel === secondaryModel) {
     throw new Error("The secondary must be a different provider or a different model.");

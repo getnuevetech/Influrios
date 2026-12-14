@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret, resetProviderSecretKeyCacheForTests } fro
 import {
   aiEndpointAllowed,
   aiRouteProblem,
+  isImageModel,
   assessGateway,
   buildGatewayRemovalBlockers,
   countryDisplayName,
@@ -225,5 +226,20 @@ describe("aiRouteProblem", () => {
 
   it("is ready when only the secondary can answer", () => {
     assert.equal(aiRouteProblem(route({ provider: openai({ secretCipher: null }), secondaryProvider: openai({ model: "gpt-image-1" }) })), null);
+  });
+});
+
+describe("image models", () => {
+  it("knows image models from chat models", () => {
+    for (const id of ["gpt-image-1", "gpt-image-1-mini", "dall-e-3", "imagen-4.0-generate-001", "gemini-2.5-flash-image", "grok-2-image"]) assert.equal(isImageModel(id), true, id);
+    for (const id of ["gpt-4o-mini", "gpt-4.1", "gemini-2.0-flash", "", "claude-sonnet"]) assert.equal(isImageModel(id), false, id);
+  });
+
+  it("names a chat model on the image task", () => {
+    const provider = { name: "OpenAI", enabled: true, baseUrl: "https://api.openai.com/v1", secretCipher: encryptSecret("sk-test"), extraJson: { model: "gpt-4o-mini" } };
+    const route = { enabled: true, primaryModel: "", secondaryModel: "", provider, secondaryProvider: null };
+    assert.match(aiRouteProblem(route, "image") ?? "", /gpt-4o-mini can't make images/);
+    assert.equal(aiRouteProblem(route, "text"), null);
+    assert.equal(aiRouteProblem({ ...route, primaryModel: "gpt-image-1" }, "image"), null);
   });
 });
