@@ -9,6 +9,7 @@ import {
   actionToggleCorridor,
 } from "@/app/admin/corridors/actions";
 import { LaunchControlsPanel } from "@/app/admin/payment-settings/launch-controls-panel";
+import { ResetCountriesPanel } from "@/app/admin/payment-settings/reset-countries-panel";
 import { paymentSettingsHref, paymentSettingsParams } from "@/app/admin/payment-settings/owner";
 import { requireAnyAdminModule } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
@@ -562,6 +563,7 @@ export async function CountryRoutesPanel({
             </form>
           ) : null}
         </AdminCollapse>
+        {canEdit ? <ResetCountriesPanel /> : null}
         <LaunchControlsPanel />
       </div>
     </div>
