@@ -91,6 +91,8 @@ export function MemberPlanPage({
   const active = subscriptionStatus === "active" || subscriptionStatus === "trialing";
   const pastDue = subscriptionStatus === "past_due";
   const subscribedInterval = currentInterval ?? (active ? "month" : null);
+  // The account is on a plan admin has priced, but nothing pays for it yet (e.g. a new account's default plan).
+  const unpaid = Boolean(current && current.amountCents > 0 && !active && !pastDue);
   const href = (next: BillingInterval) => (next === "year" ? `${returnTo}?interval=year` : returnTo);
 
   return (
@@ -124,9 +126,14 @@ export function MemberPlanPage({
                 : `${formatOfferAmount(current.amountCents)}/month`
               : "Free"}
           </p>
+          {unpaid && current ? (
+            <p className="mt-2 inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+              Not paid yet · Pay {formatOfferAmount(current.amountCents)}/month plus tax below to activate {current.name}
+            </p>
+          ) : null}
           {renewalLabel ? <p className="mt-1 text-sm text-muted">Next renewal {renewalLabel}</p> : null}
           {pendingLabel ? <p className="mt-1 text-sm font-semibold text-violet">Scheduled · {pendingLabel}</p> : null}
-          {subscriptionStatus ? (
+          {subscriptionStatus && !unpaid ? (
             <p className="mt-2 inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
               {subscriptionStatus === "active"
                 ? "Active"
@@ -180,6 +187,7 @@ export function MemberPlanPage({
           });
           const sameTier = plan.code === currentCode || plan.sku === subscriptionSku;
           const viewingCurrent = sameTier && interval === (subscribedInterval ?? "month");
+          const payToActivate = unpaid && viewingCurrent;
           const label = sameTier && interval === "year" && subscribedInterval === "month"
             ? annualReady
               ? `Switch ${plan.name} to annual`
@@ -241,17 +249,18 @@ export function MemberPlanPage({
                   plan={plan}
                   audience={audience}
                   returnTo={returnTo}
-                  current={viewingCurrent}
-                  label={label}
-                  emphasized={mode === "schedule" || Boolean(plan.recommended && !viewingCurrent)}
+                  current={viewingCurrent && !payToActivate}
+                  label={payToActivate ? `Pay to activate ${plan.name}` : label}
+                  emphasized={payToActivate || mode === "schedule" || Boolean(plan.recommended && !viewingCurrent)}
                   taxGate={taxByCode[plan.code]}
                   countries={countries}
                   currentAmountCents={currentAmountCents}
                   interval={interval}
-                  mode={mode}
+                  mode={payToActivate ? "checkout" : mode}
                   annualAmountCents={annualAmountCents}
                   renewalLabel={renewalLabel}
                   intervalTaxCents={taxLine.taxLineCount === 1 ? taxLine.taxCents : null}
+                  billingCountry={billingCountry}
                 />
               )}
             </article>

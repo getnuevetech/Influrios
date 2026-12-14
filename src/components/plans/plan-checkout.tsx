@@ -33,6 +33,16 @@ type Preview = {
   renewalOn?: string;
   renewalPriceCents?: number | null;
   recovery?: Recovery;
+  needsAddress?: boolean;
+};
+
+type TierQuote = {
+  dueCents: number;
+  gateway: string;
+  atRenewal: boolean;
+  renewalOn: string | null;
+  creditCents: number;
+  taxCents: number | null;
 };
 
 function money(cents: number) {
@@ -51,6 +61,7 @@ export function PlanCheckout({
   annualAmountCents = null,
   renewalLabel = null,
   intervalTaxCents = null,
+  defaultCountry = "",
 }: {
   plan: { code: string; sku: string; name: string; priceLabel: string; amountCents: number };
   audience: "creator" | "business";
@@ -63,22 +74,24 @@ export function PlanCheckout({
   annualAmountCents?: number | null;
   renewalLabel?: string | null;
   intervalTaxCents?: number | null;
+  /** The member's billing country, chosen for them; they can change it. */
+  defaultCountry?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>(interval);
   const [termsEpoch, setTermsEpoch] = useState(0);
-  const [country, setCountry] = useState(countries.find((item) => item.code === "US")?.code ?? countries[0]?.code ?? "US");
+  const [country, setCountry] = useState(
+    countries.find((item) => item.code === defaultCountry)?.code ?? countries.find((item) => item.code === "US")?.code ?? countries[0]?.code ?? "US",
+  );
   const [region, setRegion] = useState("");
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
-  const [line1, setLine1] = useState("");
-  const [city, setCity] = useState("");
   const [postalCode, setPostalCode] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pending, setPending] = useState(false);
   const [discountTyped, setDiscountTyped] = useState("");
   const [discountCode, setDiscountCode] = useState("");
   const [recovery, setRecovery] = useState<Recovery>(null);
-  const [tierDue, setTierDue] = useState<number | null>(null);
+  const [tier, setTier] = useState<TierQuote | null>(null);
   const [tierMessage, setTierMessage] = useState("");
   const buttonClass = emphasized ? "btn-primary mt-6 w-full !py-2.5 text-sm" : "btn-secondary mt-6 w-full !py-2.5 text-sm";
   const chargeCents = billingInterval === "year" && annualAmountCents != null ? annualAmountCents : plan.amountCents;
@@ -88,25 +101,36 @@ export function PlanCheckout({
   }
 
   async function loadRegions(nextCountry: string) {
-    setCountry(nextCountry);
     setRegion("");
     const rows = await actionCountryRegions(nextCountry).catch(() => []);
     setRegions(rows);
   }
 
-  async function runPreview(nextInterval = billingInterval, code = discountCode || discountTyped) {
+  /** Price with tax for the chosen country. A set tax rate needs nothing else. */
+  async function chooseCountry(nextCountry: string) {
+    setCountry(nextCountry);
+    setRegion("");
+    setPostalCode("");
+    setRegions([]);
+    await runPreview(billingInterval, discountCode || discountTyped, { country: nextCountry, region: "", postalCode: "" });
+  }
+
+  async function runPreview(
+    nextInterval = billingInterval,
+    code = discountCode || discountTyped,
+    place: { country: string; region: string; postalCode: string } = { country, region, postalCode },
+  ) {
     setPending(true);
     const data = new FormData();
     data.set("sku", plan.sku);
     data.set("interval", nextInterval);
-    data.set("country", country);
-    data.set("region", region);
-    data.set("line1", line1);
-    data.set("city", city);
-    data.set("postalCode", postalCode);
+    data.set("country", place.country);
+    data.set("region", place.region);
+    data.set("postalCode", place.postalCode);
     data.set("discountCode", code);
     const result = await actionPreviewSubscriptionTax(data);
     setPreview(result);
+    if ("needsAddress" in result && result.needsAddress && regionRequired(place.country) && regions.length === 0) void loadRegions(place.country);
     const nextRecovery = "recovery" in result ? result.recovery ?? null : null;
     setRecovery(nextRecovery);
     const discountReason = "discountReason" in result ? result.discountReason : "";
@@ -147,12 +171,25 @@ export function PlanCheckout({
     data.set("sku", plan.sku);
     data.set("interval", billingInterval);
     const result = await actionPreviewTierChange(data);
-    setTierDue(result.ok ? result.amountDueCents : null);
+    setTier(
+      result.ok && result.amountDueCents != null
+        ? {
+            dueCents: result.amountDueCents,
+            gateway: "gateway" in result && result.gateway ? result.gateway : "the payment provider",
+            atRenewal: "atRenewal" in result ? Boolean(result.atRenewal) : false,
+            renewalOn: "renewalOn" in result ? result.renewalOn ?? null : null,
+            creditCents: "creditCents" in result ? result.creditCents ?? 0 : 0,
+            taxCents: "taxCents" in result ? result.taxCents ?? null : null,
+          }
+        : null,
+    );
     setTierMessage(result.ok ? "" : result.message);
     setPending(false);
   }
 
   const notice = customerCheckoutNotice(preview);
+  // Only automatic (location-based) tax asks for a postal code and state; a set rate needs the country alone.
+  const needsLocation = Boolean(preview?.needsAddress) || notice === "address";
   const lines = preview && preview.taxCents != null && preview.subtotalCents != null
     ? displayedPriceBreakdown({
         locationKnown: true,
@@ -211,13 +248,28 @@ export function PlanCheckout({
         {open ? (
           <AccountDialog title={`Review ${plan.name}`} subtitle="This updates the current subscription. It does not start a second one." onClose={() => setOpen(false)}>
             {tierMessage ? <p className="text-sm text-amber-900">{tierMessage}</p> : null}
-            {tierDue != null ? (
-              <dl className="space-y-2 rounded-2xl bg-[#F6F7FB] px-4 py-3 text-sm">
-                <div className="flex justify-between"><dt>Amount due from Stripe</dt><dd className="font-semibold">{money(tierDue)}</dd></div>
-              </dl>
+            {tier ? (
+              tier.atRenewal ? (
+                <dl className="space-y-2 rounded-2xl bg-[#F6F7FB] px-4 py-3 text-sm">
+                  <div className="flex justify-between"><dt>Due today</dt><dd className="font-semibold">$0</dd></div>
+                  <div className="flex justify-between"><dt>Starts</dt><dd>{tier.renewalOn ?? "the next renewal"}</dd></div>
+                </dl>
+              ) : (
+                <dl className="space-y-2 rounded-2xl bg-[#F6F7FB] px-4 py-3 text-sm">
+                  {tier.creditCents > 0 ? (
+                    <div className="flex justify-between text-emerald-700"><dt>Credit for unused days</dt><dd>−{money(tier.creditCents)}</dd></div>
+                  ) : null}
+                  {tier.taxCents != null ? <div className="flex justify-between"><dt>Tax</dt><dd>{money(tier.taxCents)}</dd></div> : null}
+                  <div className="flex justify-between"><dt>Due today</dt><dd className="font-semibold">{money(tier.dueCents)}</dd></div>
+                </dl>
+              )
             ) : null}
-            <p className="mt-3 text-xs text-muted">The plan changes when Stripe confirms the update. Nothing is marked paid here.</p>
-            {tierDue != null ? (
+            <p className="mt-3 text-xs text-muted">
+              {tier?.atRenewal
+                ? "Your current plan stays until the paid period ends. Nothing is charged today."
+                : `You pay through ${tier?.gateway ?? "the payment provider"}. The plan changes as soon as the payment is confirmed.`}
+            </p>
+            {tier ? (
               <form action={actionChangeSubscriptionPrice} className="mt-4">
                 <input type="hidden" name="sku" value={plan.sku} />
                 <input type="hidden" name="interval" value={billingInterval} />
@@ -228,7 +280,7 @@ export function PlanCheckout({
                 </label>
                 <div className="flex justify-end gap-2">
                   <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold" onClick={() => setOpen(false)}>Back</button>
-                  <button type="submit" className="rounded-full bg-violet px-4 py-2 text-sm font-semibold text-white">Confirm change</button>
+                  <button type="submit" className="rounded-full bg-violet px-4 py-2 text-sm font-semibold text-white">{tier.atRenewal || tier.dueCents === 0 || tier.gateway === "Stripe" ? "Confirm change" : "Continue to payment"}</button>
                 </div>
               </form>
             ) : (
@@ -247,7 +299,8 @@ export function PlanCheckout({
         className={buttonClass}
         onClick={() => {
           setOpen(true);
-          if (regions.length === 0) void loadRegions(country);
+          // The price with tax shows straight away for the member's country.
+          if (!preview) void runPreview();
         }}
       >
         {label}
@@ -260,27 +313,23 @@ export function PlanCheckout({
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">Country
-              <select value={country} onChange={(event) => void loadRegions(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">
+              <select value={country} onChange={(event) => void chooseCountry(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">
                 {countries.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
               </select>
             </label>
-            {regionRequired(country) ? (
+            {needsLocation && regionRequired(country) ? (
               <label className="text-sm">State
                 <select value={region} onChange={(event) => setRegion(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">
                   <option value="">Select state</option>
                   {regions.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
                 </select>
               </label>
-            ) : <span />}
-            <label className="text-sm sm:col-span-2">Address line 1
-              <input value={line1} onChange={(event) => setLine1(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2" placeholder="Street address" />
-            </label>
-            <label className="text-sm">City
-              <input value={city} onChange={(event) => setCity(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2" />
-            </label>
-            <label className="text-sm">Postal code
-              <input value={postalCode} onChange={(event) => setPostalCode(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2" />
-            </label>
+            ) : null}
+            {needsLocation ? (
+              <label className="text-sm">Postal code
+                <input value={postalCode} onChange={(event) => setPostalCode(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2" />
+              </label>
+            ) : null}
           </div>
           <div className="mt-4">
             {discountCode && !recovery ? (
@@ -352,8 +401,6 @@ export function PlanCheckout({
                 <input type="hidden" name="returnTo" value={returnTo} />
                 <input type="hidden" name="country" value={country} />
                 <input type="hidden" name="region" value={region} />
-                <input type="hidden" name="line1" value={line1} />
-                <input type="hidden" name="city" value={city} />
                 <input type="hidden" name="postalCode" value={postalCode} />
                 {discountCode ? <input type="hidden" name="discountCode" value={discountCode} /> : null}
                 <label key={termsEpoch} className="mb-3 flex items-start gap-2 text-xs text-indigo">

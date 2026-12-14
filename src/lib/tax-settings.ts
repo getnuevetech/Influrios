@@ -392,3 +392,50 @@ export function accountsForSelection(accounts: { id: string; label: string; prov
 }
 
 export type { TaxDisplayStatus };
+
+/** Only automatic (location-based) tax needs more than the country, and then only the postal code and state. */
+export function taxMethodNeedsLocation(method: string | null | undefined) {
+  return method === "automatic" || method === "location";
+}
+
+/** The country a member is billed in: the Influencer Card location, else the business's country, else blank. */
+export async function accountBillingCountry(userId: string) {
+  const [creator, business] = await Promise.all([
+    prisma.creator.findUnique({ where: { userId }, select: { locationCountry: true } }).catch(() => null),
+    prisma.businessProfile.findUnique({ where: { userId }, select: { verifiedCountryCode: true, geography: true } }).catch(() => null),
+  ]);
+  return (
+    memberBillingCountry({ location: creator?.locationCountry }) ||
+    memberBillingCountry({ location: business?.geography, verifiedCountryCode: business?.verifiedCountryCode })
+  );
+}
+
+/** Tax on a plan amount for a country, by the plan's configured rule. Used where no address is asked for. */
+export async function planTaxForCountry(input: { sku: string; countryCode: string; amountCents: number }) {
+  const tax = await subscriptionCheckoutContext(input.sku, input.countryCode);
+  if (tax.gate.kind === "unavailable" || !tax.policy) return { ok: false as const, error: "This plan is temporarily unavailable. Nothing was changed." };
+  if (tax.gate.kind === "free" || input.amountCents <= 0) return { ok: true as const, taxCents: 0 };
+  const method = tax.rule?.method ?? tax.policy.calculationMethod;
+  const preview = await previewConfiguredTax({
+    audience: "customer",
+    phase: "calculate",
+    method,
+    amountCents: input.amountCents,
+    inclusive: tax.rule?.inclusive ?? tax.policy.inclusive,
+    taxCategory: tax.policy.taxCategory,
+    rateBps: tax.rule?.method === "percentage" && tax.rule.ratePercent != null ? Math.round(tax.rule.ratePercent * 100) : tax.policy.rateBps,
+    jurisdiction: tax.policy.jurisdiction,
+    liableEntity: tax.policy.liableEntity,
+    country: input.countryCode,
+    region: "",
+    postalCode: "",
+    line1: "",
+    city: "",
+    requireStreet: false,
+    subjectSelected: true,
+  });
+  if (!preview.ok || preview.taxCents == null) return { ok: false as const, error: preview.customerMessage || "We couldn't calculate tax. Nothing was changed." };
+  // Added on top of the amount (an inclusive price already holds its tax).
+  const total = preview.totalCents ?? input.amountCents + preview.taxCents;
+  return { ok: true as const, taxCents: Math.max(0, total - input.amountCents) };
+}
