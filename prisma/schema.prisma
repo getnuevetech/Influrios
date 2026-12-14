@@ -436,7 +436,7 @@ model CountryActivationCorridor {
   countryCode            String   @id
   active                 Boolean  @default(true)
   currency               String   @default("USD")
-  /// The country's gateway. Written into the holding and payout slots too, so one gateway serves the country.
+  /// The country's gateway. Written into the payout slot too, so one gateway serves the country.
   collectionProviderCode String?
   /// Where the gateway comes from: country (its own setting) | group (its country group) | blank (none).
   gatewaySource          String   @default("")

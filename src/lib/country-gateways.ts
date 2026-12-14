@@ -1,7 +1,9 @@
 /**
  * One gateway per country. A country takes its gateway from its own setting, otherwise from its country
- * group. The chosen gateway is written into the collection, holding and payout slots together, so every
- * part of the app reads the same gateway for a country. A deal keeps the route it was funded on.
+ * group. The chosen gateway is written into the collection and payout slots together, so every part of the
+ * app reads the same gateway for a country. The holding slot names the Influrios ledger provider that
+ * confirms a hold (for example "primary"), not a gateway, so it is left as it is. A deal keeps the route it
+ * was funded on.
  */
 import { prisma } from "@/lib/db";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
@@ -57,27 +59,19 @@ export async function ensureCountryRecords(countryCode: string, actor: string) {
 }
 
 /**
- * Write one gateway (or none) into all three slots of a country. With no gateway the country is left without
- * a provider: the holding slot goes back to its placeholder and the payout route is removed.
+ * Write one gateway (or none) into the collection and payout slots of a country. With no gateway the
+ * country is left without a provider and its payout route is removed.
  */
 export async function applyCountryGateway(input: { countryCode: string; gatewayCode: string | null; source: GatewaySource; actor: string }) {
   const countryCode = input.countryCode.trim().toUpperCase();
   const code = (input.gatewayCode ?? "").trim().toLowerCase() || null;
   const gateway = code ? await paymentGateway(code) : null;
-  if (gateway) {
-    const { ensureMarketplaceProviderForCode } = await import("@/lib/marketplace-ledger");
-    await ensureMarketplaceProviderForCode({ code: gateway.code, name: gateway.name });
-  }
   const before = await prisma.countryActivationCorridor.findUnique({ where: { countryCode } });
   if (!before) throw new Error(`${countryCode} has no country record.`);
   await prisma.$transaction([
     prisma.countryActivationCorridor.update({
       where: { countryCode },
       data: { collectionProviderCode: gateway?.code ?? null, gatewaySource: gateway ? input.source : "" },
-    }),
-    prisma.collaborationJurisdiction.updateMany({
-      where: { code: countryCode },
-      data: { providerCode: gateway?.code ?? "primary" },
     }),
     gateway
       ? prisma.paymentCountryRoute.upsert({

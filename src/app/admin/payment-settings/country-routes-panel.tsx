@@ -123,7 +123,7 @@ export async function CountryRoutesPanel({
         countryCode: corridor.countryCode,
         blockedReason: decision.blockedReason,
         collectionProvider: decision.collectionProvider,
-        holdingProvider: corridor.collectionProviderCode ?? null,
+        holdingProvider: jurisdiction?.providerCode ?? null,
         payoutGatewayActive: Boolean(corridor.collectionProviderCode),
       },
       readiness,

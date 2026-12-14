@@ -43,7 +43,7 @@ describe("effectiveCountryGateway", () => {
   });
 });
 
-describe("country groups write one gateway into every slot", () => {
+describe("country groups write one gateway into the collection and payout slots", () => {
   it("applies the group gateway, keeps a country's own, and clears countries that leave", async (t) => {
     if (!(await requireDb(t))) return;
     await cleanup();
@@ -59,13 +59,13 @@ describe("country groups write one gateway into every slot", () => {
       ]);
       return { collection: corridor?.collectionProviderCode ?? null, source: corridor?.gatewaySource, holding: jurisdiction?.providerCode, payout: route?.provider.code ?? null, currency: corridor?.currency };
     };
-    assert.deepEqual(await slots("IS"), { collection: "zzgwa", source: "group", holding: "zzgwa", payout: "zzgwa", currency: "ISK" });
+    assert.deepEqual(await slots("IS"), { collection: "zzgwa", source: "group", holding: "primary", payout: "zzgwa", currency: "ISK" });
 
     // MT gets its own gateway; a later group change leaves it alone.
     await saveCountryGateway({ countryCode: "MT", gatewayCode: "zzgwb", actor: "test" });
     await saveCorridorGroup({ id: group.id, name: "zz test group", countryCodes: ["IS", "MT", "LU"], gatewayCode: "zzgwb", actor: "test" });
     assert.equal((await slots("MT")).source, "country");
-    assert.deepEqual(await slots("LU"), { collection: "zzgwb", source: "group", holding: "zzgwb", payout: "zzgwb", currency: "EUR" });
+    assert.deepEqual(await slots("LU"), { collection: "zzgwb", source: "group", holding: "primary", payout: "zzgwb", currency: "EUR" });
     assert.equal((await slots("IS")).payout, "zzgwb");
 
     // IS leaves the group: it has no gateway now. Blank on MT goes back to the group's.
