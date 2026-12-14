@@ -14,6 +14,8 @@ import {
   startPayLinkSubscription,
 } from "./subscription-charges";
 import { taxMethodNeedsLocation } from "./tax-settings";
+import { recurringOfferFor } from "./billing";
+import { ensureOwnedBusinessWorkspace } from "./business";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -177,6 +179,81 @@ describe("plan changes on a pay-link subscription", () => {
       await prisma.moneyMovement.deleteMany({ where: { subscriptionRef: { in: charges.map((row) => `charge_${row.id}`) } } }).catch(() => undefined);
       await prisma.subscriptionCharge.deleteMany({ where: { userId: user.id } }).catch(() => undefined);
       await prisma.subscriptionState.deleteMany({ where: { userId: user.id } }).catch(() => undefined);
+      await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+    }
+  });
+  it("runs a business plan the same way, including a new admin plan with no Stripe price", async (t) => {
+    if (!process.env.DATABASE_URL) return t.skip("no database");
+    const stamp = Date.now().toString(36);
+    const saved = { ...process.env };
+    process.env.AIRWALLEX_CLIENT_ID = "client_test";
+    process.env.AIRWALLEX_API_KEY = "key_test";
+    delete process.env.STRIPE_SECRET_KEY;
+    clearAirwallexTokenCache();
+    clearAirwallexMainAccountCache();
+    setPlatformAccountsForTests({ "airwallex:SUBSCRIPTION": "acct_collect", "airwallex:TAX": "acct_tax" });
+    let sessions = 0;
+    const paid = new Set<string>();
+    const amounts = new Map<string, number>();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
+      if (path.endsWith("/authentication/login")) return json({ token: "tok" });
+      if (path === "/api/v1/account") return json({ id: "acct_main" });
+      if (path.endsWith("/checkout_sessions/create")) {
+        sessions += 1;
+        const id = `csb_${stamp}_${sessions}`;
+        amounts.set(id, (body.line_items as { price: { flat_amount: number } }[])[0]!.price.flat_amount);
+        return json({ id, url: `https://checkout.airwallex.com/s/${id}` }, 201);
+      }
+      const session = path.match(/\/checkout_sessions\/(csb_[^/]+)$/);
+      if (session) return json({ id: session[1], status: "ACTIVE", url: "https://checkout.airwallex.com/s/x", payment_intent_id: `int_${session[1]}` });
+      const intent = path.match(/\/payment_intents\/int_(csb_[^/]+)$/);
+      if (intent) return json({ id: `int_${intent[1]}`, status: paid.has(intent[1]!) ? "SUCCEEDED" : "REQUIRES_PAYMENT_METHOD", amount: amounts.get(intent[1]!), currency: "USD" });
+      if (path.endsWith("/connected_account_transfers/create")) return json({ id: `cat_${String(body.request_id)}`, status: "PENDING" }, 201);
+      return json({ message: `unexpected ${path}` }, 404);
+    }) as typeof fetch;
+    const code = `BIZ_NEW_${stamp.toUpperCase()}`.slice(0, 32);
+    const user = await prisma.user.create({ data: { email: `bizplan-${stamp}@example.com`, role: "BUSINESS", planTier: "STARTER" } });
+    try {
+      const workspace = await ensureOwnedBusinessWorkspace(user.id);
+      // A plan an admin creates later: priced, no Stripe price at all.
+      await prisma.entitlementPlan.create({ data: { code, name: "Business New", audience: "business", amountCents: 9900, limitsJson: {}, featuresJson: {} } });
+      const offer = await recurringOfferFor(code, "month");
+      assert.equal(offer.ok && offer.offer.amountCents, 9900, "priced without Stripe");
+
+      const first = await startPayLinkSubscription({ gateway: "airwallex", userId: user.id, email: user.email, sku: "business_pro", interval: "month", baseCents: 4900, amountCents: 4900, taxCents: 0, currency: "USD" });
+      assert.equal(first.ok, true, JSON.stringify(first));
+      if (!first.ok) return;
+      paid.add((await prisma.subscriptionCharge.findUniqueOrThrow({ where: { id: first.chargeId } })).checkoutRef);
+      assert.deepEqual(await confirmAirwallexChargesFor(user.id), ["started"]);
+      assert.equal((await prisma.businessWorkspace.findUniqueOrThrow({ where: { id: workspace.businessId } })).plan, "BUSINESS_PRO");
+
+      const state = await prisma.subscriptionState.findFirstOrThrow({ where: { userId: user.id } });
+      const change = await startPayLinkChange({ subscriptionId: state.id, email: user.email, sku: code, interval: "month", baseCents: 9900, amountCents: 5000, taxCents: 0 });
+      assert.equal(change.ok, true, JSON.stringify(change));
+      if (!change.ok) return;
+      paid.add((await prisma.subscriptionCharge.findUniqueOrThrow({ where: { id: change.chargeId } })).checkoutRef);
+      assert.equal((await confirmAirwallexCharge(change.chargeId)).result, "changed");
+      assert.equal((await prisma.businessWorkspace.findUniqueOrThrow({ where: { id: workspace.businessId } })).plan, code, "the new admin plan is live on the workspace");
+      assert.equal((await prisma.subscriptionState.findUniqueOrThrow({ where: { id: state.id } })).sku, code);
+    } finally {
+      globalThis.fetch = realFetch;
+      setPlatformAccountsForTests(null);
+      for (const key of ["AIRWALLEX_CLIENT_ID", "AIRWALLEX_API_KEY", "STRIPE_SECRET_KEY"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      clearAirwallexTokenCache();
+      const charges = await prisma.subscriptionCharge.findMany({ where: { userId: user.id }, select: { id: true } });
+      await prisma.moneyMovement.deleteMany({ where: { subscriptionRef: { in: charges.map((row) => `charge_${row.id}`) } } }).catch(() => undefined);
+      await prisma.subscriptionCharge.deleteMany({ where: { userId: user.id } }).catch(() => undefined);
+      await prisma.subscriptionState.deleteMany({ where: { userId: user.id } }).catch(() => undefined);
+      await prisma.businessWorkspace.deleteMany({ where: { ownerUserId: user.id } }).catch(() => undefined);
+      await prisma.businessProfile.deleteMany({ where: { userId: user.id } }).catch(() => undefined);
+      await prisma.entitlementPlan.deleteMany({ where: { code } }).catch(() => undefined);
       await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
     }
   });

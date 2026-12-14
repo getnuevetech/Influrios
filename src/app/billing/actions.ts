@@ -61,6 +61,15 @@ function subscriptionCodeQuote(input: {
 }
 
 
+/** A plan's price for a Stripe subscription change, creating its Stripe price first if the plan has none yet. */
+async function stripeOfferFor(sku: string, interval: BillingInterval) {
+  const offer = await recurringOfferFor(sku, interval);
+  if (!offer.ok || offer.offer.priceId) return offer;
+  const { ensurePlanStripePrices } = await import("@/lib/stripe-plan-prices");
+  await ensurePlanStripePrices("plan_change").catch(() => null);
+  return recurringOfferFor(sku, interval);
+}
+
 type SubscriptionRow = NonNullable<Awaited<ReturnType<typeof prisma.subscriptionState.findFirst>>>;
 
 function gatewayName(provider: string) {
@@ -531,7 +540,7 @@ export async function actionScheduleIntervalChange(formData: FormData) {
     const when = formatRenewalDate(scheduled.effectiveAt.toISOString()) ?? "the next renewal";
     redirect(`${returnTo}?interval=year&notice=${encodeURIComponent(`Scheduled. Due today is $0. Annual billing starts ${when} at ${formatOfferAmount(annualOffer.offer.amountCents)} plus tax. Nothing is charged today.`)}`);
   }
-  const annual = await recurringOfferFor(sku, "year");
+  const annual = await stripeOfferFor(sku, "year");
   if (!annual.ok || !annual.offer.priceId) {
     redirect(`${returnTo}?interval=year&error=${encodeURIComponent("Annual billing is not available for this plan. Nothing was changed.")}`);
   }
@@ -616,9 +625,9 @@ export async function actionPreviewTierChange(formData: FormData) {
       amountDueCents: quote.amountCents + quote.taxCents,
     };
   }
-  const target = await recurringOfferFor(sku, interval);
+  const target = await stripeOfferFor(sku, interval);
   if (!target.ok || !target.offer.priceId) {
-    return { ok: false as const, message: target.ok ? "Save a Stripe price before this change. Nothing was changed." : `${target.reason} Nothing was changed.`, amountDueCents: null };
+    return { ok: false as const, message: target.ok ? "Stripe is not reachable right now. Try again shortly. Nothing was changed." : `${target.reason} Nothing was changed.`, amountDueCents: null };
   }
   const { previewSubscriptionUpdate, readStripeSubscription, stripeCredentials } = await import("@/lib/stripe-admin");
   const creds = await stripeCredentials();
@@ -678,7 +687,7 @@ export async function actionChangeSubscriptionPrice(formData: FormData) {
     if (!started.ok) redirect(`${returnTo}?error=${encodeURIComponent(started.error)}`);
     redirect(started.url);
   }
-  const target = await recurringOfferFor(sku, interval);
+  const target = await stripeOfferFor(sku, interval);
   if (!target.ok || !target.offer.priceId) {
     redirect(`${returnTo}?error=${encodeURIComponent("That price is not available. Nothing was changed.")}`);
   }

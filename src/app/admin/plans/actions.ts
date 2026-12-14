@@ -46,7 +46,7 @@ function revalidatePlanPrices() {
 
 /**
  * Admin enters the Influrios monthly and yearly prices only. The matching Stripe prices are created or
- * reused automatically (stripe-plan-prices.ts); nobody pastes Stripe price ids.
+ * reused automatically when Stripe is connected (stripe-plan-prices.ts); nobody pastes Stripe price ids.
  */
 async function planPriceInput(formData: FormData, code: string) {
   const monthly = centsFromMonthlyDollarInput(String(formData.get("monthlyPrice") ?? ""));
@@ -63,12 +63,13 @@ async function planPriceInput(formData: FormData, code: string) {
     monthlyCents: monthly.cents,
     annualCents,
   });
-  if (!synced.ok) throw new Error(synced.error);
+  // Plans are sold on whichever gateway the payer's country routes to, so a plan saves even when Stripe
+  // is not connected or fails. Stripe checkout creates the missing Stripe prices when it is used.
   return {
     amountCents: monthly.cents,
     annualAmount,
-    annualPriceId: synced.annualPriceId,
-    stripePriceId: synced.monthlyPriceId,
+    annualPriceId: synced.ok ? synced.annualPriceId : "",
+    stripePriceId: synced.ok ? synced.monthlyPriceId : "",
   };
 }
 

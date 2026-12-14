@@ -94,14 +94,15 @@ export function resolveRecurringOffer(input: {
       usedMonthlyFallback: false as const,
     };
   }
-  if (!input.annual || input.annual.amountCents <= 0 || !input.annual.priceId) {
+  // The annual amount is enough on every gateway. Stripe checkout creates its Stripe price on demand.
+  if (!input.annual || input.annual.amountCents <= 0) {
     return {
       ok: false as const,
       reason: "Annual billing is not available for this plan. You can stay on monthly.",
       monthlyAvailable: Boolean(input.monthly && input.monthly.amountCents > 0),
     };
   }
-  if (input.monthly?.priceId && input.annual.priceId === input.monthly.priceId) {
+  if (input.monthly?.priceId && input.annual.priceId && input.annual.priceId === input.monthly.priceId) {
     return {
       ok: false as const,
       reason: "Annual billing is not available for this plan. You can stay on monthly.",
@@ -577,7 +578,8 @@ export function annualOfferViews(
   for (const [sku, offer] of Object.entries(store)) {
     if (!offer || typeof offer.amountCents !== "number" || offer.amountCents <= 0) continue;
     amounts[sku] = offer.amountCents;
-    if (typeof offer.priceId === "string" && offer.priceId.trim()) checkout[sku] = true;
+    // Payable on any gateway once it has an amount; a Stripe price is made when Stripe checkout needs one.
+    checkout[sku] = true;
   }
   return { amounts, checkout };
 }
