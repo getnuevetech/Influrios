@@ -14,6 +14,7 @@ export function CampaignPublicLayout({
   ownerImageUrl = "",
   code = "",
   preview = false,
+  branding = "visible",
   children,
 }: {
   ownerName: string;
@@ -22,6 +23,8 @@ export function CampaignPublicLayout({
   ownerImageUrl?: string;
   code?: string;
   preview?: boolean;
+  /** The owner's Platform branding row: visible links "Made with Influrios", reduced shows it as text, minimal leaves it out. */
+  branding?: "visible" | "reduced" | "minimal";
   children: ReactNode;
 }) {
   const title = pageName.trim() || ownerName;
@@ -38,7 +41,7 @@ export function CampaignPublicLayout({
         </div>
       </header>
       <div className="flex-1">{children}</div>
-      <CampaignFooter code={code} preview={preview} />
+      <CampaignFooter code={code} preview={preview} branding={branding} />
     </div>
   );
 }
@@ -56,7 +59,7 @@ function OwnerMark({ name, imageUrl }: { name: string; imageUrl: string }) {
   );
 }
 
-function CampaignFooter({ code, preview }: { code: string; preview: boolean }) {
+function CampaignFooter({ code, preview, branding }: { code: string; preview: boolean; branding: "visible" | "reduced" | "minimal" }) {
   const report = `/support?topic=${encodeURIComponent("Report a problem")}&ref=${encodeURIComponent(`campaign-page:${code}`)}`;
   const links = [
     { href: report, text: "Report this page" },
@@ -67,7 +70,7 @@ function CampaignFooter({ code, preview }: { code: string; preview: boolean }) {
   return (
     <footer className="border-t border-[#EEF0F8] bg-[#FAFBFD]">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-x-4 gap-y-1 px-5 py-3 text-xs text-[#8A93A8]">
-        {preview ? (
+        {branding === "minimal" ? null : preview || branding === "reduced" ? (
           <span>Made with Influrios</span>
         ) : (
           <Link href="/" className={linkClass}>

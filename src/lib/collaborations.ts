@@ -2,14 +2,14 @@ import { Prisma } from "@prisma/client";
 import { collaborationMoveAllowed } from "@/lib/collaboration-access";
 import { prisma } from "@/lib/db";
 import { getDirectoryCreator } from "@/lib/directory";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { creatorPlanLadder, entitlementsForPlan } from "@/lib/entitlements-db";
 import {
-  PLAN_ENTITLEMENTS,
-  isPlanCode,
+  LAUNCH_PLAN_LADDER,
   storedCreatorPlan,
+  upgradeStep,
   type EntitlementDecision,
   type EntitlementLimits,
-  type PlanCode,
+  type PlanLadderStep,
 } from "@/lib/entitlements";
 
 export const COLLABORATION_STATUSES = ["draft", "sent", "accepted", "declined", "withdrawn"] as const;
@@ -32,8 +32,6 @@ const TRANSITIONS: Record<CollaborationStatus, readonly CollaborationStatus[]> =
   declined: [],
   withdrawn: [],
 };
-
-const PLAN_ORDER: PlanCode[] = ["STARTER", "PLUS", "PRO"];
 
 export function isCollaborationStatus(value: string): value is CollaborationStatus {
   return (COLLABORATION_STATUSES as readonly string[]).includes(value);
@@ -67,27 +65,26 @@ export function decideProposalAllowance(
   limits: EntitlementLimits,
   plan: string,
   used: number,
+  ladder: PlanLadderStep[] = LAUNCH_PLAN_LADDER,
 ): EntitlementDecision {
   const limit = limits.proposalsMax;
   if (used < limit) return { ok: true };
-  const start = isPlanCode(plan) ? PLAN_ORDER.indexOf(plan) : -1;
-  let upgradePlanCode: PlanCode | null = null;
-  for (let i = start + 1; i < PLAN_ORDER.length; i++) {
-    const code = PLAN_ORDER[i];
-    if (PLAN_ENTITLEMENTS[code].proposalsMax > limit && PLAN_ENTITLEMENTS[code].proposalsMax > used) {
-      upgradePlanCode = code;
-      break;
-    }
-  }
-  return { ok: false, feature: "collaboration.proposals.max", limit, upgradePlanCode };
+  const step = upgradeStep(ladder, plan, (next) => next.proposalsMax > limit && next.proposalsMax > used);
+  return {
+    ok: false,
+    feature: "collaboration.proposals.max",
+    limit,
+    upgradePlanCode: step?.code ?? null,
+    upgradePlanLabel: step?.label ?? null,
+  };
 }
 
 export function proposalDenialMessage(
   decision: Extract<EntitlementDecision, { ok: false }>,
   windowDays: number,
 ): string {
-  const upgrade = decision.upgradePlanCode
-    ? ` Upgrade to ${decision.upgradePlanCode.charAt(0) + decision.upgradePlanCode.slice(1).toLowerCase()} to raise ${decision.feature}.`
+  const upgrade = decision.upgradePlanLabel
+    ? ` Upgrade to ${decision.upgradePlanLabel} to raise ${decision.feature}.`
     : "";
   if (decision.limit <= 0) {
     return `Sending proposals is off for this plan (${decision.feature}).${upgrade}`;
@@ -152,12 +149,13 @@ export async function countCountedProposals(initiatorSlug: string, windowDays: n
 }
 
 export async function proposalUsage(initiatorSlug: string, plan: string) {
-  const [settings, limits] = await Promise.all([
+  const [settings, limits, ladder] = await Promise.all([
     getCollaborationSettings(),
     entitlementsForPlan(plan),
+    creatorPlanLadder(),
   ]);
   const used = await countCountedProposals(initiatorSlug, settings.windowDays);
-  const decision = decideProposalAllowance(limits, plan, used);
+  const decision = decideProposalAllowance(limits, plan, used, ladder);
   return {
     settings,
     limits,
@@ -233,7 +231,7 @@ export async function createCollaboration(input: {
       return { ok: false, error: "Choose a commercial option from the list." };
     }
     if (usage.limits.proposalsMax <= 0) {
-      const denied = decideProposalAllowance(usage.limits, input.plan, usage.used);
+      const denied = decideProposalAllowance(usage.limits, input.plan, usage.used, await creatorPlanLadder());
       if (!denied.ok) return { ok: false, error: proposalDenialMessage(denied, usage.settings.windowDays) };
     }
     if (input.intent === "sent" && !usage.decision.ok) {

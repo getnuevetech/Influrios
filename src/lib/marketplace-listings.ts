@@ -617,6 +617,16 @@ export async function inviteCreatorsIndependently(input: {
     return { ok: false, error: "Save a campaign before inviting influencers." };
   }
 
+  // Contact row on each influencer's plan: "none" takes no invitations.
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const { contactDecision } = await import("@/lib/entitlements");
+  for (const toSlug of slugs) {
+    const limits = await creatorEntitlementsForSlug(toSlug).catch(() => null);
+    if (!limits) continue;
+    const decision = contactDecision(limits.contactInquiry, "invitation");
+    if (!decision.ok) return { ok: false, error: slugs.length > 1 ? `${toSlug}: ${decision.error}` : decision.error };
+  }
+
   const ids: string[] = [];
   for (const toSlug of slugs) {
     const row = await createMarketplaceApplication({

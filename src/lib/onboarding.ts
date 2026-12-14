@@ -1,4 +1,4 @@
-import { decideCount, PLAN_ENTITLEMENTS, type EntitlementLimits } from "@/lib/entitlements";
+import { decideCount, PLAN_ENTITLEMENTS, type EntitlementLimits, type PlanLadderStep } from "@/lib/entitlements";
 
 export type OnboardingStage = "draft" | "claimed" | "verified" | "published";
 
@@ -152,6 +152,7 @@ export function secondSocialDecision(
   currentSocials: number,
   limits: EntitlementLimits = PLAN_ENTITLEMENTS.STARTER,
   plan: string = "STARTER",
+  ladder?: PlanLadderStep[],
 ) {
-  return decideCount(limits, "socialLinksMax", currentSocials + 1, plan);
+  return decideCount(limits, "socialLinksMax", currentSocials + 1, plan, ladder);
 }

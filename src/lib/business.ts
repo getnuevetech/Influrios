@@ -1,6 +1,6 @@
 import { isBusinessPlanCode } from "@/lib/business-entitlements";
-import { EMPTY_ENTITLEMENTS, getEntitlements, isPlanCode, type EntitlementLimits } from "@/lib/entitlements";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { EMPTY_ENTITLEMENTS, contactDecision, getEntitlements, isPlanCode, type EntitlementLimits } from "@/lib/entitlements";
+import { businessEntitlementsForPlan, creatorEntitlementsForSlug } from "@/lib/entitlements-db";
 import { managedMatchGate } from "@/lib/business-queue";
 import { directoryHasCreator, listDirectoryCreators } from "@/lib/directory";
 import { prisma } from "@/lib/db";
@@ -676,6 +676,11 @@ export async function sendInquiry(
       ok: false as const,
       error: `Monthly inquiry limit reached (${limits.inquiryMaxPerMonth}). Upgrade for higher limits.`,
     };
+  }
+  const creatorLimits = await creatorEntitlementsForSlug(input.creatorSlug).catch(() => null);
+  if (creatorLimits) {
+    const contact = contactDecision(creatorLimits.contactInquiry, "inquiry");
+    if (!contact.ok) return { ok: false as const, error: contact.error };
   }
   const message = input.message.trim();
   if (!message) {

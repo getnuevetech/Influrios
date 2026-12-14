@@ -11,8 +11,10 @@ import {
   isEditableFeatureKey,
   isPlanCode,
   limitsToFeatureRows,
+  LAUNCH_PLAN_LADDER,
   normalizePlanCode,
   type EntitlementLimits,
+  type PlanLadderStep,
   type FeatureValue,
 } from "@/lib/entitlements";
 import {
@@ -247,6 +249,43 @@ export async function getEffectiveEntitlements(input: {
 
 export async function entitlementsForPlan(plan: string): Promise<EntitlementLimits> {
   return getEffectiveEntitlements({ plan });
+}
+
+/** Public influencer plans, cheapest first, with saved limits. Upgrade hints use this, not the launch values. */
+export async function creatorPlanLadder(): Promise<PlanLadderStep[]> {
+  try {
+    const plans = await prisma.entitlementPlan.findMany({
+      where: { audience: "creator", active: true, publicListing: true },
+      orderBy: [{ sortOrder: "asc" }, { amountCents: "asc" }, { code: "asc" }],
+      select: { code: true, name: true },
+    });
+    if (!plans.length) return LAUNCH_PLAN_LADDER;
+    return Promise.all(
+      plans.map(async (plan) => ({ code: plan.code, label: plan.name || plan.code, limits: await entitlementsForPlan(plan.code) })),
+    );
+  } catch (error) {
+    rethrowIfNextDynamicError(error);
+    return LAUNCH_PLAN_LADDER;
+  }
+}
+
+/** The signed-in influencer's plan limits. Null when the account has no influencer profile. */
+export async function creatorEntitlementsForUser(userId: string): Promise<{ plan: string; limits: EntitlementLimits } | null> {
+  const creator = await prisma.creator
+    .findUnique({ where: { userId }, select: { planTier: true } })
+    .catch(() => null);
+  if (!creator) return null;
+  const plan = normalizePlanCode(creator.planTier ?? "") ?? "STARTER";
+  return { plan, limits: await entitlementsForPlan(plan) };
+}
+
+/** Plan limits for a published influencer, by card slug. Null when the slug is unknown. */
+export async function creatorEntitlementsForSlug(slug: string): Promise<EntitlementLimits | null> {
+  const creator = await prisma.creator
+    .findUnique({ where: { slug }, select: { planTier: true } })
+    .catch(() => null);
+  if (!creator) return null;
+  return entitlementsForPlan(normalizePlanCode(creator.planTier ?? "") ?? "STARTER");
 }
 
 export async function businessEntitlementsForPlan(plan: string): Promise<BusinessEntitlements> {

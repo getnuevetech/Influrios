@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { prisma } from "./db";
+import { discoverParamsForPlan } from "./discovery-access";
+import { cardChrome, limitsToFeatureRows, PLAN_ENTITLEMENTS, type EntitlementLimits } from "./entitlements";
+import {
+  creatorEntitlementsForSlug,
+  creatorEntitlementsForUser,
+  creatorPlanLadder,
+  ensureLaunchEntitlements,
+  invalidateEntitlementCache,
+} from "./entitlements-db";
+import { sendInquiry } from "./business";
+
+async function dbReady(t: { skip: (msg?: string) => void }) {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL not set");
+    return false;
+  }
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    t.skip("Postgres not reachable");
+    return false;
+  }
+}
+
+const stamp = Date.now().toString(36).toUpperCase();
+
+/** A private test plan, so shared launch plans are never edited while other test files run. */
+async function testPlan(suffix: string, limits: EntitlementLimits) {
+  const code = `T_${suffix}_${stamp}`.slice(0, 32);
+  await prisma.entitlementPlan.create({
+    data: {
+      code,
+      name: `Test ${suffix}`,
+      audience: "creator",
+      publicListing: false,
+      limitsJson: {},
+      featuresJson: {},
+      features: {
+        create: limitsToFeatureRows(limits).map((row) => ({
+          featureKey: row.featureKey,
+          enabled: Boolean(row.enabled),
+          limitInt: row.limitInt ?? null,
+          valueText: row.valueText ?? null,
+        })),
+      },
+    },
+  });
+  invalidateEntitlementCache();
+  return code;
+}
+
+test("Discover drops advanced filters unless the plan includes them", () => {
+  const params = { q: "food", specialty: "food", country: "US", platform: "TIKTOK", followersMin: "1000", verified: "1", language: "en", sort: "relevant" };
+  const basic = discoverParamsForPlan(params, false);
+  assert.deepEqual(basic, { q: "food", specialty: "food", country: "US", platform: "TIKTOK", sort: "relevant" });
+  assert.deepEqual(discoverParamsForPlan(params, true), params);
+});
+
+test("Contact, branding and media kit rows follow the saved plan", async (t) => {
+  if (!(await dbReady(t))) return;
+  await ensureLaunchEntitlements();
+  const closed = await testPlan("NONE", { ...PLAN_ENTITLEMENTS.PRO, contactInquiry: "none", mediaKit: false, platformBranding: "minimal" });
+  const limited = await testPlan("LTD", { ...PLAN_ENTITLEMENTS.PRO, contactInquiry: "limited" });
+  const full = await testPlan("FULL", { ...PLAN_ENTITLEMENTS.STARTER, contactInquiry: "full", mediaKit: true });
+  const made: string[] = [];
+  const users: string[] = [];
+  try {
+    const slugs: Record<string, string> = {};
+    for (const [name, plan] of [["none", closed], ["ltd", limited], ["full", full]] as const) {
+      const user = await prisma.user.create({ data: { email: `pe-${name}-${stamp}@example.com`.toLowerCase(), role: "CREATOR", planTier: plan } });
+      users.push(user.id);
+      const slug = `pe-${name}-${stamp}`.toLowerCase();
+      await prisma.creator.create({ data: { userId: user.id, slug, displayName: `PE ${name}`, planTier: plan } });
+      made.push(slug);
+      slugs[name] = slug;
+    }
+
+    const none = await creatorEntitlementsForSlug(slugs.none);
+    assert.equal(none?.contactInquiry, "none");
+    assert.equal(none && cardChrome(none).ctaLabel, "View profile →");
+    assert.equal(none && cardChrome(none).branding, "minimal");
+    const owner = await prisma.creator.findUnique({ where: { slug: slugs.none }, select: { userId: true } });
+    assert.equal((await creatorEntitlementsForUser(owner!.userId!))?.limits.mediaKit, false);
+    const fullOwner = await prisma.creator.findUnique({ where: { slug: slugs.full }, select: { userId: true } });
+    assert.equal((await creatorEntitlementsForUser(fullOwner!.userId!))?.limits.mediaKit, true, "Media kit follows the row, not the plan name");
+
+    const bizUser = await prisma.user.create({ data: { email: `pe-biz-${stamp}@example.com`.toLowerCase(), role: "BUSINESS" } });
+    users.push(bizUser.id);
+    const ws = await prisma.businessWorkspace.create({ data: { name: `PE ${stamp}`, plan: "BUSINESS_PRO", industry: "Beauty", ownerUserId: bizUser.id } });
+    try {
+      const refused = await sendInquiry({ creatorSlug: slugs.none, message: "Hello" }, ws.id);
+      assert.equal(refused.ok, false);
+      const invitationsOnly = await sendInquiry({ creatorSlug: slugs.ltd, message: "Hello" }, ws.id);
+      assert.equal(invitationsOnly.ok, false);
+      if (!invitationsOnly.ok) assert.match(invitationsOnly.error, /invitations/);
+      const sent = await sendInquiry({ creatorSlug: slugs.full, message: "Hello" }, ws.id);
+      assert.equal(sent.ok, true);
+    } finally {
+      await prisma.businessInquiry.deleteMany({ where: { workspaceId: ws.id } });
+      await prisma.businessWorkspace.delete({ where: { id: ws.id } });
+    }
+
+    const ladder = await creatorPlanLadder();
+    assert.ok(!ladder.some((step) => step.code === closed), "plans off the public list are never suggested");
+  } finally {
+    await prisma.creator.deleteMany({ where: { slug: { in: made } } });
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.entitlementPlan.deleteMany({ where: { code: { in: [closed, limited, full] } } });
+    invalidateEntitlementCache();
+  }
+});
