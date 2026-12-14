@@ -439,7 +439,11 @@ export function CampaignEditor(props: Props) {
                 ))}
               </ul>
             ) : null}
-            {saveState?.action === "buy_extra" || saveState?.action === "upgrade" ? (
+            {saveState?.action === "buy_extra" ? (
+              <Link href={props.basePath} className="font-semibold text-violet underline">
+                Buy an extra page (your draft is saved)
+              </Link>
+            ) : saveState?.action === "upgrade" ? (
               <a href={props.audience === "business" ? "/business/plans" : "/billing"} className="font-semibold text-violet underline">
                 See plans
               </a>

@@ -4,6 +4,7 @@ import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
 import { CAMPAIGN_SETTING_LIMITS, centsToDollarsInput, effectiveCampaignPlan } from "@/lib/campaign-pages/rules";
 import { getCampaignPageSettings, listCampaignPlanRows } from "@/lib/campaign-pages/settings";
+import { recentCampaignCredits } from "@/lib/campaign-pages/purchase";
 import { centsLabel } from "@/lib/plan-presentation";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
   const session = await requireAdminPage("marketing");
   const canEdit = hasPermission(session, "marketing.edit");
   const params = await searchParams;
-  const [settings, plans] = await Promise.all([getCampaignPageSettings(), listCampaignPlanRows().catch(() => [])]);
+  const [settings, plans, credits] = await Promise.all([getCampaignPageSettings(), listCampaignPlanRows().catch(() => []), recentCampaignCredits().catch(() => [])]);
   const groups = [
     { audience: "creator" as const, title: "Influencer plans", rows: plans.filter((row) => row.audience === "creator") },
     { audience: "business" as const, title: "Business plans", rows: plans.filter((row) => row.audience === "business") },
@@ -231,6 +232,37 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
             )}
           </div>
         ))}
+      </section>
+
+      <section id="purchases" className="card-surface p-5">
+        <h2 className="font-display text-lg font-bold text-indigo">Extra pages bought</h2>
+        <p className="mt-1 text-sm text-muted">Each payment adds one extra page to the account. A page turned down in review gives it back to use again.</p>
+        {credits.length === 0 ? (
+          <p className="mt-4 text-sm text-muted">No extra pages bought yet.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[40rem] text-left text-sm">
+              <thead className="text-xs uppercase text-muted">
+                <tr>
+                  <th className="py-2 pr-3">Bought</th>
+                  <th className="py-2 pr-3">Account</th>
+                  <th className="py-2 pr-3">Amount</th>
+                  <th className="py-2 pr-3">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {credits.map((credit) => (
+                  <tr key={credit.id} className="border-t border-border">
+                    <td className="py-2 pr-3">{credit.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC</td>
+                    <td className="py-2 pr-3">{credit.workspace?.name ?? credit.creatorUser?.name ?? credit.creatorUser?.email ?? credit.ownerKey}</td>
+                    <td className="py-2 pr-3">{centsLabel(credit.amountCents)} {credit.currency.toUpperCase()}</td>
+                    <td className="py-2 pr-3">{{ available: "Ready to use", held: "On a page in review or scheduled", spent: "Used", refunded: "Refunded" }[credit.status] ?? credit.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

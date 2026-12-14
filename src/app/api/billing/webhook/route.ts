@@ -31,6 +31,7 @@ type StripeObject = {
     peerId?: string;
     depositId?: string;
     fundingId?: string;
+    ownerKey?: string;
   } | null;
   subscription?: string | { id?: string } | null;
   status?: string | null;
@@ -274,6 +275,27 @@ export async function POST(req: NextRequest) {
       if (!confirmed.ok) return NextResponse.json({ error: confirmed.error }, { status: 409 });
       await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: "peer_fee_paid" });
       return NextResponse.json({ received: true, peerFee: true });
+    }
+
+    if (
+      (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") &&
+      object.metadata?.purpose === "campaign_page_credit"
+    ) {
+      const { confirmCampaignCreditPayment } = await import("@/lib/campaign-pages/purchase");
+      const confirmed = await confirmCampaignCreditPayment({
+        checkoutSessionId: object.id ?? "",
+        ownerKey: object.metadata.ownerKey?.trim() ?? "",
+        userId: object.metadata.userId?.trim() ?? "",
+        amountCents: object.amount_total ?? 0,
+        currency: object.currency ?? "usd",
+        paid: object.payment_status === "paid",
+      });
+      // An unpaid (delayed) payment waits for async_payment_succeeded; nothing to retry.
+      if (!confirmed.ok && confirmed.pending) return NextResponse.json({ received: true, campaignCredit: "pending" });
+      if (!confirmed.ok) return NextResponse.json({ error: confirmed.error }, { status: 409 });
+      await rememberStripeCustomer(object.metadata.userId, customerIdOf(object));
+      await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: "campaign_page_credit" });
+      return NextResponse.json({ received: true, campaignCredit: true });
     }
 
     if (event.type === "checkout.session.completed" && object.metadata?.purpose === "mentorship") {
