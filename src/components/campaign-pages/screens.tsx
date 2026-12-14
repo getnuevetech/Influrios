@@ -7,6 +7,7 @@ import { actionAddCampaignLink, actionArchiveCampaignPage, actionBuyCampaignPage
 import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
+import { entitlementsForPlan } from "@/lib/entitlements-db";
 import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
 import { campaignAiAllowance } from "@/lib/campaign-pages/ai";
 import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
@@ -51,12 +52,13 @@ async function loadOwner(audience: CampaignAudience) {
 async function ownerIdentity(owner: CampaignOwner, fallback: string) {
   if (owner.workspaceId) {
     const ws = await prisma.businessWorkspace.findUnique({ where: { id: owner.workspaceId }, select: { name: true } });
-    return { name: ws?.name || fallback, imageUrl: "" };
+    return { name: ws?.name || fallback, imageUrl: "", branding: "visible" as const };
   }
   const creator = owner.creatorUserId
-    ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { displayName: true, avatarUrl: true } })
+    ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { displayName: true, avatarUrl: true, planTier: true } })
     : null;
-  return { name: creator?.displayName || fallback, imageUrl: ownerImageFrom(creator?.avatarUrl) };
+  const branding = creator ? ((await entitlementsForPlan(creator.planTier).catch(() => null))?.platformBranding ?? "visible") : "visible";
+  return { name: creator?.displayName || fallback, imageUrl: ownerImageFrom(creator?.avatarUrl), branding };
 }
 
 function upgradeHref(audience: CampaignAudience) {
@@ -353,7 +355,7 @@ export async function CampaignEditorScreen({
   const page = pageId ? await getOwnedCampaignPage(owner, pageId) : null;
   if (pageId && !page) notFound();
   if (page?.status === "archived") notFound();
-  const { name: ownerName, imageUrl: ownerImageUrl } = await ownerIdentity(owner, session.name || "Your name");
+  const { name: ownerName, imageUrl: ownerImageUrl, branding } = await ownerIdentity(owner, session.name || "Your name");
   const ai = await campaignAiAllowance(owner);
   const owned = await listOwnerAssets(owner.key);
   // An AI image can be deleted (the X) unless a page uses it.
@@ -386,6 +388,7 @@ export async function CampaignEditorScreen({
         changes={page?.changes ?? "none"}
         ownerName={ownerName}
         ownerImageUrl={ownerImageUrl}
+        branding={branding}
         initial={page?.content ?? EMPTY_CONTENT}
         recentImages={recent}
         retentionDays={settings.imageRetentionDays}

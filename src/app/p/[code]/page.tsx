@@ -32,7 +32,9 @@ function Message({
   pageName = "",
   ownerImageUrl = "",
   code = "",
+  branding = "visible",
 }: {
+  branding?: "visible" | "reduced" | "minimal";
   title: string;
   text: string;
   ownerName?: string;
@@ -47,7 +49,7 @@ function Message({
     </div>
   );
   return (
-    <CampaignPublicLayout ownerName={ownerName || "Campaign page"} pageName={pageName} ownerImageUrl={ownerImageUrl} code={code}>
+    <CampaignPublicLayout ownerName={ownerName || "Campaign page"} pageName={pageName} ownerImageUrl={ownerImageUrl} code={code} branding={branding}>
       {body}
     </CampaignPublicLayout>
   );
@@ -69,6 +71,7 @@ export default async function PublicCampaignPage({ params, searchParams }: Props
         ownerName={view.ownerName}
         ownerImageUrl={view.ownerImageUrl}
         code={view.code}
+        branding={view.branding}
       />
     );
   }
@@ -76,7 +79,7 @@ export default async function PublicCampaignPage({ params, searchParams }: Props
   const ctaHref = view.kind === "live" ? `/p/${view.code}/go${placement ? `?s=${placement}` : ""}` : view.content.ctaUrl;
   const note = view.kind === "paused" ? "This campaign is paused right now." : view.kind === "ended" ? "This campaign has ended." : undefined;
   return (
-    <CampaignPublicLayout ownerName={view.ownerName} pageName={view.content.name} ownerImageUrl={view.ownerImageUrl} code={view.code}>
+    <CampaignPublicLayout ownerName={view.ownerName} pageName={view.content.name} ownerImageUrl={view.ownerImageUrl} code={view.code} branding={view.branding}>
       <div className="md:hidden">
         <CampaignPageView content={view.content} ownerName={view.ownerName} imageUrl={view.imageUrl} device="mobile" ctaHref={ctaHref} disabledNote={note} />
       </div>

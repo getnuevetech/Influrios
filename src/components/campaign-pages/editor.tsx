@@ -41,6 +41,8 @@ type Props = {
   ownerName: string;
   /** The owner's picture for the page header, as on the public page. Empty shows their initial. */
   ownerImageUrl?: string;
+  /** The owner's Platform branding row, so the preview footer matches the live page. */
+  branding?: "visible" | "reduced" | "minimal";
   initial: CampaignContent;
   /** ai: an AI image no page uses, so the owner may delete it. */
   recentImages: { id: string; url: string; ai?: boolean }[];
@@ -578,7 +580,7 @@ export function CampaignEditor(props: Props) {
         {device === "mobile" ? (
           <div className="mx-auto w-full max-w-[19rem] rounded-[2.5rem] border-[10px] border-[#1B1F2E] bg-white shadow-lg">
             <div className="max-h-[34rem] overflow-y-auto rounded-[1.8rem]">
-              <CampaignPublicLayout ownerName={props.ownerName} pageName={content.name} ownerImageUrl={props.ownerImageUrl} code={code} preview>
+              <CampaignPublicLayout ownerName={props.ownerName} pageName={content.name} ownerImageUrl={props.ownerImageUrl} code={code} branding={props.branding} preview>
                 <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="mobile" />
               </CampaignPublicLayout>
             </div>
@@ -587,7 +589,7 @@ export function CampaignEditor(props: Props) {
           <div className="overflow-hidden rounded-xl border border-[#E6ECF7]">
             {/* Half size: zoom shrinks the layout box too (unlike transform: scale), so no empty space is left under it. */}
             <div style={{ width: "100%", zoom: 0.5 }}>
-              <CampaignPublicLayout ownerName={props.ownerName} pageName={content.name} ownerImageUrl={props.ownerImageUrl} code={code} preview>
+              <CampaignPublicLayout ownerName={props.ownerName} pageName={content.name} ownerImageUrl={props.ownerImageUrl} code={code} branding={props.branding} preview>
                 <div className="py-6">
                   <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="desktop" />
                 </div>

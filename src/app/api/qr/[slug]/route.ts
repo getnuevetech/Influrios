@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildBrandedQrSvg } from "@/lib/branded-qr";
 import { getDraftBySlug } from "@/lib/claim";
 import { getDirectoryCreator } from "@/lib/directory";
+import { creatorEntitlementsForSlug } from "@/lib/entitlements-db";
 import { isDemoCreatorSlug } from "@/lib/presentation-demo";
 import { qrPayloadForSlug } from "@/lib/short-link";
 
@@ -43,6 +44,12 @@ export async function GET(
 
   const creator = await getDirectoryCreator(slug);
   if (creator) {
+    // The QR rows decide: a plan without a QR code gets no QR image, and minimal branding drops the logo by default.
+    const limits = await creatorEntitlementsForSlug(creator.slug).catch(() => null);
+    if (limits && !limits.standardQr && !limits.dynamicQr) {
+      return new NextResponse("QR codes are not included on this plan.", { status: 404 });
+    }
+    const withLogo = logoParam === "0" ? false : logoParam === "1" ? true : limits?.platformBranding !== "minimal" && size >= 120;
     // The card link (inflr.me/{name}) whenever the plan includes a short link; otherwise the profile page.
     const cardLink = await qrPayloadForSlug(creator.slug).catch(() => null);
     const target = cardLink || `${appOrigin(request)}/c/${encodeURIComponent(creator.slug)}`;

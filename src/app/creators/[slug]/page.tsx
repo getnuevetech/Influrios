@@ -10,6 +10,7 @@ import { creatorShareMetadata } from "@/lib/creator-og";
 import { demoCreatorBySlug } from "@/lib/presentation-demo";
 import { listMarketplaceApplications, listWorkspaceBusinessRequests } from "@/lib/marketplace-listings";
 import { prisma } from "@/lib/db";
+import { creatorEntitlementsForSlug } from "@/lib/entitlements-db";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -46,6 +47,8 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
     : null;
   const isOwner = Boolean(ownedCreator?.slug === slug);
   const isBusiness = account?.role === "BUSINESS" || account?.role === "AGENCY";
+  // Contact row on the influencer's plan: "none" closes invitations from the profile.
+  const contactOpen = preview ? true : ((await creatorEntitlementsForSlug(slug).catch(() => null))?.contactInquiry ?? "limited") !== "none";
   let requestsForInvite: { id: string; title: string }[] = [];
   let existingInviteStatus: string | null = null;
   if (account && isBusiness) {
@@ -103,6 +106,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
       isBusiness={Boolean(isBusiness)}
       loggedIn={Boolean(account)}
       inviteOpen={query.invite === "1"}
+      contactOpen={contactOpen}
       cardOpen={query.card === "1"}
       requestsForInvite={requestsForInvite}
       existingInviteStatus={existingInviteStatus}

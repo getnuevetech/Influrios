@@ -4,6 +4,7 @@ import { PrintButton } from "@/app/creator/media-kit/print/print-button";
 import { getAccountSession } from "@/lib/accounts";
 import { displayBio, mediaKitPhotos } from "@/lib/creator-home";
 import { prisma } from "@/lib/db";
+import { creatorEntitlementsForUser } from "@/lib/entitlements-db";
 import { creatorCanonicalUrl } from "@/lib/creator-og";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,8 @@ const compact = (value: number) => new Intl.NumberFormat("en-US", { notation: "c
 export default async function MediaKitPrintPage() {
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/creator/media-kit/print");
+  const plan = await creatorEntitlementsForUser(account.id);
+  if (plan && !plan.limits.mediaKit) redirect("/creator/media-kit");
   const creator = await prisma.creator
     .findUnique({
       where: { userId: account.id },
