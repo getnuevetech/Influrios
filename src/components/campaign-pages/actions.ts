@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 
 import { getAccountSession } from "@/lib/accounts";
@@ -71,6 +72,11 @@ export async function actionSaveCampaignDraft(_prev: DraftState, formData: FormD
       };
     }
     revalidatePath(base);
+    // Start the review right after the response instead of waiting for the next job run.
+    after(async () => {
+      const { processDueJobs } = await import("@/lib/jobs");
+      await processDueJobs(4).catch(() => undefined);
+    });
     redirect(`${base}?notice=${sent.kind === "page" ? "submitted" : "changes"}`);
   }
   if (!pageId) redirect(`${base}/${result.pageId}?saved=1`);

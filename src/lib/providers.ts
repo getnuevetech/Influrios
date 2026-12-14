@@ -47,6 +47,22 @@ export const AI_FUNCTIONS = [
     needs: "text",
     usedBy: "",
   },
+  {
+    key: "campaign_page_moderation",
+    label: "Campaign page moderation",
+    description: "First check of every Campaign Page: OpenAI's free moderation endpoint reads the copy and the image for harmful content. Choose an OpenAI provider (model omni-moderation-latest).",
+    fallback: "Skipped; the page goes on to the AI review",
+    needs: "text",
+    usedBy: "Campaign Pages: review before a page goes public",
+  },
+  {
+    key: "campaign_page_review",
+    label: "Campaign page review",
+    description: "Second check of every Campaign Page: an AI that can read images looks for misleading claims, invented prices, impersonation, copy that doesn't match the image, and topics a person must check.",
+    fallback: "Manual review queue",
+    needs: "vision",
+    usedBy: "Campaign Pages: review before a page goes public",
+  },
 ] as const;
 
 export type AiFunctionKey = (typeof AI_FUNCTIONS)[number]["key"];

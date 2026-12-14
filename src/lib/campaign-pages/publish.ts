@@ -39,7 +39,7 @@ async function writeRevisionAndReview(tx: Prisma.TransactionClient, input: { pag
   });
   // Older pending reviews of this page are replaced by this one.
   await tx.campaignPageReview.updateMany({ where: { pageId: input.pageId, outcome: { in: ["pending", "manual"] } }, data: { outcome: "superseded", decidedAt: input.now } });
-  await tx.campaignPageReview.create({
+  const review = await tx.campaignPageReview.create({
     data: {
       pageId: input.pageId,
       revisionId: revision.id,
@@ -48,6 +48,8 @@ async function writeRevisionAndReview(tx: Prisma.TransactionClient, input: { pag
       dueAt: new Date(input.now.getTime() + settings.reviewTargetMinutes * 60_000),
     },
   });
+  // AI checks run in the background (moderation, link, AI review); in manual mode they only add findings.
+  await tx.job.create({ data: { kind: "campaign_page_review", status: "queued", payload: { reviewId: review.id } } });
 }
 
 /**
@@ -225,6 +227,8 @@ export async function resumeCampaignPage(input: { owner: CampaignOwner; pageId: 
  * keeps lists and counts tidy.
  */
 export async function sweepCampaignPages(now = new Date()) {
+  const { sweepCampaignReviews } = await import("@/lib/campaign-pages/review");
+  await sweepCampaignReviews(now).catch((error) => console.error("campaign review sweep", error));
   const due = await prisma.campaignPage.findMany({ where: { status: "scheduled", startsAt: { lte: now } }, select: { id: true, creditId: true, endsAt: true } });
   let started = 0;
   let ended = 0;
