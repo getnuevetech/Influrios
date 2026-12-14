@@ -199,3 +199,18 @@ export async function actionRequestCampaignImage(_prev: ImageRequestState, formD
   });
   return { ok: true, assetId: result.assetId, at: Date.now() };
 }
+
+/** Buy one extra page: off to Stripe Checkout; the credit appears when Stripe confirms the payment. */
+export async function actionBuyCampaignPage(formData: FormData) {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) redirect("/login");
+  const base = campaignBasePath(found.audience);
+  const { headers } = await import("next/headers");
+  const { resolveAppOrigin } = await import("@/lib/billing");
+  const { startExtraPagePurchase } = await import("@/lib/campaign-pages/purchase");
+  const h = await headers();
+  const origin = resolveAppOrigin({ proto: h.get("x-forwarded-proto"), host: h.get("x-forwarded-host") ?? h.get("host") });
+  const started = await startExtraPagePurchase({ owner: found.owner, actorUserId: found.session.id, email: found.session.email, returnUrl: `${origin}${base}` });
+  if (!started.ok) redirect(`${base}?error=${encodeURIComponent(started.error)}`);
+  redirect(started.url);
+}

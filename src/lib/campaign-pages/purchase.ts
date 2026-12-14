@@ -1,0 +1,134 @@
+import { Prisma } from "@prisma/client";
+
+import { prisma } from "@/lib/db";
+import { campaignRoleAllows, parseOwnerKey, priceLabel } from "@/lib/campaign-pages/capacity";
+import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { campaignAudit, campaignPlanFor, type CampaignOwner } from "@/lib/campaign-pages/store";
+
+export const CREDIT_PURPOSE = "campaign_page_credit";
+
+type Opener = (input: {
+  amountCents: number;
+  name: string;
+  successUrl: string;
+  cancelUrl: string;
+  customerEmail?: string;
+  metadata: Record<string, string>;
+}) => Promise<{ ok: true; id: string; url: string } | { ok: false; error: string }>;
+
+async function stripeOpener(): Promise<Opener | null> {
+  const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
+  const creds = await stripeCredentials().catch(() => null);
+  if (!creds?.ok) return null;
+  return (input) => openStripeOneTimeCheckout({ secret: creds.secret, mode: creds.mode, ...input });
+}
+
+/** What one extra page costs and includes, for the buy card. Null when this owner can't buy one. */
+export async function extraPageOffer(owner: CampaignOwner) {
+  const [settings, plan] = await Promise.all([getCampaignPageSettings(), campaignPlanFor(owner)]);
+  if (!settings.enabled || !plan.available || plan.extraPriceCents <= 0) return null;
+  if (!campaignRoleAllows(owner.role, "buy")) return null;
+  return {
+    priceCents: plan.extraPriceCents,
+    priceLabel: priceLabel(plan.extraPriceCents) ?? "",
+    maxRunDays: settings.extraMaxRunDays,
+    aiCopy: settings.extraAiCopy,
+    aiImages: settings.extraAiImages,
+  };
+}
+
+/**
+ * Open Stripe Checkout for one extra page. Nothing is created here: the credit appears only when Stripe
+ * confirms the payment, once per Checkout session.
+ */
+export async function startExtraPagePurchase(input: {
+  owner: CampaignOwner;
+  actorUserId: string;
+  email?: string;
+  returnUrl: string;
+  open?: Opener;
+}): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const offer = await extraPageOffer(input.owner);
+  if (!offer) return { ok: false, error: "Extra campaign pages aren't available on this plan." };
+  const open = input.open ?? (await stripeOpener());
+  if (!open) return { ok: false, error: "Payments aren't set up yet. Nothing was charged." };
+  const opened = await open({
+    amountCents: offer.priceCents,
+    name: "Influrios extra campaign page",
+    successUrl: `${input.returnUrl}?notice=bought`,
+    cancelUrl: `${input.returnUrl}?error=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
+    customerEmail: input.email || undefined,
+    metadata: { purpose: CREDIT_PURPOSE, ownerKey: input.owner.key, userId: input.actorUserId, priceCents: String(offer.priceCents) },
+  });
+  if (!opened.ok) return { ok: false, error: opened.error };
+  await campaignAudit(prisma, {
+    actor: input.actorUserId,
+    action: "purchase_started",
+    objectType: "CampaignPageCredit",
+    after: { ownerKey: input.owner.key, checkoutSessionId: opened.id, amountCents: offer.priceCents },
+  });
+  return { ok: true, url: opened.url };
+}
+
+/**
+ * Stripe confirmed a payment: add exactly one credit for this Checkout session. A repeated or concurrent
+ * event finds the same session id and adds nothing.
+ */
+export async function confirmCampaignCreditPayment(input: {
+  checkoutSessionId: string;
+  ownerKey: string;
+  userId: string;
+  amountCents: number;
+  currency: string;
+  paid: boolean;
+}): Promise<{ ok: true; creditId: string; duplicate: boolean } | { ok: false; pending?: boolean; error: string }> {
+  if (!input.paid) return { ok: false, pending: true, error: "Payment not finished yet." };
+  const owner = parseOwnerKey(input.ownerKey);
+  if (!owner || !input.checkoutSessionId) return { ok: false, error: "Unknown campaign page owner." };
+  const existing = await prisma.campaignPageCredit.findUnique({ where: { checkoutSessionId: input.checkoutSessionId } });
+  if (existing) return { ok: true, creditId: existing.id, duplicate: true };
+  const settings = await getCampaignPageSettings();
+  try {
+    const credit = await prisma.campaignPageCredit.create({
+      data: {
+        ownerKey: input.ownerKey,
+        creatorUserId: owner.type === "creator" ? owner.id : null,
+        workspaceId: owner.type === "business" ? owner.id : null,
+        checkoutSessionId: input.checkoutSessionId,
+        amountCents: input.amountCents,
+        currency: (input.currency || "usd").toLowerCase(),
+        aiCopy: settings.extraAiCopy,
+        aiImages: settings.extraAiImages,
+        maxRunDays: settings.extraMaxRunDays,
+        purchasedByUserId: input.userId,
+      },
+    });
+    await campaignAudit(prisma, {
+      actor: input.userId || "stripe",
+      action: "credit_bought",
+      objectType: "CampaignPageCredit",
+      pageId: credit.id,
+      after: { ownerKey: input.ownerKey, checkoutSessionId: input.checkoutSessionId, amountCents: input.amountCents },
+    });
+    return { ok: true, creditId: credit.id, duplicate: false };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const again = await prisma.campaignPageCredit.findUnique({ where: { checkoutSessionId: input.checkoutSessionId } });
+      if (again) return { ok: true, creditId: again.id, duplicate: true };
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return { ok: false, error: "The account for this payment no longer exists." };
+    }
+    throw error;
+  }
+}
+
+/** Recent purchases for the admin page. */
+export async function recentCampaignCredits(take = 20) {
+  return prisma.campaignPageCredit.findMany({
+    where: { checkoutSessionId: { not: null } },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { id: true, ownerKey: true, status: true, amountCents: true, currency: true, createdAt: true, creatorUser: { select: { email: true, name: true } }, workspace: { select: { name: true } } },
+  });
+}

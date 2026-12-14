@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { StatusPill } from "@/components/dashboard-ui";
 import { IconPlus, IconSearch } from "@/components/icons";
-import { actionArchiveCampaignPage, actionEndCampaignPage, actionPauseCampaignPage, actionResumeCampaignPage } from "@/components/campaign-pages/actions";
+import { actionArchiveCampaignPage, actionBuyCampaignPage, actionEndCampaignPage, actionPauseCampaignPage, actionResumeCampaignPage } from "@/components/campaign-pages/actions";
 import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
@@ -12,6 +12,7 @@ import { campaignAiAllowance } from "@/lib/campaign-pages/ai";
 import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
 import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
+import { extraPageOffer } from "@/lib/campaign-pages/purchase";
 import { campaignUsage, getOwnedCampaignPage, listCampaignPages, listFilter, type ListFilter } from "@/lib/campaign-pages/pages";
 import { campaignBasePath, campaignShortLabel, type CampaignAudience } from "@/lib/campaign-pages/paths";
 import { resolveCampaignOwner, type CampaignOwner } from "@/lib/campaign-pages/store";
@@ -129,6 +130,8 @@ export async function CampaignListScreen({
   const filter = listFilter(searchParams.status);
   const q = typeof searchParams.q === "string" ? searchParams.q : "";
   const rows = await listCampaignPages(owner, { filter, q });
+  const offer = await extraPageOffer(owner);
+  const atLimit = usage.used >= usage.max;
   const canEnd = campaignRoleAllows(owner.role, "end");
   const notice = typeof searchParams.notice === "string" ? searchParams.notice : "";
   const error = typeof searchParams.error === "string" ? searchParams.error : "";
@@ -163,7 +166,36 @@ export async function CampaignListScreen({
       {notice === "changes" ? <Notice tone="ok">Changes sent for review. The approved version stays up until they&apos;re approved.</Notice> : null}
       {notice === "paused" ? <Notice tone="ok">Page paused. Visitors see that the campaign is paused.</Notice> : null}
       {notice === "resumed" ? <Notice tone="ok">Page resumed.</Notice> : null}
+      {notice === "bought" ? (
+        <Notice tone="ok">Payment received. Your extra page is ready to use: create or schedule a page and it goes up even at your plan&apos;s limit.</Notice>
+      ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {usage.creditsAvailable > 0 ? (
+        <Notice tone="info">
+          <span className="font-semibold text-indigo">
+            {usage.creditsAvailable === 1 ? "1 extra page" : `${usage.creditsAvailable} extra pages`} ready to use.
+          </span>{" "}
+          It&apos;s used when you schedule a page after your plan&apos;s {usage.max} {usage.max === 1 ? "page is" : "pages are"} taken.
+        </Notice>
+      ) : offer && atLimit ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E0D7FF] bg-[#F8F5FF] px-5 py-4">
+          <div className="text-sm text-[#4E5872]">
+            <p className="font-bold text-indigo">
+              {usage.max === 1 ? "You're using the campaign page on your plan." : `You're using all ${usage.max} campaign pages on your plan.`}
+            </p>
+            <p className="mt-1">
+              Add one more page for {offer.priceLabel}. It can run up to {offer.maxRunDays} days
+              {offer.aiCopy || offer.aiImages ? ` and comes with ${offer.aiCopy} AI drafts and ${offer.aiImages} AI images` : ""}. If review turns it down, you keep the page to use again.
+            </p>
+          </div>
+          <form action={actionBuyCampaignPage}>
+            <input type="hidden" name="audience" value={audience} />
+            <button type="submit" className="rounded-xl bg-violet px-5 py-3 text-sm font-bold text-white shadow-sm hover:opacity-95">
+              Buy an extra page · {offer.priceLabel}
+            </button>
+          </form>
+        </div>
+      ) : null}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav className="flex flex-wrap gap-2" aria-label="Filter by status">

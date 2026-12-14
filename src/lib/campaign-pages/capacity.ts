@@ -103,7 +103,7 @@ export type SlotFacts = {
 
 export type SlotDecision = { ok: true; use: "plan" | "credit" } | { ok: false; refusal: Refusal };
 
-function priceLabel(cents: number) {
+export function priceLabel(cents: number) {
   if (cents <= 0) return undefined;
   const dollars = cents / 100;
   return `$${dollars.toFixed(Number.isInteger(dollars) ? 0 : 2)}`;
