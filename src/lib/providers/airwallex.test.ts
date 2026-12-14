@@ -325,6 +325,7 @@ describe("Airwallex adapter", () => {
       "src/lib/mentorship.ts",
       "src/lib/faq-catalog.ts",
       "src/lib/payment-provider-adapter.ts",
+      "src/lib/payment-flows.ts",
     ]);
     const root = path.resolve("src/lib");
     const hits: string[] = [];

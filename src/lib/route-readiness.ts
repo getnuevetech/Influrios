@@ -14,13 +14,18 @@ export type RouteReadinessInput = {
 
 export function routeMissing(
   input: RouteReadinessInput,
-  ctx: { enabledGateways: Set<string>; readyHolding: Set<string> },
+  ctx: { enabledGateways: Set<string>; readyHolding: Set<string>; dealChain?: Map<string, string[]> },
 ): string[] {
   if (input.blockedReason) return [];
   const missing: string[] = [];
   const collection = input.collectionProvider?.trim().toLowerCase() || "";
   if (!collection) missing.push("no collection provider");
   else if (!ctx.enabledGateways.has(collection)) missing.push(`collection provider ${collection} is off or not set up`);
+  else {
+    // The deal gateway must hold the main account and the Operations and Tax accounts.
+    const chain = ctx.dealChain?.get(collection) ?? ctx.dealChain?.get(collection.split(/[_-]/)[0]);
+    for (const gap of chain ?? []) missing.push(`${collection}: ${gap}`);
+  }
   const holding = input.holdingProvider?.trim().toLowerCase() || "";
   if (!holding) missing.push("no holding provider");
   else if (!ctx.readyHolding.has(holding)) missing.push(`holding provider ${holding} is not set up`);
@@ -30,11 +35,12 @@ export function routeMissing(
 
 /** Everything routeMissing needs, read once. */
 export async function loadRouteReadinessContext() {
-  const [gateways, marketplace] = await Promise.all([
+  const [gateways, marketplace, facts] = await Promise.all([
     prisma.integrationProvider
       .findMany({ where: { kind: "payment", enabled: true }, select: { code: true, secretCipher: true } })
       .catch(() => []),
     import("@/lib/marketplace-ledger").then((mod) => mod.marketplaceConfig()).catch(() => null),
+    import("@/lib/payment-flow-facts").then((mod) => mod.loadGatewayFacts()).catch(() => null),
   ]);
   const enabledGateways = new Set(
     gateways.filter((row) => Boolean(row.secretCipher)).map((row) => row.code.trim().toLowerCase()),
@@ -45,7 +51,13 @@ export async function loadRouteReadinessContext() {
     (marketplace?.providers ?? []).filter((row) => row.ready).map((row) => row.code.trim().toLowerCase()),
   );
   for (const code of [...readyHolding]) readyHolding.add(code.split(/[_-]/)[0]);
-  return { enabledGateways, readyHolding };
+  const { chainMissing } = await import("@/lib/payment-flows");
+  const dealChain = new Map<string, string[]>();
+  for (const [code, row] of facts ?? []) {
+    const gaps = chainMissing(row, "DEAL").filter((gap) => gap !== "gateway is off" && gap !== "API key not saved");
+    dealChain.set(code, gaps);
+  }
+  return { enabledGateways, readyHolding, dealChain };
 }
 
 /** Every country route that cannot complete a deal, with what it is missing. */
