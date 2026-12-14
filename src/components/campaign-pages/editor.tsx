@@ -304,7 +304,7 @@ export function CampaignEditor(props: Props) {
 
         <fieldset disabled={readOnly} className={card}>
           <h2 className="mb-1 text-xl font-extrabold text-indigo">Campaign image</h2>
-          <p className="mb-4 text-xs text-[#8A93A8]">Unused images are deleted after {props.retentionDays} days. Images are private until your page is approved.</p>
+          <p className="mb-4 text-xs text-[#8A93A8]">AI images you don&apos;t choose are deleted when you send the page for review. Other unused images are deleted after {props.retentionDays} days. Images are private until your page is approved.</p>
           <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
             <div className="overflow-hidden rounded-xl border border-[#E6ECF7] bg-[#F7F8FC]">
               {content.assetId ? (

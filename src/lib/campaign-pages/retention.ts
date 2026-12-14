@@ -41,6 +41,38 @@ async function assetsInUse(ids: string[]) {
   return used;
 }
 
+type AssetRow = Awaited<ReturnType<typeof prisma.campaignPageAsset.findMany>>[number];
+
+/** Remove an image's file, keep a small compressed copy for the audit log, and record why. */
+async function deleteCampaignAsset(asset: AssetRow, now: Date, shrink: Shrinker, reason: string) {
+  const full = asset.privatePath ? campaignMediaPath(asset.privatePath) : null;
+  let auditPath = asset.auditPath;
+  if (full && !auditPath) {
+    const bytes = await fs.readFile(full).catch(() => null);
+    if (bytes) {
+      const small = (await shrink(bytes)) ?? { bytes, ext: path.extname(full).slice(1) || "bin" };
+      const relative = `audit/${asset.ownerKey.replace(/[^a-z0-9]+/gi, "_")}/${asset.id}.${small.ext}`;
+      const target = campaignMediaPath(relative);
+      if (target) {
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, small.bytes);
+        auditPath = relative;
+      }
+    }
+  }
+  if (full) await fs.rm(full, { force: true });
+  await prisma.campaignPageAsset.update({ where: { id: asset.id }, data: { deletedAt: now, privatePath: "", auditPath } });
+  await prisma.auditLog.create({
+    data: {
+      actor: "system",
+      action: "campaign_page.image_deleted",
+      objectType: "CampaignPageAsset",
+      objectId: asset.id,
+      after: { ownerKey: asset.ownerKey, auditCopy: Boolean(auditPath), reason },
+    },
+  });
+}
+
 /**
  * Delete images nobody uses once their keep-until date passes (the editor tells owners how many days that
  * is). Each one leaves a small compressed copy for the audit log. Failed or stuck AI images go after a day.
@@ -69,33 +101,42 @@ export async function sweepCampaignAssets(now = new Date(), options: { shrink?: 
       kept += 1;
       continue;
     }
-    const full = asset.privatePath ? campaignMediaPath(asset.privatePath) : null;
-    let auditPath = asset.auditPath;
-    if (full && !auditPath) {
-      const bytes = await fs.readFile(full).catch(() => null);
-      if (bytes) {
-        const small = (await shrink(bytes)) ?? { bytes, ext: path.extname(full).slice(1) || "bin" };
-        const relative = `audit/${asset.ownerKey.replace(/[^a-z0-9]+/gi, "_")}/${asset.id}.${small.ext}`;
-        const target = campaignMediaPath(relative);
-        if (target) {
-          await fs.mkdir(path.dirname(target), { recursive: true });
-          await fs.writeFile(target, small.bytes);
-          auditPath = relative;
-        }
-      }
-    }
-    if (full) await fs.rm(full, { force: true });
-    await prisma.campaignPageAsset.update({ where: { id: asset.id }, data: { deletedAt: now, privatePath: "", auditPath } });
-    await prisma.auditLog.create({
-      data: {
-        actor: "system",
-        action: "campaign_page.image_deleted",
-        objectType: "CampaignPageAsset",
-        objectId: asset.id,
-        after: { ownerKey: asset.ownerKey, auditCopy: Boolean(auditPath), reason: asset.status === "ready" ? "unused" : asset.status },
-      },
-    });
+    await deleteCampaignAsset(asset, now, shrink, asset.status === "ready" ? "unused" : asset.status);
     deleted += 1;
   }
   return { deleted, kept };
+}
+
+/**
+ * Once a page is sent for review, the AI images made for it that the owner didn't choose are deleted (with
+ * the audit copy). Kept: the chosen image, any image in a draft or revision of a page that isn't archived
+ * (so live and pending versions keep theirs), published images, uploads (they stay in "images you uploaded
+ * before" until the keep period ends) and images still being made.
+ */
+export async function discardUnusedAiImages(input: { ownerKey: string; pageId: string; keepAssetId?: string; now?: Date; shrink?: Shrinker }) {
+  const now = input.now ?? new Date();
+  const page = await prisma.campaignPage.findUnique({ where: { id: input.pageId }, select: { createdAt: true } });
+  if (!page) return { deleted: 0 };
+  const candidates = await prisma.campaignPageAsset.findMany({
+    where: {
+      ownerKey: input.ownerKey,
+      source: "ai",
+      deletedAt: null,
+      publicPath: "",
+      status: { in: ["ready", "failed"] },
+      // Images made before a new page's first save have no page yet. Ones made after it was created belong
+      // to some other page still being written (another tab), so they stay.
+      OR: [{ pageId: input.pageId }, { pageId: null, createdAt: { lte: page.createdAt } }],
+      ...(input.keepAssetId ? { id: { not: input.keepAssetId } } : {}),
+    },
+    take: 200,
+  });
+  const used = await assetsInUse(candidates.map((asset) => asset.id));
+  let deleted = 0;
+  for (const asset of candidates) {
+    if (used.has(asset.id)) continue;
+    await deleteCampaignAsset(asset, now, input.shrink ?? defaultShrink, "not_chosen");
+    deleted += 1;
+  }
+  return { deleted };
 }

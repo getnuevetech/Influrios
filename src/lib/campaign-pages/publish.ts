@@ -52,6 +52,12 @@ async function writeRevisionAndReview(tx: Prisma.TransactionClient, input: { pag
   await tx.job.create({ data: { kind: "campaign_page_review", status: "queued", payload: { reviewId: review.id } } });
 }
 
+/** After a submit, AI images the owner made for this page but didn't choose are deleted. Never blocks the submit. */
+async function discardUnchosenImages(ownerKey: string, pageId: string, keepAssetId: string, now: Date) {
+  const { discardUnusedAiImages } = await import("@/lib/campaign-pages/retention");
+  await discardUnusedAiImages({ ownerKey, pageId, keepAssetId, now }).catch((error) => console.error("campaign image cleanup", error));
+}
+
 /**
  * Send a draft for review (takes a slot) or send changes to a scheduled or live page for review (the
  * approved version stays up until the new one is approved).
@@ -91,7 +97,9 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
       now,
       onSubmit: (tx, pageId) => writeRevisionAndReview(tx, { pageId, actorUserId: input.actorUserId, content, assetId: content.assetId, now }),
     });
-    return result.ok ? { ok: true, kind: "page" } : { ok: false, refusal: result.refusal, message: result.refusal.message };
+    if (!result.ok) return { ok: false, refusal: result.refusal, message: result.refusal.message };
+    await discardUnchosenImages(input.owner.key, page.id, content.assetId, now);
+    return { ok: true, kind: "page" };
   }
 
   // Changes to a scheduled, live or paused page. Dates may not grow past the slot rules: the window is
@@ -110,6 +118,7 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
     await tx.campaignPage.update({ where: { id: page.id }, data: { lastRejection: Prisma.DbNull } });
     await campaignAudit(tx, { actor: input.actorUserId, action: "submit_changes", pageId: page.id });
   });
+  await discardUnchosenImages(input.owner.key, page.id, content.assetId, now);
   return { ok: true, kind: "changes" };
 }
 
