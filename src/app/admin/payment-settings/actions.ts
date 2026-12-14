@@ -426,3 +426,24 @@ export async function actionSavePeerSettings(formData: FormData) {
   revalidatePath("/admin/payment-settings");
   redirect("/admin/payment-settings?section=fees&saved=peer");
 }
+
+/** Clear every country's own gateway except the US. Runs only when an admin presses it with the confirm word. */
+export async function actionResetNonUsCountries(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { resetNonUsCountryProviders } = await import("@/lib/country-route-reset");
+  let cleared = 0;
+  try {
+    ({ cleared } = await resetNonUsCountryProviders({
+      actor: session.email,
+      confirm: String(formData.get("confirm") ?? ""),
+      reason: String(formData.get("reason") ?? ""),
+    }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not reset the countries.";
+    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}#reset-countries`);
+  }
+  revalidatePath("/admin/payment-settings");
+  redirect(
+    `/admin/payment-settings?section=routes&saved=${encodeURIComponent(`provider settings cleared on ${cleared} countr${cleared === 1 ? "y" : "ies"}`)}`,
+  );
+}
