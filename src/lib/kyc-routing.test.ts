@@ -46,7 +46,7 @@ describe("KYC follows the country's payment gateway", () => {
     const corridor = schema.slice(schema.indexOf("model CountryActivationCorridor {"), schema.indexOf("model CorridorCountryGroupMember {"));
     assert.equal(corridor.includes("kycModel"), false);
     assert.equal(schema.includes("model KycSettings"), false);
-    const panel = readFileSync("src/app/admin/corridors/corridors-panel.tsx", "utf8");
+    const panel = readFileSync("src/app/admin/payment-settings/country-routes-panel.tsx", "utf8");
     assert.equal(panel.includes('name="kycModel"'), false);
   });
 });

@@ -1,7 +1,6 @@
 import { PeerCollaborationPanel } from "@/app/admin/payment-settings/peer-collaboration-panel";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AdminCorridorsPanel } from "@/app/admin/corridors/corridors-panel";
 import { AdminFeesPanel } from "@/app/admin/fees/fees-panel";
 import { AdminGatewaysPanel } from "@/app/admin/gateways/gateways-panel";
 import { AccountRolesPanel } from "@/app/admin/payment-settings/account-roles-panel";
@@ -129,7 +128,6 @@ export default async function PaymentSettingsPage({
               <RouteAuditPanel />
             </div>
           ) : null}
-          {canFinance ? <AdminCorridorsPanel searchParams={panelParams} /> : null}
           {canFinance ? <RouteVersionPanel routeId={typeof params.route === "string" ? params.route : undefined} routeTab={typeof params.routeTab === "string" ? params.routeTab : undefined} /> : null}
         </>
       ) : null}
