@@ -587,11 +587,19 @@ export async function requestPrefund(input: {
     prisma.collaborationJurisdiction.findUnique({ where: { code } }),
     prisma.countryActivationCorridor.findUnique({ where: { countryCode: code } }),
   ]);
+  // One gateway collects the deal: the country's own or its group's, otherwise the default gateway, and only
+  // one that holds the main, Operations and Tax accounts. The holding slot stays the ledger provider.
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const dealGateway = await resolveGatewayFor({ countryCode: code, flow: "DEAL" });
+  if (!dealGateway.ok) {
+    await recordBlockedPayment({ countryCode: code, flow: "DEAL", error: dealGateway.error, reference: input.title });
+    return { ok: false as const, error: dealGateway.error.replace("Nothing was charged.", "Nothing was funded.") };
+  }
   const assignedCode = jurisdiction?.providerCode || PROVIDER_CODE;
   const corridorFacts = corridorPrefundSnapshot({
     corridorCurrency: corridor?.currency,
     jurisdictionCurrency: jurisdiction?.currency,
-    collectionProviderCode: corridor?.collectionProviderCode,
+    collectionProviderCode: dealGateway.code,
     payoutMethods: corridor?.payoutMethodsJson,
     payoutMethod: input.payoutMethod,
   });
@@ -602,10 +610,6 @@ export async function requestPrefund(input: {
   if (!currency) {
     return { ok: false as const, error: "That jurisdiction has no currency. Nothing was funded." };
   }
-  const gatewayRoute = await prisma.paymentCountryRoute.findUnique({
-    where: { countryCode: code },
-    include: { provider: { select: { code: true, enabled: true } } },
-  });
   const routeDecision = decidePaymentRoute({
     countryCode: code,
     corridorActive: corridor?.active ?? null,
@@ -616,8 +620,8 @@ export async function requestPrefund(input: {
     jurisdictionMinorDigits: jurisdiction?.minorDigits,
     jurisdictionHoldingProvider: assignedCode,
     jurisdictionProtectedPayments: jurisdiction?.protectedPaymentsEnabled ?? null,
-    gatewayProvider: gatewayRoute?.provider.code,
-    gatewayActive: gatewayRoute ? gatewayRoute.active && gatewayRoute.provider.enabled : null,
+    gatewayProvider: dealGateway.code,
+    gatewayActive: true,
   });
   if (routeDecision.conflicts.length > 0) {
     return { ok: false as const, error: `${routeDecision.conflicts.join(" ")} Nothing was funded.` };

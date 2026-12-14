@@ -194,6 +194,7 @@ export async function actionStartCheckout(formData: FormData) {
   const creator = await prisma.creator.findUnique({ where: { userId: account.id }, select: { slug: true } }).catch(() => null);
   // The payer's country decides the gateway; admin decides how that gateway renews subscriptions.
   const route = await subscriptionRouteForCountry(address.country);
+  if (!route.ok) redirect(`${returnTo}?error=${encodeURIComponent(route.error)}`);
   if (route.code !== "stripe") {
     const subtotalCents = preview.subtotalCents ?? chargeCents;
     const taxCents = preview.taxCents ?? 0;

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { actionSaveCanonicalCountryRoute, actionSuspendUnreadyRoutes } from "@/app/admin/payment-settings/actions";
+import { actionSetDefaultBackupGateway } from "@/app/admin/gateways/actions";
 import {
   actionCreateCorridor,
   actionDeleteCorridorGroup,
@@ -26,7 +27,10 @@ import { prisma } from "@/lib/db";
 import { kycRoutesByCountry, type KycRoute } from "@/lib/kyc-routing";
 import { decidePaymentRoute } from "@/lib/payment-route";
 import { loadPayoutFallbackCurrency } from "@/lib/payout-readiness";
-import { listProviders } from "@/lib/providers";
+import { loadGatewayFacts } from "@/lib/payment-flow-facts";
+import { chainMissing, PAYMENT_FLOW_LABELS, PAYMENT_FLOWS } from "@/lib/payment-flows";
+import { BLOCKED_GROUP_NAME, isBlockedGroupName, pickGateway, recentBlockedPayments } from "@/lib/payment-gateway-resolver";
+import { getDefaultBackupGateway, listProviders } from "@/lib/providers";
 import { loadRouteReadinessContext, routeMissing } from "@/lib/route-readiness";
 
 const selectClass = "mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm font-normal text-indigo";
@@ -88,7 +92,7 @@ export async function CountryRoutesPanel({
   const session = await requireAnyAdminModule(["gateways", "collab_finance", "marketplace"]);
   const canEdit = hasPermission(session, "collab_finance.manage");
   const params = paymentSettingsParams(await searchParams);
-  const [corridors, jurisdictions, groups, gatewayRows, fallbackCurrency, kycRoutes, readiness] = await Promise.all([
+  const [corridors, jurisdictions, groups, gatewayRows, fallbackCurrency, kycRoutes, readiness, defaultGateway, facts, blockedPayments] = await Promise.all([
     prisma.countryActivationCorridor.findMany({ orderBy: { countryCode: "asc" } }),
     prisma.collaborationJurisdiction.findMany(),
     listCorridorGroups().catch(() => []),
@@ -96,7 +100,15 @@ export async function CountryRoutesPanel({
     loadPayoutFallbackCurrency().catch(() => "USD"),
     kycRoutesByCountry().catch(() => new Map<string, KycRoute>()),
     loadRouteReadinessContext(),
+    getDefaultBackupGateway().catch(() => null),
+    loadGatewayFacts().catch(() => new Map()),
+    recentBlockedPayments(8).catch(() => []),
   ]);
+  const canSetDefault = hasPermission(session, "gateways.edit");
+  const defaultGaps = PAYMENT_FLOWS.map((flow) => ({
+    flow,
+    missing: defaultGateway ? chainMissing(facts.get(defaultGateway.code), flow) : [],
+  }));
   const gateways: Gateway[] = gatewayRows.map((row) => ({ code: row.code, name: row.name }));
   const gatewayName = (code: string | null | undefined) =>
     code ? gateways.find((row) => row.code === code.toLowerCase())?.name ?? code : null;
@@ -128,8 +140,18 @@ export async function CountryRoutesPanel({
       },
       readiness,
     );
-    return { corridor, jurisdiction, decision, missing, group: groupBy.get(corridor.countryCode) ?? null };
+    const group = groupBy.get(corridor.countryCode) ?? null;
+    const blocked = isBlockedGroupName(group?.name);
+    const candidates = [
+      ...(corridor.collectionProviderCode
+        ? [{ code: corridor.collectionProviderCode, source: (corridor.gatewaySource === "group" ? "group" : "country") as "group" | "country" }]
+        : []),
+      ...(defaultGateway && !blocked ? [{ code: defaultGateway.code, source: "default" as const }] : []),
+    ];
+    const dealChoice = pickGateway({ candidates, facts, flow: "DEAL", countryName: corridor.countryCode });
+    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice };
   });
+  const noGateway = rows.filter((row) => row.corridor.active && !row.blocked && !row.dealChoice.ok);
   const unready = rows.filter((row) => row.corridor.active && !row.decision.blockedReason && row.missing.length > 0);
   const editCode = (params.route ?? "").toUpperCase();
   const editing = rows.find((row) => row.corridor.countryCode === editCode) ?? null;
@@ -163,12 +185,81 @@ export async function CountryRoutesPanel({
         </p>
       ) : null}
 
+      <section id="default-gateway" className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
+        <h3 className="font-display text-lg font-bold text-indigo">Default gateway</h3>
+        <p className="mt-1 max-w-3xl text-sm text-muted">
+          Takes a new payment when a country has no gateway, or when its gateway can&apos;t take that kind of payment
+          (off, a key missing, or one of its accounts not set). Countries in a group named &quot;{BLOCKED_GROUP_NAME}&quot; never use
+          it. Money already collected stays on the gateway that collected it. With no default, those payments are
+          refused and listed below.
+        </p>
+        {canSetDefault ? (
+          <form action={actionSetDefaultBackupGateway} className="mt-3 flex flex-wrap items-end gap-3">
+            <input type="hidden" name="returnTo" value="routes" />
+            <label className={labelClass}>
+              Default gateway
+              <select name="providerId" defaultValue={defaultGateway?.id ?? ""} className={selectClass} aria-label="Default gateway">
+                <option value="">No default (refuse instead)</option>
+                {gatewayRows.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" className="btn-secondary !px-4 !py-2 text-xs">
+              Save default
+            </button>
+          </form>
+        ) : (
+          <p className="mt-3 text-sm font-semibold text-indigo">{defaultGateway ? defaultGateway.name : "No default gateway."}</p>
+        )}
+        {defaultGateway ? (
+          <ul className="mt-3 space-y-1 text-sm">
+            {defaultGaps.map((row) => (
+              <li key={row.flow} className={row.missing.length ? "text-amber-800" : "text-emerald-700"}>
+                {PAYMENT_FLOW_LABELS[row.flow]}: {row.missing.length ? `can't take yet (${row.missing.join(", ")})` : "ready"}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {noGateway.length > 0 ? (
+          <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            No gateway can take deal money in {noGateway.length} countr{noGateway.length === 1 ? "y" : "ies"} that{" "}
+            {noGateway.length === 1 ? "is" : "are"} on:{" "}
+            {noGateway
+              .slice(0, 12)
+              .map((row) => corridorCountryByCode(row.corridor.countryCode)?.name ?? row.corridor.countryCode)
+              .join(", ")}
+            {noGateway.length > 12 ? ", …" : ""}. Deals there are refused until a gateway is ready.
+          </p>
+        ) : null}
+        {blockedPayments.length > 0 ? (
+          <AdminCollapse title="Payments refused for no gateway" subtitle={`Latest ${blockedPayments.length}`}>
+            <ul className="space-y-2 text-sm text-muted">
+              {blockedPayments.map((row) => {
+                const after = (row.after ?? {}) as { flow?: string; error?: string };
+                return (
+                  <li key={row.id}>
+                    <span className="font-semibold text-indigo">
+                      {corridorCountryByCode(row.objectId)?.name ?? row.objectId}
+                    </span>{" "}
+                    · {new Date(row.createdAt).toLocaleString()} · {after.error ?? after.flow ?? ""}
+                  </li>
+                );
+              })}
+            </ul>
+          </AdminCollapse>
+        ) : null}
+      </section>
+
       <section className="space-y-3">
         <div>
           <h3 className="font-display text-lg font-bold text-indigo">Country groups</h3>
           <p className="mt-1 text-sm text-muted">
             Every country in a group uses the group&apos;s gateway, unless the country has its own. A country belongs to
-            one group. Adding a country here also adds it to Country routes, with its currency from the country list.
+            one group. Adding a country here also adds it to Country routes, with its currency from the country list. Put
+            countries that must take no payments in a group named &quot;{BLOCKED_GROUP_NAME}&quot; with no gateway.
           </p>
         </div>
         {groups.length === 0 ? <p className="text-sm text-muted">No groups yet.</p> : null}
@@ -280,7 +371,7 @@ export async function CountryRoutesPanel({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ corridor, decision, missing, group }) => (
+            {rows.map(({ corridor, decision, missing, group, blocked, dealChoice }) => (
               <tr key={corridor.countryCode} className="border-b border-[#E4EBFF] align-top last:border-0">
                 <td className="px-4 py-3 font-semibold text-indigo">
                   {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}
@@ -292,6 +383,11 @@ export async function CountryRoutesPanel({
                   <span className="block text-xs text-muted">
                     {corridor.gatewaySource === "country" ? "This country's own" : corridor.gatewaySource === "group" ? "From its group" : ""}
                   </span>
+                  {blocked ? (
+                    <span className="block text-xs font-semibold text-amber-800">Blocked: no default</span>
+                  ) : dealChoice.ok && dealChoice.source === "default" ? (
+                    <span className="block text-xs font-semibold text-violet">Deals use the default ({dealChoice.name})</span>
+                  ) : null}
                 </td>
                 <td className="px-4 py-3">{decision.currency ?? "—"}</td>
                 <td className="px-4 py-3 text-xs">

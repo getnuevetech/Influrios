@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
+import { useReadyStripeDefault } from "./test-support/deal-gateway";
 import { prisma } from "./db";
 import { setStripeTransportForTests } from "./stripe-admin";
 
@@ -29,6 +30,11 @@ const signedQuote = {
 };
 
 describe("US signed deal: fund, hold, release to influencer and Operations", () => {
+  let restoreGateway: () => void = () => undefined;
+  before(() => {
+    restoreGateway = useReadyStripeDefault();
+  });
+  after(() => restoreGateway());
   it("collects $551.25, pays milestone 1 net to the influencer and its fees to Operations, and keeps tax held", async (t) => {
     if (!process.env.DATABASE_URL) return t.skip("no database");
     const stamp = Date.now().toString(36);

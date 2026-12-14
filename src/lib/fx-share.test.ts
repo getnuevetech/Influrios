@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
+import { useReadyStripeDefault } from "./test-support/deal-gateway";
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/marketplace/webhook/route";
 import { resolveFee } from "./collaboration-fees";
@@ -100,6 +101,11 @@ describe("admin FX and revenue shares", () => {
 });
 
 describe("marketplace FX prefund", () => {
+  let restoreGateway: () => void = () => undefined;
+  before(() => {
+    restoreGateway = useReadyStripeDefault();
+  });
+  after(() => restoreGateway());
   it("freezes the GB rate and posts share lines only on release", async () => {
     const provider = await prisma.integrationProvider.findUnique({
       where: { kind_code: { kind: "marketplace", code: "primary" } },
