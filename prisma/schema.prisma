@@ -3599,6 +3599,10 @@ model CampaignPageAsset {
   crop          Json?
   /// The AI prompt for AI images.
   prompt        String             @default("")
+  /// pending (AI image being made) | ready | failed
+  status        String             @default("ready")
+  /// Why an AI image failed, shown to the owner.
+  error         String             @default("")
   reviewedAt    DateTime?
   deleteAfter   DateTime?
   deletedAt     DateTime?

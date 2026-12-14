@@ -239,6 +239,12 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await runMarketingSweep();
     return;
   }
+  if (kind === "campaign_page_image") {
+    if (!data.assetId) throw new Error("Campaign image job is missing an asset id.");
+    const { makeCampaignImage } = await import("@/lib/campaign-pages/ai");
+    await makeCampaignImage({ assetId: data.assetId, secondOption: data.secondOption === "1", month: data.month ?? "", creditId: data.creditId || null });
+    return;
+  }
   if (kind === "campaign_page_review") {
     if (!data.reviewId) throw new Error("Campaign review job is missing a review id.");
     const { runCampaignReview } = await import("@/lib/campaign-pages/review");

@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import test from "node:test";
+
+import { prisma } from "./db";
+import { withCampaignTestLock } from "./campaign-pages/test-lock";
+import { draftCampaignCopy, generateCampaignImage, imageEndpointFor, parseCampaignCopy } from "./ai-runtime";
+import { allowanceFrom, briefProblem, campaignAiAllowance, imagePromptFor, makeCampaignImage, requestCampaignImage, returnAiUse, takeAiUse } from "./campaign-pages/ai";
+import { EMPTY_CONTENT } from "./campaign-pages/content";
+import { campaignMediaPath } from "./campaign-pages/media";
+import { saveCampaignPageSettings, saveCampaignPlanRow } from "./campaign-pages/settings";
+import { resolveCampaignOwner } from "./campaign-pages/store";
+import { ensureLaunchEntitlements, invalidateEntitlementCache } from "./entitlements-db";
+
+const OPENAI = { endpoint: "https://api.openai.com/v1/chat/completions", secret: "sk-test", model: "gpt-test" };
+const SECOND = { endpoint: "https://other.example/v1/chat/completions", secret: "sk-2", model: "img-2" };
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 1)]);
+
+function chatAnswer(json: unknown) {
+  return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(json) } }] }), { status: 200 });
+}
+
+test("copy answers are read strictly and trimmed", () => {
+  assert.deepEqual(parseCampaignCopy({ headline: "  New  menu ", summary: "Taste it.", details: "", ctaLabel: "Book" }), {
+    headline: "New menu",
+    summary: "Taste it.",
+    details: "",
+    ctaLabel: "Book",
+  });
+  assert.equal(parseCampaignCopy({ headline: "Hi", summary: "", ctaLabel: "Go" }), null, "a summary is required");
+  assert.equal(parseCampaignCopy({ headline: "x".repeat(200), summary: "s", ctaLabel: "Go" })?.headline.length, 80);
+});
+
+test("images use the provider's image endpoint, never Anthropic", () => {
+  assert.equal(imageEndpointFor("https://api.openai.com/v1/chat/completions"), "https://api.openai.com/v1/images/generations");
+  assert.equal(imageEndpointFor("https://api.anthropic.com/v1/messages"), null);
+  assert.equal(imageEndpointFor("https://x.example/v1/embeddings"), null);
+  assert.equal(imageEndpointFor("not a url"), null);
+});
+
+test("allowance counts the plan first, then bought extras", () => {
+  assert.equal(allowanceFrom({ planLimit: 3, planUsed: 1, extraLeft: 0 }).left, 2);
+  assert.equal(allowanceFrom({ planLimit: 3, planUsed: 5, extraLeft: 2 }).left, 2, "overuse never goes negative");
+  assert.equal(allowanceFrom({ planLimit: 0, planUsed: 0, extraLeft: -1 }).left, 0);
+});
+
+test("brief checks and the image prompt", () => {
+  assert.ok(briefProblem({ name: "", brief: "" }));
+  assert.ok(briefProblem({ name: "Sale", brief: "short" }));
+  assert.equal(briefProblem({ name: "Sale", brief: "Summer menu tasting night" }), null);
+  const prompt = imagePromptFor({ ...EMPTY_CONTENT, name: "Tasting", brief: "Summer menu tasting night" });
+  assert.match(prompt, /Summer menu tasting night/);
+  assert.match(prompt, /No words, letters, logos/);
+  assert.match(prompt, /No recognizable real people/);
+});
+
+test("copy drafts ask the AI once and refuse made-up facts in the prompt", async () => {
+  const bodies: string[] = [];
+  const fetchImpl = (async (_url: string | URL, init?: RequestInit) => {
+    bodies.push(String(init?.body ?? ""));
+    return chatAnswer({ headline: "Summer tasting", summary: "Join us.", details: "", ctaLabel: "Book now" });
+  }) as typeof fetch;
+  const result = await draftCampaignCopy(
+    { ownerName: "Ada", ownerType: "influencer", name: "Tasting", goal: "Get bookings", template: "Event", brief: "Summer menu tasting night" },
+    { fetchImpl, routes: { primary: OPENAI } },
+  );
+  assert.ok(result.ok);
+  assert.equal(result.ok && result.draft.headline, "Summer tasting");
+  assert.match(bodies[0], /Never add a price/);
+});
+
+test("image generation reads the image, and the secondary takes over", async () => {
+  const urls: string[] = [];
+  const fetchImpl = (async (url: string | URL) => {
+    urls.push(String(url));
+    if (String(url).startsWith("https://api.openai.com")) return new Response("down", { status: 500 });
+    return new Response(JSON.stringify({ data: [{ b64_json: PNG.toString("base64") }] }), { status: 200 });
+  }) as typeof fetch;
+  const result = await generateCampaignImage({ prompt: "A photo" }, { fetchImpl, routes: { primary: OPENAI, secondary: SECOND } });
+  assert.ok(result.ok);
+  assert.deepEqual(result.ok && [...result.bytes], [...PNG]);
+  assert.deepEqual(urls, ["https://api.openai.com/v1/images/generations", "https://other.example/v1/images/generations"]);
+  const none = await generateCampaignImage({ prompt: "A photo" }, { fetchImpl, routes: { primary: null, secondary: null } });
+  assert.equal(none.ok, false);
+});
+
+async function dbReady(t: { skip: (msg?: string) => void }) {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL not set");
+    return false;
+  }
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    t.skip("Postgres not reachable");
+    return false;
+  }
+}
+
+test("AI uses: plan first, then extras, returned on failure, images stored privately", async (t) => {
+  if (!(await dbReady(t))) return;
+  await withCampaignTestLock(async () => {
+    await ensureLaunchEntitlements();
+    const before = await prisma.campaignPageSettings.findUnique({ where: { id: "default" } });
+    await saveCampaignPageSettings({ ...(before ?? {}), enabled: true }, "test");
+    await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: true, max: 1, aiCopy: 1, aiImages: 1, extraPriceCents: 0 } });
+    invalidateEntitlementCache();
+    const stamp = Date.now().toString(36);
+    const user = await prisma.user.create({ data: { email: `ai-${stamp}@example.com`, role: "CREATOR", planTier: "PLUS" } });
+    const written: string[] = [];
+    try {
+      const owner = (await resolveCampaignOwner({ userId: user.id, audience: "creator" }))!;
+      const now = new Date();
+
+      // Two clicks at once with one plan use left: only one wins.
+      const both = await Promise.all([takeAiUse(owner, "copy", now), takeAiUse(owner, "copy", now)]);
+      assert.equal(both.filter((r) => r.ok).length, 1);
+      const refused = both.find((r) => !r.ok);
+      assert.equal(refused && !refused.ok && refused.refusal.reason, "ai_allowance_used");
+
+      // A bought page brings its own uses; those are taken after the plan's.
+      const credit = await prisma.campaignPageCredit.create({ data: { ownerKey: owner.key, creatorUserId: user.id, aiCopy: 1, aiImages: 1 } });
+      const extra = await takeAiUse(owner, "copy", now);
+      assert.ok(extra.ok && extra.token.creditId === credit.id);
+      assert.equal((await campaignAiAllowance(owner, now)).copy.left, 0);
+      if (extra.ok) await returnAiUse(owner, extra.token);
+      assert.equal((await campaignAiAllowance(owner, now)).copy.left, 1, "a failed draft gives the use back");
+
+      // Image: pending asset and job now; a failed AI marks it failed and returns the use.
+      const content = { ...EMPTY_CONTENT, name: "Tasting", brief: "Summer menu tasting night" };
+      const asked = await requestCampaignImage({ owner, content, pageId: null, now });
+      assert.ok(asked.ok);
+      const job = await prisma.job.findFirst({ where: { kind: "campaign_page_image" }, orderBy: { createdAt: "desc" } });
+      const payload = job?.payload as { assetId: string; month: string; creditId: string };
+      assert.equal(payload.assetId, asked.ok ? asked.assetId : "");
+      assert.equal((await campaignAiAllowance(owner, now)).image.left, 1, "the plan use is taken, the extra remains");
+      const failing = (async () => new Response("no", { status: 500 })) as typeof fetch;
+      await makeCampaignImage({ assetId: payload.assetId, month: payload.month, creditId: payload.creditId || null }, { fetchImpl: failing, routes: { primary: OPENAI } });
+      const failed = await prisma.campaignPageAsset.findUnique({ where: { id: payload.assetId } });
+      assert.equal(failed?.status, "failed");
+      assert.ok(failed?.error);
+      assert.equal((await campaignAiAllowance(owner, now)).image.left, 2);
+
+      // A working AI stores the file privately and marks the asset ready.
+      const again = await requestCampaignImage({ owner, content, pageId: null, now });
+      assert.ok(again.ok);
+      const working = (async () => new Response(JSON.stringify({ data: [{ b64_json: PNG.toString("base64") }] }), { status: 200 })) as typeof fetch;
+      await makeCampaignImage({ assetId: again.ok ? again.assetId : "", month: payload.month, creditId: null }, { fetchImpl: working, routes: { primary: OPENAI } });
+      const ready = await prisma.campaignPageAsset.findUnique({ where: { id: again.ok ? again.assetId : "" } });
+      assert.equal(ready?.status, "ready");
+      assert.equal(ready?.mime, "image/png");
+      const file = campaignMediaPath(ready?.privatePath ?? "");
+      assert.ok(file && !file.includes("public"));
+      written.push(file!);
+      assert.deepEqual([...(await fs.readFile(file!))], [...PNG]);
+    } finally {
+      for (const file of written) await fs.rm(file, { force: true });
+      const assets = await prisma.campaignPageAsset.findMany({ where: { creatorUserId: user.id }, select: { id: true } });
+      for (const asset of assets) await prisma.job.deleteMany({ where: { kind: "campaign_page_image", payload: { path: ["assetId"], equals: asset.id } } });
+      await prisma.campaignAiUsage.deleteMany({ where: { creatorUserId: user.id } });
+      await prisma.campaignPageAsset.deleteMany({ where: { creatorUserId: user.id } });
+      await prisma.campaignPageCredit.deleteMany({ where: { creatorUserId: user.id } });
+      await prisma.user.delete({ where: { id: user.id } });
+      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: false, max: 0, aiCopy: 0, aiImages: 0, extraPriceCents: 0 } });
+      await saveCampaignPageSettings({ ...(before ?? {}), enabled: before?.enabled ?? false }, "test");
+    }
+  });
+});

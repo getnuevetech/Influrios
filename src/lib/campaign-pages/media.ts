@@ -74,8 +74,15 @@ export async function saveCampaignUpload(input: { owner: CampaignOwner; file: Fi
 export async function ownedAsset(ownerKey: string, assetId: string) {
   if (!assetId) return null;
   const asset = await prisma.campaignPageAsset.findUnique({ where: { id: assetId } });
-  if (!asset || asset.ownerKey !== ownerKey || asset.deletedAt) return null;
+  if (!asset || asset.ownerKey !== ownerKey || asset.deletedAt || asset.status !== "ready") return null;
   return asset;
+}
+
+/** An AI image's progress, for its owner's editor. */
+export async function assetProgress(ownerKey: string, assetId: string) {
+  const asset = await prisma.campaignPageAsset.findUnique({ where: { id: assetId }, select: { ownerKey: true, status: true, error: true, deletedAt: true } });
+  if (!asset || asset.ownerKey !== ownerKey || asset.deletedAt) return null;
+  return { status: asset.status, error: asset.error };
 }
 
 export async function readCampaignAsset(ownerKey: string, assetId: string) {
@@ -92,7 +99,7 @@ export async function readCampaignAsset(ownerKey: string, assetId: string) {
 /** The owner's recent images, newest first, for "choose an image you uploaded before". */
 export async function listOwnerAssets(ownerKey: string, limit = 12) {
   return prisma.campaignPageAsset.findMany({
-    where: { ownerKey, deletedAt: null },
+    where: { ownerKey, deletedAt: null, status: "ready" },
     orderBy: { createdAt: "desc" },
     take: limit,
     select: { id: true, source: true, createdAt: true, altText: true },

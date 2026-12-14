@@ -8,6 +8,7 @@ import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
 import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { campaignAiAllowance } from "@/lib/campaign-pages/ai";
 import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
 import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
@@ -308,6 +309,7 @@ export async function CampaignEditorScreen({
   if (pageId && !page) notFound();
   if (page?.status === "archived") notFound();
   const ownerName = await ownerDisplayName(owner, session.name || "Your name");
+  const ai = await campaignAiAllowance(owner);
   const recent = (await listOwnerAssets(owner.key)).map((asset) => ({ id: asset.id, url: assetUrl(asset.id) }));
   const readOnlyReason =
     page?.status === "in_review"
@@ -341,6 +343,7 @@ export async function CampaignEditorScreen({
         justSaved={searchParams.saved === "1"}
         reviewTargetMinutes={settings.reviewTargetMinutes}
         submitError={typeof searchParams.submit_error === "string" ? searchParams.submit_error : undefined}
+        ai={{ copyLeft: ai.copy.left, imageLeft: ai.image.left, copyOn: ai.copy.planLimit + ai.copy.extraLeft > 0, imageOn: ai.image.planLimit + ai.image.extraLeft > 0 }}
         canSubmit={campaignRoleAllows(owner.role, "submit") && (!page || ["draft", "scheduled", "live", "paused"].includes(page.status)) && !page?.takenDownAt}
       />
     </div>
