@@ -23,8 +23,8 @@ export default async function AccountPage({
   const params = await searchParams;
   if (params.paid) {
     // Back from a gateway's payment page: confirm the payment with the gateway now instead of waiting for its webhook.
-    const { confirmAirwallexChargesFor } = await import("@/lib/providers/airwallex-subscriptions");
-    await confirmAirwallexChargesFor(session.id).catch(() => []);
+    const { confirmSubscriptionChargesFor } = await import("@/lib/providers");
+    await confirmSubscriptionChargesFor(session.id).catch(() => []);
   }
   const audience = accountAudience(session);
   const [user, creator, prefs] = await Promise.all([

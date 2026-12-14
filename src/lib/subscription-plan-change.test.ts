@@ -14,6 +14,9 @@ import {
   startPayLinkSubscription,
 } from "./subscription-charges";
 import { taxMethodNeedsLocation } from "./tax-settings";
+import { tierUpdateFields } from "./billing-interval";
+import { presentPlanCharge } from "./admin-subscription-view";
+import { receiptFacts } from "./plan-receipts";
 import { recurringOfferFor } from "./billing";
 import { ensureOwnedBusinessWorkspace } from "./business";
 
@@ -46,6 +49,29 @@ describe("plan changes on a pay-link subscription", () => {
     assert.equal(sameRateTaxCents({ currentAmountCents: 2500, currentTaxCents: 0, nextAmountCents: 2900 }), 0);
     assert.deepEqual(pendingPayLinkPlan({ pendingPriceId: "plan:creator_plus", pendingInterval: "month" }), { sku: "creator_plus", interval: "month" });
     assert.equal(pendingPayLinkPlan({ pendingPriceId: "price_123", pendingInterval: "year" }), null, "a Stripe schedule is not a pay-link change");
+  });
+
+  it("names the new plan on a Stripe price change so the webhook follows it", () => {
+    assert.equal(tierUpdateFields({ itemId: "si_1", priceId: "price_1", quantity: 1, sku: "creator_pro" })["metadata[sku]"], "creator_pro");
+    assert.equal("metadata[sku]" in tierUpdateFields({ itemId: "si_1", priceId: "price_1", quantity: 1 }), false);
+  });
+
+  it("fills the receipt with the real reference, amount and period", () => {
+    const facts = receiptFacts({ reference: "int_123", totalCents: 2625, currency: "usd", periodStart: new Date("2026-12-14T00:00:00Z"), periodEnd: new Date("2027-01-14T00:00:00Z") });
+    assert.deepEqual(facts, { invoice_number: "int_123", invoice_paid: "$26.25", billing_period: "Dec 14, 2026 to Jan 14, 2027" });
+  });
+
+  it("lists an Airwallex plan payment for admin with its gateway and amount", () => {
+    const row = presentPlanCharge({
+      id: "chg1", gateway: "airwallex", kind: "change", status: "open", sku: "creator_pro", amountCents: 1650, taxCents: 83, currency: "USD",
+      checkoutRef: "cs_1", paymentId: "", createdAt: new Date("2026-12-14T10:00:00Z"), paidAt: null,
+      accountName: "Ag", email: "a@example.com", planName: "Influencer Pro", environment: "Sandbox", confirmable: true,
+    });
+    assert.equal(row.gateway, "Airwallex");
+    assert.equal(row.amountLabel, "$17.33");
+    assert.equal(row.kindLabel, "Plan change");
+    assert.equal(row.displayStatus, "open");
+    assert.equal(row.canConfirm, true);
   });
 
   it("asks for a postal code only where tax is worked out from the location", () => {
@@ -132,6 +158,8 @@ describe("plan changes on a pay-link subscription", () => {
       );
       assert.equal(late.handled && late.result, "duplicate");
       assert.equal(await prisma.moneyMovement.count({ where: { subscriptionRef: `charge_${first.chargeId}` } }), 2);
+      // One receipt for the payment, however many confirmations arrived.
+      assert.equal(await prisma.auditLog.count({ where: { action: "plan_receipt_sent", objectId: `receipt:${paidFirst.paymentId}` } }), 1);
       assert.equal((await confirmAirwallexCharge(first.chargeId)).result, "paid");
 
       // 2. Upgrade to Pro on the same gateway: a change page for the price less the credit.

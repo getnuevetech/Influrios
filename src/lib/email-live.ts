@@ -519,6 +519,8 @@ export async function sendBillingNotice(input: {
   planName: string;
   /** Business accounts manage plans on /business/billing; influencers on the account billing tab. */
   business?: boolean;
+  /** Real values for the receipt: reference, amount paid and period. */
+  facts?: { invoice_number: string; invoice_paid: string; billing_period: string };
 }) {
   const links = liveMailLinks();
   return deliverCatalogEmail({
@@ -538,6 +540,7 @@ export async function sendBillingNotice(input: {
       failure_reason: "The subscription payment did not complete.",
       next_attempt_date: "—",
       period_end: "—",
+      ...(input.facts ?? {}),
     },
   });
 }

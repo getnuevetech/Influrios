@@ -252,13 +252,15 @@ export function renewalScheduleFields(input: {
   };
 }
 
-export function tierUpdateFields(input: { itemId: string; priceId: string; quantity: number }) {
+export function tierUpdateFields(input: { itemId: string; priceId: string; quantity: number; sku?: string }) {
   return {
     "items[0][id]": input.itemId,
     "items[0][price]": input.priceId,
     "items[0][quantity]": String(Math.max(1, input.quantity)),
     proration_behavior: "create_prorations",
     payment_behavior: "pending_if_incomplete",
+    // The subscription's plan follows its new price; without this its metadata keeps naming the old plan.
+    ...(input.sku ? { "metadata[sku]": input.sku } : {}),
   };
 }
 

@@ -97,6 +97,9 @@ export async function startPayLinkSubscription(input: {
 }) {
   const ops = await opsFor(input.gateway);
   const now = new Date();
+  // Only the page for the plan chosen last can be paid: an earlier unpaid page (e.g. for another plan) is
+  // closed. A payment that still lands on a closed page is kept for a refund and changes no plan.
+  await prisma.subscriptionCharge.updateMany({ where: { userId: input.userId, kind: "first", status: "open" }, data: { status: "cancelled" } });
   const charge = await prisma.subscriptionCharge.create({
     data: {
       userId: input.userId,
@@ -326,6 +329,17 @@ export async function chargePaid(input: { chargeId: string; eventId: string; pay
     await consumeDiscountReservation({ idempotencyKey: `subscription:${charge.id}`, settlementId: input.paymentId || charge.id, providerConfirmed: true }).catch(() => null);
   }
   await splitCharge(charge.id).catch(() => undefined);
+  const settled = await prisma.subscriptionCharge.findUnique({ where: { id: charge.id }, select: { periodStart: true, periodEnd: true } });
+  const { sendPlanReceipt } = await import("@/lib/plan-receipts");
+  await sendPlanReceipt({
+    userId: charge.userId,
+    sku: charge.sku,
+    reference: input.paymentId || charge.id,
+    totalCents: charge.amountCents + charge.taxCents,
+    currency: charge.currency,
+    periodStart: settled?.periodStart ?? charge.periodStart,
+    periodEnd: settled?.periodEnd ?? charge.periodEnd,
+  }).catch(() => undefined);
   return { ok: true as const, result: charge.kind === "first" ? "started" : charge.kind === "change" ? "changed" : "renewed" };
 }
 

@@ -41,7 +41,13 @@ type StripeObject = {
   current_period_start?: number | null;
   current_period_end?: number | null;
   cancel_at_period_end?: boolean | null;
-  items?: { data?: { price?: { recurring?: { interval?: string } } }[] } | null;
+  items?: { data?: { price?: { id?: string; recurring?: { interval?: string }; metadata?: { planCode?: string } | null } }[] } | null;
+  amount_paid?: number | null;
+  number?: string | null;
+  period_start?: number | null;
+  period_end?: number | null;
+  billing_reason?: string | null;
+  lines?: { data?: { period?: { start?: number; end?: number }; price?: { id?: string; metadata?: { planCode?: string } | null } | null }[] } | null;
 };
 
 function confirmedInterval(object: StripeObject): "month" | "year" | null {
@@ -76,6 +82,24 @@ function subscriptionId(object: StripeObject, eventType: string) {
     return object.subscription.id;
   }
   return object.id;
+}
+
+/** The plan a Stripe price belongs to: by saved plan price ids, the yearly offers, then the price's own planCode. */
+async function skuForStripePrice(price: { id?: string; metadata?: { planCode?: string } | null } | undefined) {
+  const priceId = price?.id ?? "";
+  if (!priceId) return null;
+  const saved = await prisma.entitlementPlan.findFirst({ where: { stripePriceId: priceId }, select: { code: true } }).catch(() => null);
+  const { BILLING_CATALOG, listAnnualOffers } = await import("@/lib/billing");
+  let code = saved?.code ?? "";
+  if (!code) {
+    const offers = await listAnnualOffers().catch(() => ({} as Record<string, { priceId?: string } | null>));
+    code = Object.entries(offers).find(([, offer]) => offer?.priceId === priceId)?.[0] ?? "";
+  }
+  if (!code) code = price?.metadata?.planCode ?? "";
+  if (!code) return null;
+  // Launch plans keep their checkout sku (creator_plus etc.); admin plans use their code.
+  const product = BILLING_CATALOG.find((item) => item.sku === code || item.creatorPlan === code || item.businessPlan === code);
+  return product?.sku ?? code;
 }
 
 /**
@@ -161,6 +185,28 @@ export async function POST(req: NextRequest) {
       // Split the paid subscription invoice: amount before tax to Subscription, tax to Tax.
       const { splitSubscriptionInvoice } = await import("@/lib/stripe-subscription-money");
       const split = await splitSubscriptionInvoice(String(object.id ?? "")).catch(() => null);
+      // One receipt per paid invoice, with its real number, amount and period.
+      const invoiceSub = subscriptionId(object, event.type);
+      const owner = invoiceSub && invoiceSub !== object.id
+        ? await prisma.subscriptionState.findUnique({ where: { provider_externalId: { provider: "stripe", externalId: invoiceSub } } }).catch(() => null)
+        : null;
+      const line = object.lines?.data?.[0]?.period;
+      // The first invoice can arrive before the checkout event stores the subscription: use the customer and price.
+      const customer = owner ? null : customerIdOf(object);
+      const payer = owner?.userId ?? (customer ? (await prisma.user.findFirst({ where: { stripeCustomerId: customer }, select: { id: true } }).catch(() => null))?.id : null);
+      const paidSku = (await skuForStripePrice(object.lines?.data?.[0]?.price ?? undefined)) || owner?.sku || "";
+      if (payer && paidSku && typeof object.amount_paid === "number" && object.amount_paid > 0) {
+        const { sendPlanReceipt } = await import("@/lib/plan-receipts");
+        await sendPlanReceipt({
+          userId: payer,
+          sku: paidSku,
+          reference: object.number || String(object.id ?? ""),
+          totalCents: object.amount_paid,
+          currency: object.currency || "usd",
+          periodStart: typeof line?.start === "number" ? new Date(line.start * 1000) : null,
+          periodEnd: typeof line?.end === "number" ? new Date(line.end * 1000) : null,
+        }).catch(() => undefined);
+      }
       await noteWebhook({
         provider: "stripe",
         eventId: event.id,
@@ -356,7 +402,10 @@ export async function POST(req: NextRequest) {
             where: { provider_externalId: { provider: "stripe", externalId } },
           })
         : null;
-      const sku = object.metadata?.sku || state?.sku;
+      // The plan follows the price Stripe charges: a plan change updates the price, so the price wins
+      // over the sku saved in metadata at first checkout.
+      const priceSku = event.type === "customer.subscription.updated" ? await skuForStripePrice(object.items?.data?.[0]?.price) : null;
+      const sku = priceSku || object.metadata?.sku || state?.sku;
       if (!sku || !externalId) {
         return NextResponse.json({ received: false, pending: true }, { status: 503 });
       }

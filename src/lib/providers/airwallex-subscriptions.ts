@@ -187,9 +187,9 @@ export async function confirmAirwallexCharge(chargeId: string) {
   return { ok: paid.ok, result: paid.result };
 }
 
-/** A member came back from the hosted page: confirm their open Airwallex plan charges from the last two days. */
+/** A member came back from the hosted page: confirm their open Airwallex plan charges from the last week. */
 export async function confirmAirwallexChargesFor(userId: string, now = new Date()) {
-  const since = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+  const since = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const open = await prisma.subscriptionCharge.findMany({
     where: { userId, gateway: "airwallex", status: "open", checkoutRef: { not: "" }, updatedAt: { gte: since } },
     select: { id: true },
@@ -451,7 +451,7 @@ export async function sweepAirwallexSubscriptionMoney(now = new Date()) {
   }
   // A page paid while the webhook was missed or unmatched: confirm it with Airwallex.
   const unconfirmed = await prisma.subscriptionCharge.findMany({
-    where: { gateway: "airwallex", status: "open", checkoutRef: { not: "" }, updatedAt: { gte: since } },
+    where: { gateway: "airwallex", status: "open", checkoutRef: { not: "" }, updatedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } },
     select: { id: true },
   });
   for (const row of unconfirmed) await confirmAirwallexCharge(row.id).catch(() => undefined);

@@ -72,3 +72,19 @@ export async function actionSaveBillingPrices(formData: FormData) {
   revalidatePath("/billing");
   redirect("/admin/billing?saved=prices");
 }
+
+/** Ask the gateway whether an open plan payment was paid; a paid one is captured and its plan applied. */
+export async function actionConfirmPlanCharge(formData: FormData) {
+  await requireAdminAction("billing.edit");
+  const chargeId = String(formData.get("chargeId") ?? "").trim();
+  if (!chargeId) redirect(`/admin/billing?error=${encodeURIComponent("Choose a payment to check.")}`);
+  const { confirmSubscriptionCharge } = await import("@/lib/providers");
+  const checked = await confirmSubscriptionCharge(chargeId).catch(() => ({ ok: false as const, result: "error" }));
+  revalidatePath("/admin/billing");
+  const done = ["started", "changed", "renewed", "duplicate", "paid"].includes(checked.result);
+  if (done) redirect(`/admin/billing?saved=confirmed`);
+  const reason = checked.result === "requires_payment_method" || checked.result === "unpaid"
+    ? "The gateway has no payment for this page yet."
+    : `The gateway answered: ${checked.result.replaceAll("_", " ")}.`;
+  redirect(`/admin/billing?error=${encodeURIComponent(`${reason} Nothing was changed.`)}`);
+}
