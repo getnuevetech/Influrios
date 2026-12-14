@@ -202,15 +202,19 @@ export function CampaignEditor(props: Props) {
             </div>
             <div>
               <label htmlFor="cp-brief" className={label}>
-                What you&apos;re promoting
+                What&apos;s this page about?
               </label>
+              <p id="cp-brief-help" className="mb-2 text-sm text-[#8A93A8]">
+                Your own product, offer, event or service, in your words. The AI writes only about this.
+              </p>
               <textarea
                 id="cp-brief"
+                aria-describedby="cp-brief-help"
                 className={`${field} min-h-[4.5rem]`}
                 value={content.brief}
                 maxLength={CONTENT_LIMITS.brief}
                 onChange={(e) => set("brief", e.target.value)}
-                placeholder="Invite customers to our studio open day."
+                placeholder="Our pottery studio open day on Saturday: free taster classes for beginners."
               />
               {aiAvailable ? (
                 <div className="mt-3 flex flex-wrap items-center gap-3">
