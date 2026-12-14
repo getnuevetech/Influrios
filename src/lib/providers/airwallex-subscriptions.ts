@@ -19,7 +19,9 @@ import {
   fromAirwallexAmount,
   getAirwallexCheckoutSession,
   getAirwallexInvoice,
+  captureAirwallexPaymentIntent,
   getAirwallexMainAccountId,
+  getAirwallexPaymentIntent,
   getAirwallexSubscription,
   listPaidAirwallexInvoices,
   parseAirwallexBillingEvent,
@@ -137,6 +139,67 @@ export const airwallexSubscriptionOps: SubscriptionGatewayOps = {
   },
   splitPaid: splitAirwallexSubscriptionPayment,
 };
+
+/**
+ * Ask Airwallex whether an open pay-link charge was paid, without waiting for the webhook. The hosted
+ * page returns the payer to Billing; a missed, late or unmatched webhook must not leave a paid period
+ * unapplied. An authorised but uncaptured payment is captured first. Safe to repeat and to race the webhook.
+ */
+export async function confirmAirwallexCharge(chargeId: string) {
+  const charge = await prisma.subscriptionCharge.findUnique({ where: { id: chargeId } });
+  if (!charge || charge.gateway !== "airwallex") return { ok: false as const, result: "unknown_charge" };
+  if (charge.status !== "open") return { ok: true as const, result: charge.status };
+  if (!charge.checkoutRef) return { ok: true as const, result: "not_opened" };
+  const session = await auth();
+  if (!session.ok) return { ok: false as const, result: "not_connected" };
+  const page = await getAirwallexCheckoutSession({ ...session, sessionId: charge.checkoutRef });
+  if (!page.ok) return { ok: false as const, result: "unreadable" };
+  if (!page.paymentIntentId) return { ok: true as const, result: "unpaid" };
+  let intent = await getAirwallexPaymentIntent({ ...session, paymentIntentId: page.paymentIntentId });
+  if (!intent.ok) return { ok: false as const, result: "unreadable" };
+  const totalCents = charge.amountCents + charge.taxCents;
+  if (intent.status === "REQUIRES_CAPTURE") {
+    const captured = await captureAirwallexPaymentIntent({
+      ...session,
+      paymentIntentId: intent.id,
+      amountCents: totalCents,
+      currency: charge.currency,
+      requestId: `subcap_${charge.id}`,
+    });
+    if (!captured.ok) {
+      await prisma.auditLog
+        .create({ data: { actor: "airwallex", action: "subscription_capture_failed", objectType: "SubscriptionCharge", objectId: charge.id, after: { paymentIntentId: intent.id, error: captured.error } } })
+        .catch(() => undefined);
+      return { ok: false as const, result: "capture_failed" };
+    }
+    intent = await getAirwallexPaymentIntent({ ...session, paymentIntentId: intent.id });
+    if (!intent.ok) return { ok: false as const, result: "unreadable" };
+  }
+  if (intent.status !== "SUCCEEDED") return { ok: true as const, result: intent.status.toLowerCase() || "unpaid" };
+  const { chargePaid } = await import("@/lib/subscription-charges");
+  const paid = await chargePaid({
+    chargeId: charge.id,
+    eventId: `confirm_${intent.id}`,
+    paymentId: intent.id,
+    totalCents: intent.amountCents,
+    currency: intent.currency || charge.currency,
+  });
+  return { ok: paid.ok, result: paid.result };
+}
+
+/** A member came back from the hosted page: confirm their open Airwallex plan charges from the last two days. */
+export async function confirmAirwallexChargesFor(userId: string, now = new Date()) {
+  const since = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+  const open = await prisma.subscriptionCharge.findMany({
+    where: { userId, gateway: "airwallex", status: "open", checkoutRef: { not: "" }, updatedAt: { gte: since } },
+    select: { id: true },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+  });
+  const results: string[] = [];
+  for (const row of open) results.push((await confirmAirwallexCharge(row.id).catch(() => ({ result: "error" }))).result);
+  return results;
+}
 
 // ---------- Airwallex subscriptions (gateway mode) ----------
 
@@ -386,6 +449,12 @@ export async function sweepAirwallexSubscriptionMoney(now = new Date()) {
     const paid = await listPaidAirwallexInvoices({ ...session, fromCreatedAt: since });
     if (paid.ok) for (const invoice of paid.invoices) await splitAirwallexInvoice(invoice.id).catch(() => undefined);
   }
+  // A page paid while the webhook was missed or unmatched: confirm it with Airwallex.
+  const unconfirmed = await prisma.subscriptionCharge.findMany({
+    where: { gateway: "airwallex", status: "open", checkoutRef: { not: "" }, updatedAt: { gte: since } },
+    select: { id: true },
+  });
+  for (const row of unconfirmed) await confirmAirwallexCharge(row.id).catch(() => undefined);
   const charges = await prisma.subscriptionCharge.findMany({ where: { gateway: "airwallex", status: "paid", paidAt: { gte: since } }, select: { id: true } });
   const { splitCharge } = await import("@/lib/subscription-charges");
   for (const charge of charges) await splitCharge(charge.id).catch(() => undefined);

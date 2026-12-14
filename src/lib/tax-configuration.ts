@@ -6,7 +6,7 @@
 
 export const TAX_COPY = {
   unavailable: "This plan is temporarily unavailable.",
-  address: "Add your billing address to calculate tax.",
+  address: "Add your postal code to calculate tax.",
   provider: "We couldn't calculate tax. Nothing was charged.",
   atCheckout: "Tax calculated at checkout",
   legalNote: "This preview validates the integration response. It does not establish that the legal classification is correct.",

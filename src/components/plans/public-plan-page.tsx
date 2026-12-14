@@ -206,6 +206,7 @@ export function PlanAction({
   annualAmountCents = null,
   renewalLabel = null,
   intervalTaxCents = null,
+  billingCountry = "",
 }: {
   plan: { code: string; sku: string; name: string; checkout: boolean; priceLabel: string; amountCents: number };
   audience: "creator" | "business";
@@ -223,6 +224,7 @@ export function PlanAction({
   annualAmountCents?: number | null;
   renewalLabel?: string | null;
   intervalTaxCents?: number | null;
+  billingCountry?: string;
 }) {
   const className = emphasized
     ? "btn-primary mt-6 w-full !py-2.5 text-sm"
@@ -280,6 +282,7 @@ export function PlanAction({
       annualAmountCents={annualAmountCents}
       renewalLabel={renewalLabel}
       intervalTaxCents={intervalTaxCents}
+      defaultCountry={billingCountry}
     />
   );
 }

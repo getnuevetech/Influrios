@@ -1224,6 +1224,34 @@ export async function getAirwallexCheckoutSession(input: AuthInput & { sessionId
   };
 }
 
+/** One payment intent: its status and the amount in minor units. */
+export async function getAirwallexPaymentIntent(input: AuthInput & { paymentIntentId: string }) {
+  const read = await airwallexRequest({ ...input, path: `/api/v1/pa/payment_intents/${encodeURIComponent(input.paymentIntentId)}`, method: "GET" });
+  if (!read.ok) return read;
+  const currency = String(read.payload.currency ?? "").toUpperCase();
+  return {
+    ok: true as const,
+    id: String(read.payload.id ?? input.paymentIntentId),
+    status: String(read.payload.status ?? "").toUpperCase(),
+    currency,
+    amountCents: fromAirwallexAmount(read.payload.amount, currency),
+    capturedCents: fromAirwallexAmount(read.payload.captured_amount ?? 0, currency),
+    merchantOrderId: String(read.payload.merchant_order_id ?? ""),
+  };
+}
+
+/** Capture an authorised payment in full. Safe to repeat with the same request id. */
+export async function captureAirwallexPaymentIntent(input: AuthInput & { paymentIntentId: string; amountCents: number; currency: string; requestId: string }) {
+  const read = await airwallexRequest({
+    ...input,
+    path: `/api/v1/pa/payment_intents/${encodeURIComponent(input.paymentIntentId)}/capture`,
+    method: "POST",
+    body: { request_id: input.requestId.slice(0, 64), amount: toAirwallexAmount(input.amountCents, input.currency) },
+  });
+  if (!read.ok) return read;
+  return { ok: true as const, status: String(read.payload.status ?? "").toUpperCase() };
+}
+
 /** The only reasons Airwallex accepts on transfers and payouts (anything else is a 400, nothing sent). */
 export const AIRWALLEX_TRANSFER_REASONS = [
   "wages_salary", "donation_charitable_contribution", "personal_remittance", "transfer_to_own_account", "pension",
