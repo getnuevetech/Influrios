@@ -69,6 +69,12 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
       {savedMessage ? <p className="mt-4 text-sm font-semibold text-emerald-700">{savedMessage}</p> : null}
       {params.error ? <p className="mt-4 text-sm font-semibold text-amber-800">{params.error}</p> : null}
       {dbError ? <p className="mt-4 text-sm text-amber-800">The database is unavailable.</p> : null}
+      {process.env.STRIPE_SECRET_KEY?.trim() && providers.some((row) => row.code === "stripe" && row.secret !== "missing") ? (
+        <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The server&apos;s STRIPE_SECRET_KEY setting is used for Stripe instead of the key saved here. Remove it from the
+          server&apos;s environment to use the saved key.
+        </p>
+      ) : null}
 
       <p className="mt-6 rounded-2xl border border-[#E4EBFF] bg-white p-4 text-sm text-muted">
         Default gateway:{" "}

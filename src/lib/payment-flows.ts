@@ -58,6 +58,8 @@ export function chainMissing(facts: GatewayFacts | null | undefined, flow: Payme
   const family = gatewayFamily(facts.code);
   if (!hasAccountChain(family)) return [`${facts.name} has no Influrios account structure`];
   const missing: string[] = [];
+  // Money moves only through the gateway saved under the family's own code ("stripe", "airwallex").
+  if (facts.code.trim().toLowerCase() !== family) missing.push(`payments run only through the gateway with code "${family}"`);
   if (!facts.enabled) missing.push("gateway is off");
   if (!facts.hasSecret) missing.push("API key not saved");
   if (!facts.hasWebhook) missing.push("webhook secret not saved");
