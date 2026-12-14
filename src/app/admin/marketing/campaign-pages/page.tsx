@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { actionSaveCampaignPlan, actionSaveCampaignSettings } from "@/app/admin/marketing/campaign-pages/actions";
+import { actionMarkCampaignCreditRefunded, actionSaveCampaignPlan, actionSaveCampaignSettings } from "@/app/admin/marketing/campaign-pages/actions";
 import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
 import { CAMPAIGN_SETTING_LIMITS, centsToDollarsInput, effectiveCampaignPlan } from "@/lib/campaign-pages/rules";
@@ -236,7 +236,9 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
 
       <section id="purchases" className="card-surface p-5">
         <h2 className="font-display text-lg font-bold text-indigo">Extra pages bought</h2>
-        <p className="mt-1 text-sm text-muted">Each payment adds one extra page to the account. A page turned down in review gives it back to use again.</p>
+        <p className="mt-1 text-sm text-muted">
+          Each payment adds one extra page to the account. A page turned down in review gives it back to use again. To refund, refund the payment in Stripe, then mark the unused page refunded here.
+        </p>
         {credits.length === 0 ? (
           <p className="mt-4 text-sm text-muted">No extra pages bought yet.</p>
         ) : (
@@ -248,6 +250,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                   <th className="py-2 pr-3">Account</th>
                   <th className="py-2 pr-3">Amount</th>
                   <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3" />
                 </tr>
               </thead>
               <tbody>
@@ -257,6 +260,14 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                     <td className="py-2 pr-3">{credit.workspace?.name ?? credit.creatorUser?.name ?? credit.creatorUser?.email ?? credit.ownerKey}</td>
                     <td className="py-2 pr-3">{centsLabel(credit.amountCents)} {credit.currency.toUpperCase()}</td>
                     <td className="py-2 pr-3">{{ available: "Ready to use", held: "On a page in review or scheduled", spent: "Used", refunded: "Refunded" }[credit.status] ?? credit.status}</td>
+                    <td className="py-2 pr-3 text-right">
+                      {canEdit && credit.status === "available" ? (
+                        <form action={actionMarkCampaignCreditRefunded}>
+                          <input type="hidden" name="creditId" value={credit.id} />
+                          <button className="rounded-lg border border-border px-3 py-1 text-xs font-semibold text-indigo hover:bg-surface">Mark refunded</button>
+                        </form>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
