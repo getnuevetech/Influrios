@@ -689,3 +689,101 @@ export async function moderateCampaignPage(
   }
   return { status: "unavailable", categories: [] };
 }
+
+export type CampaignCopyDraft = { headline: string; summary: string; details: string; ctaLabel: string };
+
+/** Read a copy draft. Every field must be present and within length, or the next AI takes over. */
+export function parseCampaignCopy(json: Record<string, unknown>): CampaignCopyDraft | null {
+  const field = (key: string, max: number) => (typeof json[key] === "string" ? (json[key] as string).replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const draft = {
+    headline: field("headline", 80),
+    summary: field("summary", 280),
+    details: typeof json.details === "string" ? json.details.replace(/\r\n?/g, "\n").trim().slice(0, 1200) : "",
+    ctaLabel: field("ctaLabel", 30),
+  };
+  if (!draft.headline || !draft.summary || !draft.ctaLabel) return null;
+  return draft;
+}
+
+/**
+ * Draft a campaign page's copy from the owner's brief. The AI must not invent prices, discounts, guarantees,
+ * partners or venues the owner did not mention. "Try another version" asks the secondary AI.
+ */
+export async function draftCampaignCopy(
+  input: { ownerName: string; ownerType: string; name: string; goal: string; template: string; brief: string },
+  options?: AiCallOptions,
+): Promise<{ ok: true; draft: CampaignCopyDraft; role: string } | { ok: false; message: string }> {
+  const prompt = [
+    "Write the copy for a short promotional landing page on Influrios.",
+    "Use only facts in the brief. Never add a price, discount, date, guarantee, partner, sponsor, award or venue the brief does not state.",
+    "Plain, friendly English. No emoji, no hashtags, no ALL CAPS.",
+    'Reply with JSON only: {"headline": up to 60 characters, "summary": 1-2 sentences up to 240 characters, "details": up to 3 short lines or "", "ctaLabel": 1-3 words for the button}',
+    "",
+    `Page by: ${input.ownerName} (${input.ownerType})`,
+    `Campaign name: ${input.name}`,
+    `Goal: ${input.goal}`,
+    `Page type: ${input.template}`,
+    `Brief: ${input.brief}`,
+  ].join("\n");
+  const answer = await providerJson("campaign_page_copy", prompt, options, parseCampaignCopy);
+  if (!answer.ok) return { ok: false, message: answer.unassigned ? "AI drafting isn't set up yet. Write your own copy." : "The AI couldn't draft copy right now. Try again in a moment, or write your own." };
+  return { ok: true, draft: answer.value, role: answer.role };
+}
+
+/** The image address for a provider that speaks the OpenAI images format. */
+export function imageEndpointFor(chatEndpoint: string): string | null {
+  try {
+    const url = new URL(chatEndpoint);
+    if (url.hostname === "api.anthropic.com") return null;
+    if (!url.pathname.endsWith("/chat/completions")) return null;
+    url.pathname = url.pathname.replace(/\/chat\/completions$/, "/images/generations");
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Make one landscape campaign image (medium quality). Primary first, then the secondary; "Regenerate" with
+ * secondOption asks the secondary first. Returns the image bytes or a message.
+ */
+export async function generateCampaignImage(
+  input: { prompt: string; secondOption?: boolean },
+  options?: Pick<AiCallOptions, "fetchImpl" | "routes" | "route">,
+): Promise<{ ok: true; mime: string; bytes: Buffer; role: string } | { ok: false; message: string }> {
+  const routes = await resolveAiRoutes("campaign_page_image", options);
+  const order = attemptOrder({ hasPrimary: Boolean(routes.primary), hasSecondary: Boolean(routes.secondary), secondOption: Boolean(input.secondOption), skipPrimary: false });
+  if (!order.length) return { ok: false, message: "AI images aren't set up yet. Upload your own image." };
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  for (const [index, role] of order.entries()) {
+    const route = role === "primary" ? routes.primary! : routes.secondary!;
+    const endpoint = imageEndpointFor(route.endpoint);
+    const started = Date.now();
+    let outcome: AiOutcome = "ok";
+    let reason = "";
+    try {
+      if (!endpoint) throw new Error("This provider can't make images.");
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${route.secret}` },
+        body: JSON.stringify({ model: route.model, prompt: input.prompt, size: "1536x1024", quality: "medium", n: 1 }),
+        signal: AbortSignal.timeout(Math.max(route.timeoutMs || 0, 90_000)),
+      });
+      if (!response.ok) throw new Error(`Provider returned ${response.status}`);
+      const json = (await response.json()) as { data?: { b64_json?: string }[] };
+      const b64 = json.data?.[0]?.b64_json;
+      if (!b64) throw new Error("No image in the answer.");
+      const bytes = Buffer.from(b64, "base64");
+      if (bytes.length < 100) throw new Error("The image was empty.");
+      await callLogger({ functionKey: "campaign_page_image", route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
+      const mime = bytes[0] === 0x89 ? "image/png" : bytes[0] === 0xff ? "image/jpeg" : "image/webp";
+      return { ok: true, mime, bytes, role };
+    } catch (error) {
+      ({ outcome, reason } = outcomeForError(error));
+      if (error instanceof Error && error.message === "This provider can't make images.") reason = error.message;
+      await callLogger({ functionKey: "campaign_page_image", route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
+      await failureRecorder("campaign_page_image", `${role === "primary" ? "Primary" : "Secondary"} AI (${route.providerCode}): ${reason}`);
+    }
+  }
+  return { ok: false, message: "The AI couldn't make an image right now. Try again, or upload your own." };
+}

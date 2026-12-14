@@ -3,7 +3,16 @@
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 
-import { actionSaveCampaignDraft, actionUploadCampaignImage, type DraftState, type UploadState } from "@/components/campaign-pages/actions";
+import {
+  actionDraftCampaignCopy,
+  actionRequestCampaignImage,
+  actionSaveCampaignDraft,
+  actionUploadCampaignImage,
+  type CopyState,
+  type DraftState,
+  type ImageRequestState,
+  type UploadState,
+} from "@/components/campaign-pages/actions";
 import { CampaignPageView } from "@/components/campaign-pages/page-view";
 import {
   CAMPAIGN_GOALS,
@@ -32,6 +41,7 @@ type Props = {
   reviewTargetMinutes: number;
   submitError?: string;
   canSubmit: boolean;
+  ai: { copyLeft: number; imageLeft: number; copyOn: boolean; imageOn: boolean };
 };
 
 const field = "w-full rounded-xl border border-[#DCE2EF] bg-white px-3 py-2.5 text-sm text-indigo outline-none focus:border-violet focus:ring-2 focus:ring-violet/20";
@@ -51,7 +61,17 @@ export function CampaignEditor(props: Props) {
   const [zones, setZones] = useState<string[]>([props.timeZone || "UTC"]);
   const [saveState, saveAction, saving] = useActionState<DraftState, FormData>(actionSaveCampaignDraft, null);
   const [uploadState, uploadAction, uploading] = useActionState<UploadState, FormData>(actionUploadCampaignImage, null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const [copyState, copyAction, drafting] = useActionState<CopyState, FormData>(actionDraftCampaignCopy, null);
+  const [imageReq, imageAction, requesting] = useActionState<ImageRequestState, FormData>(actionRequestCampaignImage, null);
+  const [imageTab, setImageTab] = useState<"ai" | "upload">(props.ai.imageOn ? "ai" : "upload");
+  const [candidate, setCandidate] = useState<{ id: string; status: string; error: string } | null>(null);
+  const [copyNote, setCopyNote] = useState("");
+  const [copyLeft, setCopyLeft] = useState(props.ai.copyLeft);
+  const [imageLeft, setImageLeft] = useState(props.ai.imageLeft);
+  const [hasDrafted, setHasDrafted] = useState(false);
+  const briefAtRequest = useRef("");
+  const appliedCopy = useRef(0);
   const readOnly = Boolean(props.readOnlyReason);
 
   // A new page takes the browser's time zone; the owner can change it.
@@ -69,6 +89,64 @@ export function CampaignEditor(props: Props) {
   useEffect(() => {
     if (saveState && !saveState.ok) errorRef.current?.focus();
   }, [saveState]);
+
+  // Apply an AI copy draft once, unless the brief changed while it was being written.
+  useEffect(() => {
+    if (!copyState || !copyState.at || copyState.at === appliedCopy.current) return;
+    appliedCopy.current = copyState.at;
+    if (!copyState.ok || !copyState.draft) {
+      setCopyNote(copyState.error ?? "");
+      return;
+    }
+    setCopyLeft((n) => Math.max(0, n - 1));
+    if (briefAtRequest.current !== content.brief) {
+      setCopyNote("Your brief changed while the AI was writing. Draft again to use the new brief.");
+      return;
+    }
+    const d = copyState.draft;
+    setContent((c) => ({ ...c, headline: d.headline, summary: d.summary, details: d.details, ctaLabel: d.ctaLabel }));
+    setHasDrafted(true);
+    setCopyNote("AI draft added. Check it and edit anything before you save.");
+  }, [copyState, content.brief]);
+
+  // A new AI image becomes the candidate. Older requests are ignored.
+  useEffect(() => {
+    if (imageReq?.ok && imageReq.assetId) {
+      setCandidate({ id: imageReq.assetId, status: "pending", error: "" });
+      setImageLeft((n) => Math.max(0, n - 1));
+      setImageTab("ai");
+    }
+  }, [imageReq]);
+
+  useEffect(() => {
+    if (!candidate || candidate.status !== "pending") return;
+    const id = candidate.id;
+    const timer = setInterval(async () => {
+      const res = await fetch(`/api/campaign-ai-image/${encodeURIComponent(id)}`, { cache: "no-store" }).catch(() => null);
+      if (!res || !res.ok) return;
+      const progress = (await res.json()) as { status: string; error: string };
+      if (progress.status !== "pending") {
+        setCandidate((c) => (c && c.id === id ? { id, status: progress.status, error: progress.error } : c));
+        if (progress.status === "failed") setImageLeft((n) => n + 1);
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [candidate]);
+
+  const runAi = (what: "both" | "copy" | "image", secondOption: boolean) => {
+    const data = new FormData();
+    data.set("audience", props.audience);
+    data.set("pageId", props.pageId ?? "");
+    data.set("content", JSON.stringify(content));
+    if (secondOption) data.set("secondOption", "1");
+    briefAtRequest.current = content.brief;
+    setCopyNote("");
+    startTransition(() => {
+      if (what !== "image" && props.ai.copyOn) copyAction(data);
+      if (what !== "copy" && props.ai.imageOn) imageAction(data);
+    });
+  };
+  const aiAvailable = props.ai.copyOn || props.ai.imageOn;
 
   const set = <K extends keyof CampaignContent>(key: K, value: CampaignContent[K]) => setContent((c) => ({ ...c, [key]: value }));
   const onName = (value: string) => {
@@ -134,6 +212,31 @@ export function CampaignEditor(props: Props) {
                 onChange={(e) => set("brief", e.target.value)}
                 placeholder="Invite customers to our studio open day."
               />
+              {aiAvailable ? (
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => runAi("both", false)}
+                    disabled={drafting || requesting || readOnly}
+                    className="inline-flex items-center gap-2 rounded-xl border border-violet px-4 py-2.5 text-sm font-bold text-violet hover:bg-[#F1ECFF] disabled:opacity-50"
+                  >
+                    <span aria-hidden>✦</span> {drafting ? "Drafting…" : "Draft copy and image"}
+                  </button>
+                  {hasDrafted && props.ai.copyOn ? (
+                    <button type="button" onClick={() => runAi("copy", true)} disabled={drafting || readOnly} className="text-sm font-semibold text-violet underline disabled:opacity-50">
+                      Try another version
+                    </button>
+                  ) : null}
+                  <span className="text-xs text-[#8A93A8]">
+                    {props.ai.copyOn ? `${copyLeft} AI drafts` : "AI drafts off"} · {props.ai.imageOn ? `${imageLeft} AI images` : "AI images off"} left this month
+                  </span>
+                </div>
+              ) : null}
+              {copyNote ? (
+                <p className={`mt-2 text-sm ${copyState?.ok ? "text-[#027A48]" : "text-[#B42318]"}`} role="status">
+                  {copyNote}
+                </p>
+              ) : null}
             </div>
             <div>
               <span className={label}>Template</span>
@@ -208,7 +311,58 @@ export function CampaignEditor(props: Props) {
               )}
             </div>
             <div className="space-y-3">
+              {props.ai.imageOn ? (
+                <div className="grid grid-cols-2 rounded-xl border border-[#DCE2EF] p-1 text-sm font-bold" role="tablist" aria-label="Image source">
+                  <button type="button" role="tab" aria-selected={imageTab === "ai"} onClick={() => setImageTab("ai")} className={`rounded-lg px-3 py-2 ${imageTab === "ai" ? "bg-[#F1ECFF] text-violet" : "text-indigo"}`}>
+                    ✦ AI-generated image
+                  </button>
+                  <button type="button" role="tab" aria-selected={imageTab === "upload"} onClick={() => setImageTab("upload")} className={`rounded-lg px-3 py-2 ${imageTab === "upload" ? "bg-[#F1ECFF] text-violet" : "text-indigo"}`}>
+                    Upload my image
+                  </button>
+                </div>
+              ) : null}
+              {imageTab === "ai" && props.ai.imageOn ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="h-24 w-36 overflow-hidden rounded-lg bg-[#F7F8FC]">
+                      {candidate?.status === "ready" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={imageUrl(candidate.id)} alt="AI image preview" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full items-center justify-center px-2 text-center text-xs text-[#8A93A8]">
+                          {candidate?.status === "pending" || requesting ? "Making your image…" : "No AI image yet"}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <p className="text-sm font-bold text-indigo">AI image preview</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => runAi("image", Boolean(candidate))}
+                          disabled={requesting || candidate?.status === "pending" || readOnly}
+                          className="rounded-xl border border-[#C9CFE0] px-3 py-2 text-sm font-semibold text-indigo hover:bg-[#F7F8FC] disabled:opacity-50"
+                        >
+                          {candidate ? "Regenerate image" : "Make an image"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => candidate && set("assetId", candidate.id)}
+                          disabled={candidate?.status !== "ready" || content.assetId === candidate?.id || readOnly}
+                          className="rounded-xl bg-violet px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+                        >
+                          {candidate && content.assetId === candidate.id ? "Using this image" : "Use this image"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {candidate?.status === "failed" ? <p className="text-sm text-[#B42318]" role="alert">{candidate.error || "The image couldn't be made."} Your chosen image is unchanged.</p> : null}
+                  {imageReq && !imageReq.ok ? <p className="text-sm text-[#B42318]" role="alert">{imageReq.error}</p> : null}
+                </div>
+              ) : null}
+              {imageTab === "upload" || !props.ai.imageOn ? (
               <UploadButton audience={props.audience} pageId={props.pageId} action={uploadAction} busy={uploading} disabled={readOnly} />
+              ) : null}
               {uploadState && !uploadState.ok ? <p className="text-sm font-semibold text-[#B42318]" role="alert">{uploadState.error}</p> : null}
               {props.recentImages.length ? (
                 <div>

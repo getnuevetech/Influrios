@@ -63,6 +63,22 @@ export const AI_FUNCTIONS = [
     needs: "vision",
     usedBy: "Campaign Pages: review before a page goes public",
   },
+  {
+    key: "campaign_page_copy",
+    label: "Campaign page copy",
+    description: "Draft a campaign page's headline, description, details and button label from the owner's brief. It never adds prices, discounts or guarantees the owner did not write. \"Try another version\" uses the secondary AI.",
+    fallback: "The owner writes the copy",
+    needs: "text",
+    usedBy: "Campaign Pages editor: Draft copy and image",
+  },
+  {
+    key: "campaign_page_image",
+    label: "Campaign page image",
+    description: "Make one landscape hero image (medium quality, about $0.05 on OpenAI) from the owner's brief. Choose a provider that can make images, for example OpenAI with gpt-image-1. Regenerate uses the secondary AI.",
+    fallback: "The owner uploads an image",
+    needs: "image",
+    usedBy: "Campaign Pages editor: AI-generated image",
+  },
 ] as const;
 
 export type AiFunctionKey = (typeof AI_FUNCTIONS)[number]["key"];

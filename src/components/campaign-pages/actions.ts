@@ -133,3 +133,69 @@ export async function actionResumeCampaignPage(formData: FormData) {
   revalidatePath(base);
   redirect(result.ok ? `${base}?notice=resumed` : `${base}?error=${encodeURIComponent(result.message)}`);
 }
+
+async function ownerName(found: NonNullable<Awaited<ReturnType<typeof currentOwner>>>) {
+  const { prisma } = await import("@/lib/db");
+  if (found.owner.workspaceId) {
+    const ws = await prisma.businessWorkspace.findUnique({ where: { id: found.owner.workspaceId }, select: { name: true } });
+    return ws?.name || found.session.name || "Business";
+  }
+  const creator = await prisma.creator.findUnique({ where: { userId: found.session.id }, select: { displayName: true } });
+  return creator?.displayName || found.session.name || "Influencer";
+}
+
+export type CopyState = {
+  ok: boolean;
+  error?: string;
+  draft?: { headline: string; summary: string; details: string; ctaLabel: string };
+  at?: number;
+} | null;
+
+/** Draft copy with AI. The draft fills the editor for the owner to review; nothing is saved until they save. */
+export async function actionDraftCampaignCopy(_prev: CopyState, formData: FormData): Promise<CopyState> {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) return { ok: false, error: "Sign in again to use AI." };
+  const { cleanContent } = await import("@/lib/campaign-pages/content");
+  const { draftCopyFor } = await import("@/lib/campaign-pages/ai");
+  let content: unknown = {};
+  try {
+    content = JSON.parse(String(formData.get("content") ?? "{}"));
+  } catch {
+    return { ok: false, error: "The page could not be read. Reload and try again." };
+  }
+  const result = await draftCopyFor({
+    owner: found.owner,
+    ownerName: await ownerName(found),
+    content: cleanContent(content),
+    secondOption: formData.get("secondOption") === "1",
+  });
+  return result.ok ? { ok: true, draft: result.draft, at: Date.now() } : { ok: false, error: result.message };
+}
+
+export type ImageRequestState = { ok: boolean; error?: string; assetId?: string; at?: number } | null;
+
+/** Start an AI image. The editor polls for it; it never replaces the chosen image until "Use this image". */
+export async function actionRequestCampaignImage(_prev: ImageRequestState, formData: FormData): Promise<ImageRequestState> {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) return { ok: false, error: "Sign in again to use AI." };
+  const { cleanContent } = await import("@/lib/campaign-pages/content");
+  const { requestCampaignImage } = await import("@/lib/campaign-pages/ai");
+  let content: unknown = {};
+  try {
+    content = JSON.parse(String(formData.get("content") ?? "{}"));
+  } catch {
+    return { ok: false, error: "The page could not be read. Reload and try again." };
+  }
+  const result = await requestCampaignImage({
+    owner: found.owner,
+    content: cleanContent(content),
+    pageId: String(formData.get("pageId") ?? "") || null,
+    secondOption: formData.get("secondOption") === "1",
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  after(async () => {
+    const { processDueJobs } = await import("@/lib/jobs");
+    await processDueJobs(4).catch(() => undefined);
+  });
+  return { ok: true, assetId: result.assetId, at: Date.now() };
+}
