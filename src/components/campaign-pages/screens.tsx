@@ -165,7 +165,7 @@ export async function CampaignListScreen({
       {notice === "archived" ? <Notice tone="ok">Page archived.</Notice> : null}
       {notice === "ended" ? <Notice tone="ok">Page ended. Its slot is free again.</Notice> : null}
       {notice === "submitted" ? <Notice tone="ok">Sent for review. It usually takes about {settings.reviewTargetMinutes} minutes; the page goes up on its start date once approved.</Notice> : null}
-      {notice === "changes" ? <Notice tone="ok">Changes sent for review. The approved version stays up until they&apos;re approved.</Notice> : null}
+      {notice === "changes" ? <Notice tone="ok">Changes sent for approval. Visitors keep seeing the approved version until the changes are approved.</Notice> : null}
       {notice === "paused" ? <Notice tone="ok">Page paused. Visitors see that the campaign is paused.</Notice> : null}
       {notice === "resumed" ? <Notice tone="ok">Page resumed.</Notice> : null}
       {notice === "bought" ? (
@@ -272,6 +272,11 @@ export async function CampaignListScreen({
                     </td>
                     <td className="px-3 py-3">
                       <StatusPill tone={status.tone}>{status.text}</StatusPill>
+                      {row.changes === "in_review" ? (
+                        <span className="mt-1 block text-xs font-semibold text-[#7A4B00]">Changes in review</span>
+                      ) : row.changes === "unsent" ? (
+                        <span className="mt-1 block text-xs font-semibold text-[#7A4B00]">Changes not sent for approval</span>
+                      ) : null}
                     </td>
                     <td className="px-3 py-3 text-indigo">{formatDate(row.startDate)}</td>
                     <td className="px-3 py-3 text-indigo">{formatDate(row.endDate)}</td>
@@ -371,8 +376,10 @@ export async function CampaignEditorScreen({
         pageId={page?.id ?? null}
         code={page?.code ?? ""}
         codeLocked={Boolean(page && (page.status !== "draft" || page.submittedAt))}
-        timeZone={page?.timeZone ?? "UTC"}
+        timeZone={page?.editTimeZone ?? "UTC"}
         status={page?.status ?? "draft"}
+        approved={page?.approved ?? false}
+        changes={page?.changes ?? "none"}
         ownerName={ownerName}
         ownerImageUrl={ownerImageUrl}
         initial={page?.content ?? EMPTY_CONTENT}

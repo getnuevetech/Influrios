@@ -24,6 +24,7 @@ export type CampaignListRow = {
   assetId: string;
   visits: number;
   clicks: number;
+  changes: CampaignChangeState;
   updatedAt: Date;
 };
 
@@ -40,18 +41,24 @@ export async function listCampaignPages(owner: CampaignOwner, input: { filter?: 
     ? await prisma.campaignPageEvent.groupBy({ by: ["pageId", "kind"], where: { pageId: { in: ids } }, _count: { _all: true } })
     : [];
   const count = (pageId: string, kind: string) => counts.find((row) => row.pageId === pageId && row.kind === kind)?._count._all ?? 0;
+  const changes = await campaignChangeStates(pages);
+  // Approved pages list what visitors see; the owner's unsent or in-review edits show as a note instead.
+  const liveIds = pages.filter(isApprovedPage).map((page) => page.liveRevisionId!);
+  const live = liveIds.length ? await prisma.campaignPageRevision.findMany({ where: { id: { in: liveIds } }, select: { id: true, content: true } }) : [];
   return pages.map((page): CampaignListRow => {
-    const content = cleanContent(page.draft);
+    const liveContent = isApprovedPage(page) ? live.find((revision) => revision.id === page.liveRevisionId)?.content : undefined;
+    const content = cleanContent(liveContent ?? page.draft);
     return {
       id: page.id,
       code: page.code,
-      name: page.title || content.name || page.code,
+      name: content.name || page.title || page.code,
       status: effectiveStatus(page, new Date()) as CampaignPageStatus,
       startDate: content.startDate,
       endDate: content.endDate,
       assetId: content.assetId,
       visits: count(page.id, "visit"),
       clicks: count(page.id, "cta_click"),
+      changes: changes.get(page.id) ?? "none",
       updatedAt: page.updatedAt,
     };
   });
@@ -69,18 +76,72 @@ export async function campaignUsage(owner: CampaignOwner, now = new Date()) {
   };
 }
 
+/**
+ * A page has been approved once it has a live revision and is scheduled, live or paused. From then on every
+ * change is kept aside and has to be approved again before visitors see it.
+ */
+export function isApprovedPage(page: { liveRevisionId: string | null; status: string }) {
+  return Boolean(page.liveRevisionId) && ["scheduled", "live", "paused"].includes(page.status);
+}
+
+/** True when two versions of a page's content would show the same page. */
+export function sameCampaignContent(a: unknown, b: unknown) {
+  return JSON.stringify(cleanContent(a)) === JSON.stringify(cleanContent(b));
+}
+
+/**
+ * Where an approved page's changes stand: "none" (the draft matches what visitors see), "unsent" (saved but
+ * not sent for review, or sent back by the review) or "in_review". Pages never approved read "none".
+ */
+export type CampaignChangeState = "none" | "unsent" | "in_review";
+
+export async function campaignChangeStates(
+  pages: { id: string; status: string; liveRevisionId: string | null; draft: unknown; timeZone: string; draftTimeZone: string | null }[],
+): Promise<Map<string, CampaignChangeState>> {
+  const approved = pages.filter(isApprovedPage);
+  const states = new Map<string, CampaignChangeState>(pages.map((page) => [page.id, "none"]));
+  if (!approved.length) return states;
+  const [revisions, open] = await Promise.all([
+    prisma.campaignPageRevision.findMany({ where: { id: { in: approved.map((page) => page.liveRevisionId!) } }, select: { id: true, content: true } }),
+    prisma.campaignPageReview.findMany({ where: { pageId: { in: approved.map((page) => page.id) }, outcome: { in: ["pending", "manual"] } }, select: { pageId: true } }),
+  ]);
+  const inReview = new Set(open.map((row) => row.pageId));
+  for (const page of approved) {
+    if (inReview.has(page.id)) {
+      states.set(page.id, "in_review");
+      continue;
+    }
+    const live = revisions.find((revision) => revision.id === page.liveRevisionId);
+    const zoneChanged = Boolean(page.draftTimeZone && page.draftTimeZone !== page.timeZone);
+    if (zoneChanged || !live || !sameCampaignContent(page.draft, live.content)) states.set(page.id, "unsent");
+  }
+  return states;
+}
+
 export async function getOwnedCampaignPage(owner: CampaignOwner, pageId: string) {
   const page = await prisma.campaignPage.findUnique({ where: { id: pageId } });
   if (!page || page.ownerKey !== owner.key) return null;
-  return { ...page, content: cleanContent(page.draft), holdsSlot: pageHoldsSlot(page, new Date()) };
+  const changes = (await campaignChangeStates([page])).get(page.id) ?? "none";
+  return {
+    ...page,
+    content: cleanContent(page.draft),
+    // The editor shows the time zone the owner last chose, even while it waits for review.
+    editTimeZone: page.draftTimeZone ?? page.timeZone,
+    approved: isApprovedPage(page),
+    changes,
+    holdsSlot: pageHoldsSlot(page, new Date()),
+  };
 }
 
-export type SaveDraftResult = { ok: true; pageId: string } | { ok: false; error: string; field?: keyof CampaignContent | "code" | "timeZone" };
+export type SaveDraftResult =
+  | { ok: true; pageId: string; needsReview: boolean }
+  | { ok: false; error: string; field?: keyof CampaignContent | "code" | "timeZone" };
 
 /**
  * Create or update a draft. Saving never needs a slot, so it works at the limit and after a downgrade.
- * A page in review can't change until the review is done; a live page's edits stay in the draft and go
- * to review when the owner submits them (PR 5).
+ * A page in review can't change until the review is done. An approved (scheduled, live or paused) page's
+ * edits only ever touch the draft: its title, time zone, dates and content stay as approved until the
+ * owner sends the changes and they are approved again (needsReview tells the caller so).
  */
 export async function saveCampaignDraft(input: {
   owner: CampaignOwner;
@@ -120,7 +181,7 @@ export async function saveCampaignDraft(input: {
       });
       if (content.assetId) await attachAsset(content.assetId, page.id);
       await campaignAudit(prisma, { actor: input.actorUserId, action: "create", pageId: page.id, after: { code, owner: input.owner.key } });
-      return { ok: true, pageId: page.id };
+      return { ok: true, pageId: page.id, needsReview: false };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         return { ok: false, error: "That page link is taken. Choose another.", field: "code" };
@@ -133,8 +194,15 @@ export async function saveCampaignDraft(input: {
   if (!page || page.ownerKey !== input.owner.key) return { ok: false, error: "That campaign page wasn't found." };
   if (page.status === "in_review") return { ok: false, error: "This page is in review. You can edit it again once the review is done." };
   if (page.status === "ended" || page.status === "archived") return { ok: false, error: "This page has ended and can't be changed." };
-  const data: Prisma.CampaignPageUpdateInput = { draft, title: content.name };
-  if (timeZone) data.timeZone = timeZone;
+  const approved = isApprovedPage(page);
+  const data: Prisma.CampaignPageUpdateInput = { draft };
+  if (approved) {
+    // Nothing visitors see changes here: the new time zone waits beside the draft for the next approval.
+    if (timeZone) data.draftTimeZone = timeZone === page.timeZone ? null : timeZone;
+  } else {
+    data.title = content.name;
+    if (timeZone) data.timeZone = timeZone;
+  }
   // The link can change only until the page has been sent for review once, so shared links never break.
   if (input.code && input.code !== page.code) {
     if (page.status !== "draft" || page.submittedAt) return { ok: false, error: "The page link can't change after the page was sent for review.", field: "code" };
@@ -151,7 +219,8 @@ export async function saveCampaignDraft(input: {
     throw error;
   }
   if (content.assetId) await attachAsset(content.assetId, page.id);
-  return { ok: true, pageId: page.id };
+  if (approved) await campaignAudit(prisma, { actor: input.actorUserId, action: "save_changes", pageId: page.id });
+  return { ok: true, pageId: page.id, needsReview: approved };
 }
 
 async function attachAsset(assetId: string, pageId: string) {

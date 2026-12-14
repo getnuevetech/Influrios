@@ -32,6 +32,10 @@ type Props = {
   codeLocked: boolean;
   timeZone: string;
   status: string;
+  /** The page was approved (scheduled, live or paused): every change has to be approved again. */
+  approved?: boolean;
+  /** Where the approved page's changes stand: none, saved but not sent ("unsent"), or "in_review". */
+  changes?: "none" | "unsent" | "in_review";
   ownerName: string;
   /** The owner's picture for the page header, as on the public page. Empty shows their initial. */
   ownerImageUrl?: string;
@@ -76,6 +80,8 @@ export function CampaignEditor(props: Props) {
   const briefAtRequest = useRef("");
   const appliedCopy = useRef(0);
   const readOnly = Boolean(props.readOnlyReason);
+  // What was last saved, so an approved page can warn as soon as it is edited.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(props.initial) + "|" + props.timeZone);
 
   // A new page takes the browser's time zone; the owner can change it.
   useEffect(() => {
@@ -158,6 +164,13 @@ export function CampaignEditor(props: Props) {
   };
   const errorField = saveState && !saveState.ok ? saveState.field : undefined;
   const payload = useMemo(() => JSON.stringify(content), [content]);
+  const edited = payload + "|" + timeZone !== baseline;
+  useEffect(() => {
+    if (saveState?.ok) setBaseline(payload + "|" + timeZone);
+    // Only when a save finishes: later edits must count as unsaved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveState]);
+  const changesState = saveState?.ok && saveState.needsReview ? "unsent" : props.changes;
   const template = CAMPAIGN_TEMPLATES.find((t) => t.id === content.template) ?? CAMPAIGN_TEMPLATES[0];
 
   return (
@@ -168,6 +181,20 @@ export function CampaignEditor(props: Props) {
         <input type="hidden" name="content" value={payload} />
         <input type="hidden" name="timeZone" value={timeZone} />
 
+        {props.approved && !readOnly ? (
+          <div className="rounded-xl border border-[#F3D9A4] bg-[#FFF8E8] px-4 py-3 text-sm text-[#7A4B00]" role="note" data-testid="campaign-approval-warning">
+            <p className="font-bold">Any change needs approval again</p>
+            <p className="mt-1">
+              This page is approved{props.status === "live" ? " and live" : props.status === "scheduled" ? " and scheduled" : ""}. If you change anything, your
+              changes have to be reviewed and approved again before visitors see them. Until then, visitors keep seeing the approved version.
+            </p>
+            {changesState === "in_review" ? (
+              <p className="mt-2 font-semibold">Your latest changes are in review now. Sending changes again replaces them in the review.</p>
+            ) : changesState === "unsent" ? (
+              <p className="mt-2 font-semibold">You have saved changes that aren&apos;t live. Send them for review when you&apos;re ready.</p>
+            ) : null}
+          </div>
+        ) : null}
         {props.readOnlyReason ? (
           <p className="rounded-xl border border-[#F3D9A4] bg-[#FFF8E8] px-4 py-3 text-sm text-[#7A4B00]">{props.readOnlyReason}</p>
         ) : null}
@@ -472,14 +499,26 @@ export function CampaignEditor(props: Props) {
                 See plans
               </a>
             ) : null}
-            {saveState?.ok || (props.justSaved && !saveState && !props.submitError) ? <p className="font-semibold text-[#027A48]">Draft saved.</p> : null}
-            {props.canSubmit ? <p className="text-xs text-[#8A93A8]">Pages are reviewed before they go public, usually within {props.reviewTargetMinutes} minutes.</p> : null}
+            {props.approved && edited && !readOnly ? (
+              <p className="font-semibold text-[#7A4B00]" data-testid="campaign-edit-warning">
+                You&apos;ve changed an approved page. These changes won&apos;t be live until they&apos;re approved again.
+              </p>
+            ) : saveState?.ok && saveState.needsReview ? (
+              <p className="font-semibold text-[#7A4B00]">Changes saved, not live yet. Send them for review to get them approved.</p>
+            ) : saveState?.ok || (props.justSaved && !saveState && !props.submitError) ? (
+              <p className="font-semibold text-[#027A48]">Draft saved.</p>
+            ) : null}
+            {props.canSubmit ? (
+              <p className="text-xs text-[#8A93A8]">
+                {props.approved ? "Changes are" : "Pages are"} reviewed before they go public, usually within {props.reviewTargetMinutes} minutes.
+              </p>
+            ) : null}
           </div>
           <Link href={props.basePath} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#4E5872] hover:bg-[#F7F8FC]">
             Back to list
           </Link>
           <button type="submit" disabled={saving || readOnly} className="rounded-xl border border-[#C9CFE0] bg-white px-5 py-2.5 text-sm font-bold text-indigo hover:bg-[#F7F8FC] disabled:opacity-50">
-            {saving ? "Saving…" : "Save draft"}
+            {saving ? "Saving…" : props.approved ? "Save changes" : "Save draft"}
           </button>
           {props.canSubmit ? (
             <button
@@ -489,7 +528,7 @@ export function CampaignEditor(props: Props) {
               disabled={saving || readOnly}
               className="rounded-xl bg-violet px-5 py-2.5 text-sm font-bold text-white hover:opacity-95 disabled:opacity-50"
             >
-              {props.status === "draft" ? "Schedule page" : "Send changes for review"}
+              {props.status === "draft" ? "Schedule page" : "Send changes for approval"}
             </button>
           ) : null}
         </div>
