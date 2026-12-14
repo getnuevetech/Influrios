@@ -100,6 +100,20 @@ export async function actionUploadCampaignImage(_prev: UploadState, formData: Fo
   return result.ok ? { ok: true, assetId: result.assetId } : { ok: false, error: result.error };
 }
 
+export type DeleteImageState = { ok: boolean; error?: string; assetId?: string; at?: number } | null;
+
+/** The X on an AI image in the editor. The chosen image (even if not saved yet) is never deleted. */
+export async function actionDeleteCampaignImage(_prev: DeleteImageState, formData: FormData): Promise<DeleteImageState> {
+  const assetId = String(formData.get("assetId") ?? "");
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) return { ok: false, error: "Sign in again to delete images.", assetId, at: Date.now() };
+  const blocked = await checkCampaignAccess(found.owner, "draft");
+  if (blocked) return { ok: false, error: blocked.message, assetId, at: Date.now() };
+  const { deleteOwnerAiImage } = await import("@/lib/campaign-pages/retention");
+  const result = await deleteOwnerAiImage({ ownerKey: found.owner.key, assetId, chosenAssetId: String(formData.get("chosenAssetId") ?? "") });
+  return result.ok ? { ok: true, assetId, at: Date.now() } : { ok: false, error: result.error, assetId, at: Date.now() };
+}
+
 export async function actionArchiveCampaignPage(formData: FormData) {
   const found = await currentOwner(formData.get("audience"));
   if (!found) redirect("/login");

@@ -4,11 +4,13 @@ import Link from "next/link";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  actionDeleteCampaignImage,
   actionDraftCampaignCopy,
   actionRequestCampaignImage,
   actionSaveCampaignDraft,
   actionUploadCampaignImage,
   type CopyState,
+  type DeleteImageState,
   type DraftState,
   type ImageRequestState,
   type UploadState,
@@ -36,7 +38,8 @@ type Props = {
   /** The owner's picture for the page header, as on the public page. Empty shows their initial. */
   ownerImageUrl?: string;
   initial: CampaignContent;
-  recentImages: { id: string; url: string }[];
+  /** ai: an AI image no page uses, so the owner may delete it. */
+  recentImages: { id: string; url: string; ai?: boolean }[];
   retentionDays: number;
   readOnlyReason?: string;
   lastRejection?: string[];
@@ -73,6 +76,8 @@ export function CampaignEditor(props: Props) {
   const [copyLeft, setCopyLeft] = useState(props.ai.copyLeft);
   const [imageLeft, setImageLeft] = useState(props.ai.imageLeft);
   const [hasDrafted, setHasDrafted] = useState(false);
+  const [deleteState, deleteAction, deleting] = useActionState<DeleteImageState, FormData>(actionDeleteCampaignImage, null);
+  const [removed, setRemoved] = useState<string[]>([]);
   const briefAtRequest = useRef("");
   const appliedCopy = useRef(0);
   const readOnly = Boolean(props.readOnlyReason);
@@ -135,6 +140,23 @@ export function CampaignEditor(props: Props) {
     }, 2500);
     return () => clearInterval(timer);
   }, [candidate]);
+
+  // A deleted AI image leaves the editor: the preview and the earlier-images row.
+  useEffect(() => {
+    if (!deleteState?.ok || !deleteState.assetId) return;
+    const id = deleteState.assetId;
+    setRemoved((list) => (list.includes(id) ? list : [...list, id]));
+    setCandidate((c) => (c && c.id === id ? null : c));
+  }, [deleteState]);
+
+  const deleteImage = (assetId: string) => {
+    const data = new FormData();
+    data.set("audience", props.audience);
+    data.set("assetId", assetId);
+    data.set("chosenAssetId", content.assetId);
+    startTransition(() => deleteAction(data));
+  };
+  const recentImages = props.recentImages.filter((img) => !removed.includes(img.id));
 
   const runAi = (what: "both" | "copy" | "image", secondOption: boolean) => {
     const data = new FormData();
@@ -348,10 +370,15 @@ export function CampaignEditor(props: Props) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
-                    <div className="h-24 w-36 overflow-hidden rounded-lg bg-[#F7F8FC]">
+                    <div className="relative h-24 w-36 overflow-hidden rounded-lg bg-[#F7F8FC]">
                       {candidate?.status === "ready" ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={imageUrl(candidate.id)} alt="AI image preview" className="h-full w-full object-cover" />
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={imageUrl(candidate.id)} alt="AI image preview" className="h-full w-full object-cover" />
+                          {content.assetId !== candidate.id && !readOnly ? (
+                            <DeleteImageButton onClick={() => deleteImage(candidate.id)} disabled={deleting} />
+                          ) : null}
+                        </>
                       ) : (
                         <div className="flex h-full items-center justify-center px-2 text-center text-xs text-[#8A93A8]">
                           {candidate?.status === "pending" || requesting ? "Making your image…" : "No AI image yet"}
@@ -388,26 +415,29 @@ export function CampaignEditor(props: Props) {
               <UploadButton audience={props.audience} pageId={props.pageId} action={uploadAction} busy={uploading} disabled={readOnly} />
               ) : null}
               {uploadState && !uploadState.ok ? <p className="text-sm font-semibold text-[#B42318]" role="alert">{uploadState.error}</p> : null}
-              {props.recentImages.length ? (
+              {recentImages.length ? (
                 <div>
-                  <p className="mb-1 text-xs font-bold text-[#4E5872]">Or choose one you uploaded</p>
+                  <p className="mb-1 text-xs font-bold text-[#4E5872]">Or choose an earlier image</p>
                   <div className="flex flex-wrap gap-2">
-                    {props.recentImages.map((img) => (
-                      <button
-                        key={img.id}
-                        type="button"
-                        onClick={() => set("assetId", img.id)}
-                        aria-label="Use this image"
-                        aria-pressed={content.assetId === img.id}
-                        className={`h-12 w-16 overflow-hidden rounded-lg border-2 ${content.assetId === img.id ? "border-violet" : "border-transparent"}`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={img.url} alt="" className="h-full w-full object-cover" />
-                      </button>
+                    {recentImages.map((img) => (
+                      <div key={img.id} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => set("assetId", img.id)}
+                          aria-label="Use this image"
+                          aria-pressed={content.assetId === img.id}
+                          className={`block h-12 w-16 overflow-hidden rounded-lg border-2 ${content.assetId === img.id ? "border-violet" : "border-transparent"}`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={img.url} alt="" className="h-full w-full object-cover" />
+                        </button>
+                        {img.ai && content.assetId !== img.id && !readOnly ? <DeleteImageButton small onClick={() => deleteImage(img.id)} disabled={deleting} /> : null}
+                      </div>
                     ))}
                   </div>
                 </div>
               ) : null}
+              {deleteState && !deleteState.ok ? <p className="text-sm text-[#B42318]" role="alert">{deleteState.error}</p> : null}
             </div>
           </div>
           {content.assetId ? (
@@ -608,5 +638,25 @@ function UploadButton(props: { audience: string; pageId: string | null; action: 
       </label>
       <p className="mt-1 text-xs text-[#8A93A8]">JPG, PNG or WEBP, up to 5 MB.</p>
     </div>
+  );
+}
+
+/** The X on an AI image the owner doesn't want. Deleting is permanent, so it asks first. */
+function DeleteImageButton({ onClick, disabled, small }: { onClick: () => void; disabled?: boolean; small?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label="Delete this AI image"
+      title="Delete this AI image"
+      disabled={disabled}
+      onClick={() => {
+        if (window.confirm("Delete this AI image? This can't be undone.")) onClick();
+      }}
+      className={`absolute flex items-center justify-center rounded-full bg-indigo/80 font-bold leading-none text-white shadow hover:bg-[#B42318] disabled:opacity-50 ${
+        small ? "-right-1.5 -top-1.5 h-5 w-5 text-xs" : "right-1 top-1 h-6 w-6 text-sm"
+      }`}
+    >
+      ×
+    </button>
   );
 }

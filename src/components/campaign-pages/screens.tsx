@@ -13,6 +13,7 @@ import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
 import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
 import { ownerImageFrom } from "@/lib/campaign-pages/public";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
+import { assetsInUse } from "@/lib/campaign-pages/retention";
 import { extraPageOffer } from "@/lib/campaign-pages/purchase";
 import { campaignAnalytics, campaignShortUrl, listPlacements, MAX_PLACEMENTS, PLACEMENT_SOURCES, sourceLabel, type AnalyticsRow } from "@/lib/campaign-pages/tracking";
 import { campaignUsage, getOwnedCampaignPage, listCampaignPages, listFilter, type ListFilter } from "@/lib/campaign-pages/pages";
@@ -349,7 +350,10 @@ export async function CampaignEditorScreen({
   if (page?.status === "archived") notFound();
   const { name: ownerName, imageUrl: ownerImageUrl } = await ownerIdentity(owner, session.name || "Your name");
   const ai = await campaignAiAllowance(owner);
-  const recent = (await listOwnerAssets(owner.key)).map((asset) => ({ id: asset.id, url: assetUrl(asset.id) }));
+  const owned = await listOwnerAssets(owner.key);
+  // An AI image can be deleted (the X) unless a page uses it.
+  const inUse = await assetsInUse(owned.map((asset) => asset.id));
+  const recent = owned.map((asset) => ({ id: asset.id, url: assetUrl(asset.id), ai: asset.source === "ai" && !inUse.has(asset.id) && !asset.publicPath }));
   const readOnlyReason =
     page?.status === "in_review"
       ? refusal("in_review").message
