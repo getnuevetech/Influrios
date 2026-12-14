@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { prisma } from "./db";
 import { withCampaignTestLock } from "./campaign-pages/test-lock";
-import { draftCampaignCopy, generateCampaignImage, imageEndpointFor, imageRequestBody, parseCampaignCopy, providerErrorText, setAiFailureRecorderForTests } from "./ai-runtime";
+import { draftCampaignCopy, draftStaysOnOwner, generateCampaignImage, imageEndpointFor, imageRequestBody, mentionsPlatform, parseCampaignCopy, providerErrorText, setAiFailureRecorderForTests } from "./ai-runtime";
 import { allowanceFrom, briefProblem, campaignAiAllowance, imagePromptFor, makeCampaignImage, requestCampaignImage, returnAiUse, takeAiUse } from "./campaign-pages/ai";
 import { EMPTY_CONTENT } from "./campaign-pages/content";
 import { campaignMediaPath } from "./campaign-pages/media";
@@ -52,6 +52,8 @@ test("brief checks and the image prompt", () => {
   assert.match(prompt, /Summer menu tasting night/);
   assert.match(prompt, /No words, letters, logos/);
   assert.match(prompt, /No recognizable real people/);
+  assert.match(prompt, /No phones, laptops, apps, websites/);
+  assert.doesNotMatch(prompt, /Influrios/);
 });
 
 test("copy drafts ask the AI once and refuse made-up facts in the prompt", async () => {
@@ -67,6 +69,39 @@ test("copy drafts ask the AI once and refuse made-up facts in the prompt", async
   assert.ok(result.ok);
   assert.equal(result.ok && result.draft.headline, "Summer tasting");
   assert.match(bodies[0], /Never add a price/);
+  assert.match(bodies[0], /THEIR OWN product/);
+  assert.match(bodies[0], /Never mention, name, promote or invite people to join/);
+  assert.doesNotMatch(bodies[0], /landing page on Influrios/);
+});
+
+test("a copy draft that promotes the platform is refused and the next AI takes over", async () => {
+  const draft = { headline: "Join Influrios", summary: "Influrios connects influencers with brands.", details: "", ctaLabel: "Sign up" };
+  assert.ok(mentionsPlatform("Join INFLURIOS today"));
+  assert.ok(mentionsPlatform("inflr.me/p/x"));
+  assert.equal(draftStaysOnOwner(draft, "Summer menu tasting night"), false);
+  assert.equal(draftStaysOnOwner(draft, "Why I love Influrios"), true, "fine when the owner wrote about it");
+  const urls: string[] = [];
+  const fetchImpl = (async (url: string | URL) => {
+    urls.push(String(url));
+    return urls.length === 1 ? chatAnswer(draft) : chatAnswer({ headline: "Summer tasting", summary: "Taste the new menu.", details: "", ctaLabel: "Book" });
+  }) as typeof fetch;
+  const result = await draftCampaignCopy(
+    { ownerName: "Ada", ownerType: "influencer", name: "Tasting", goal: "Get bookings", template: "Event", brief: "Summer menu tasting night" },
+    { fetchImpl, routes: { primary: OPENAI, secondary: SECOND } },
+  );
+  assert.equal(urls.length, 2);
+  assert.ok(result.ok);
+  assert.equal(result.ok && result.draft.headline, "Summer tasting");
+});
+
+test("a vague brief gets a question back instead of a guessed draft", async () => {
+  const fetchImpl = (async () => chatAnswer({ question: "What product or event is this page for?" })) as typeof fetch;
+  const result = await draftCampaignCopy(
+    { ownerName: "Ada", ownerType: "influencer", name: "test campaign ai 1", goal: "Drive sales", template: "Product promotion", brief: "test campaign ai" },
+    { fetchImpl, routes: { primary: OPENAI } },
+  );
+  assert.equal(result.ok, false);
+  assert.match(!result.ok ? result.message : "", /What's this page about\?.*What product or event/);
 });
 
 test("image generation reads the image, and the secondary takes over", async () => {

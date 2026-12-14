@@ -76,8 +76,8 @@ function goalLabel(id: string) {
 }
 
 export function briefProblem(content: Pick<CampaignContent, "name" | "brief">): string | null {
-  if (!content.brief.trim() && !content.name.trim()) return "Add a campaign name and say what you're promoting first.";
-  if (content.brief.trim().length < 10) return "Say a little more about what you're promoting first.";
+  if (!content.brief.trim()) return "Fill in \"What's this page about?\" first: the product, offer, event or service you're promoting.";
+  if (content.brief.trim().length < 10) return "Say a little more in \"What's this page about?\" first, such as what you sell or what the event is.";
   return null;
 }
 
@@ -98,22 +98,26 @@ export async function draftCopyFor(input: {
       name: input.content.name,
       goal: goalLabel(input.content.goal),
       template: templateFor(input.content.template).label,
+      templateHint: templateFor(input.content.template).hint,
       brief: input.content.brief,
+      link: input.content.ctaUrl,
     },
     { secondOption: input.secondOption },
   ).catch(() => ({ ok: false as const, message: "The AI couldn't draft copy right now. Try again in a moment, or write your own." }));
   if (!result.ok) {
     await returnAiUse(input.owner, use.token);
-    return result;
+    return { ok: false, message: result.message };
   }
   return { ok: true, draft: result.draft };
 }
 
-/** The image prompt: the owner's brief, kept free of text, logos and real people's likenesses. */
+/** The image prompt: the owner's own offer, kept free of text, logos, apps and real people's likenesses. */
 export function imagePromptFor(content: Pick<CampaignContent, "name" | "brief" | "goal" | "template">): string {
+  const template = templateFor(content.template);
   return [
-    `A bright, realistic landscape photo for a promotional web page: ${content.brief || content.name}.`,
-    `Purpose: ${goalLabel(content.goal)} (${templateFor(content.template).label}).`,
+    `A bright, realistic landscape photo that shows this: ${content.brief || content.name}.`,
+    `It is the hero image for the owner's own page promoting it (${template.label.toLowerCase()}: ${template.hint.toLowerCase()}).`,
+    "Show the product, place, activity or service itself. No phones, laptops, apps, websites, dashboards or social media screens unless the description is about them.",
     "No words, letters, logos, watermarks or brand names. No recognizable real people or celebrities. Natural light, clean composition with space around the subject.",
   ].join(" ");
 }
