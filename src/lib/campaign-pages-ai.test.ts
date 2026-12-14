@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { prisma } from "./db";
 import { withCampaignTestLock } from "./campaign-pages/test-lock";
-import { draftCampaignCopy, draftStaysOnOwner, generateCampaignImage, imageEndpointFor, mentionsPlatform, parseCampaignCopy } from "./ai-runtime";
+import { draftCampaignCopy, draftStaysOnOwner, generateCampaignImage, imageEndpointFor, imageRequestBody, mentionsPlatform, parseCampaignCopy, providerErrorText, setAiFailureRecorderForTests } from "./ai-runtime";
 import { allowanceFrom, briefProblem, campaignAiAllowance, imagePromptFor, makeCampaignImage, requestCampaignImage, returnAiUse, takeAiUse } from "./campaign-pages/ai";
 import { EMPTY_CONTENT } from "./campaign-pages/content";
 import { campaignMediaPath } from "./campaign-pages/media";
@@ -117,6 +117,43 @@ test("image generation reads the image, and the secondary takes over", async () 
   assert.deepEqual(urls, ["https://api.openai.com/v1/images/generations", "https://other.example/v1/images/generations"]);
   const none = await generateCampaignImage({ prompt: "A photo" }, { fetchImpl, routes: { primary: null, secondary: null } });
   assert.equal(none.ok, false);
+});
+
+test("a failed image call records the provider's own reason", async () => {
+  const recorded: string[] = [];
+  setAiFailureRecorderForTests(async (_key, message) => {
+    recorded.push(message);
+  });
+  try {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ error: { message: "Your organization must be verified to use the model `gpt-image-1`." } }), { status: 403 })) as typeof fetch;
+    const result = await generateCampaignImage({ prompt: "A photo" }, { fetchImpl, routes: { primary: OPENAI } });
+    assert.equal(result.ok, false);
+    assert.match(recorded[0] ?? "", /Provider returned 403: Your organization must be verified/);
+  } finally {
+    setAiFailureRecorderForTests(null);
+  }
+});
+
+test("provider errors keep the message and hide keys", async () => {
+  assert.equal(await providerErrorText(new Response("", { status: 500 })), "Provider returned 500");
+  assert.equal(await providerErrorText(new Response("Bad gateway", { status: 502 })), "Provider returned 502: Bad gateway");
+  const text = await providerErrorText(new Response(JSON.stringify({ error: { message: "Incorrect API key provided: sk-abc123456789." } }), { status: 401 }));
+  assert.match(text, /^Provider returned 401: Incorrect API key provided: sk-…/);
+  assert.doesNotMatch(text, /abc123456789/);
+});
+
+test("image requests fit the model, and a link answer is downloaded", async () => {
+  assert.deepEqual(imageRequestBody("gpt-image-1", "p"), { model: "gpt-image-1", prompt: "p", size: "1536x1024", quality: "medium", n: 1 });
+  assert.equal(imageRequestBody("dall-e-3", "p").size, "1792x1024");
+  assert.equal(imageRequestBody("dall-e-3", "p").quality, "standard");
+  const fetchImpl = (async (url: string | URL) => {
+    if (String(url) === "https://files.example/img.png") return new Response(PNG, { status: 200 });
+    return new Response(JSON.stringify({ data: [{ url: "https://files.example/img.png" }] }), { status: 200 });
+  }) as typeof fetch;
+  const result = await generateCampaignImage({ prompt: "A photo" }, { fetchImpl, routes: { primary: OPENAI } });
+  assert.ok(result.ok);
+  assert.equal(result.ok && result.mime, "image/png");
 });
 
 async function dbReady(t: { skip: (msg?: string) => void }) {
