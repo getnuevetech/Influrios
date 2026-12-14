@@ -15,7 +15,7 @@ import {
   updateEntitlementPlanMeta,
   updatePlanFeature,
 } from "@/lib/entitlements-db";
-import { changedPlanFeatures, parsePlanFeatureForm } from "@/lib/plan-feature-form";
+import { changedPlanFeatures, parsePlanFeatureForm, type FeatureFormValue } from "@/lib/plan-feature-form";
 
 function plansRedirect(formData: FormData | undefined, key: "saved" | "error", value: string) {
   const params = new URLSearchParams();
@@ -112,15 +112,14 @@ export async function actionCreatePlan(formData: FormData) {
 export type SavePlanResult = { ok: true } | { ok: false; message: string; errors: Record<string, string> };
 
 /**
- * One Save for the whole Edit Plan dialog: name, prices, visibility and every feature. Every field is
- * validated first and nothing is written while any field has an error. Plan details are written (and
- * Stripe prices synced) only when they changed, and each feature row only when its value changed, so
- * the stored rows match what the old per-feature Save buttons wrote.
+ * Save for the Edit Plan dialog: name, prices and visibility. Every field is validated first and
+ * nothing is written while any field has an error. Plan details are written (and Stripe prices synced)
+ * only when they changed.
  */
 export async function actionSavePlan(formData: FormData): Promise<SavePlanResult> {
   const session = await requireAdminAction("plans.edit");
   const code = normalizePlanCode(String(formData.get("code") ?? ""));
-  const [catalog, savedFeatures, annualOffers] = await Promise.all([listPlanCatalog(), listPlanFeatures(), listAnnualOffers()]);
+  const [catalog, annualOffers] = await Promise.all([listPlanCatalog(), listAnnualOffers()]);
   const plan = catalog.find((item) => item.code === code);
   if (!code || !plan) return { ok: false, message: "Plan not found. Reload the page and try again.", errors: {} };
 
@@ -132,9 +131,6 @@ export async function actionSavePlan(formData: FormData): Promise<SavePlanResult
   const annualAmount = String(formData.get("annualPrice") ?? "").trim();
   const annual = annualAmount ? parseAnnualOfferInput({ amount: annualAmount, priceId: "" }) : { ok: true as const, offer: null };
   if (!annual.ok) errors.annualPrice = annual.error;
-  const keys = plan.audience === "business" ? BUSINESS_FEATURE_KEYS : EDITABLE_FEATURE_KEYS;
-  const features = parsePlanFeatureForm(formData, keys);
-  Object.assign(errors, features.errors);
   if (Object.keys(errors).length > 0) {
     return { ok: false, message: "Fix the highlighted fields. Nothing was saved.", errors };
   }
@@ -181,9 +177,40 @@ export async function actionSavePlan(formData: FormData): Promise<SavePlanResult
         monthlyPriceId: prices.stripePriceId,
       });
     }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Could not save", errors: {} };
+  }
+  revalidatePlanPrices();
+  return { ok: true };
+}
+
+/**
+ * One Save for the Plan features table: every feature of every plan shown. All cells are validated
+ * together and nothing is written while any cell has an error. Each feature row is written only when
+ * its value changed, with the same updatePlanFeature call (values and audit entry) as before.
+ */
+export async function actionSavePlanFeatures(formData: FormData): Promise<SavePlanResult> {
+  const session = await requireAdminAction("plans.edit");
+  const codes = [...new Set(formData.getAll("planCode").map((value) => normalizePlanCode(String(value))).filter(Boolean))];
+  const [catalog, savedFeatures] = await Promise.all([listPlanCatalog(), listPlanFeatures()]);
+  const errors: Record<string, string> = {};
+  const changes: { planCode: string; value: FeatureFormValue }[] = [];
+  for (const code of codes) {
+    const plan = catalog.find((item) => item.code === code);
+    if (!plan) return { ok: false, message: `Plan ${code} was not found. Reload the page and try again.`, errors: {} };
+    const keys = plan.audience === "business" ? BUSINESS_FEATURE_KEYS : EDITABLE_FEATURE_KEYS;
+    const parsed = parsePlanFeatureForm(formData, keys, plan.code);
+    Object.assign(errors, parsed.errors);
     const saved = savedFeatures.filter((row) => row.planCode === plan.code);
-    for (const value of changedPlanFeatures(features.values, saved)) {
-      await updatePlanFeature({ actor: session.email, planCode: code, ...value });
+    for (const value of changedPlanFeatures(parsed.values, saved)) changes.push({ planCode: plan.code, value });
+  }
+  if (codes.length === 0) return { ok: false, message: "No plans to save.", errors: {} };
+  if (Object.keys(errors).length > 0) {
+    return { ok: false, message: "Fix the highlighted cells. Nothing was saved.", errors };
+  }
+  try {
+    for (const change of changes) {
+      await updatePlanFeature({ actor: session.email, planCode: change.planCode, ...change.value });
     }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "Could not save", errors: {} };

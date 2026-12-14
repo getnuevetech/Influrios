@@ -6,7 +6,7 @@ import { actionCreatePlan, actionDeletePlan, actionSavePlan } from "@/app/admin/
 import { AnnualPlanPrices } from "@/app/admin/plans/annual-plan-prices";
 import { SubscriptionsDialog } from "@/app/admin/subscriptions/dialog";
 import { IconPlus } from "@/components/icons";
-import { featureLimitMax, planFeatureField, planFeatureGroup } from "@/lib/plan-feature-form";
+import { PlanFeatureTable } from "@/app/admin/plans/plan-feature-table";
 
 const fieldClass = "mt-1 w-full rounded-xl border border-[#E4EBFF] px-3 py-2 text-sm font-normal text-indigo";
 
@@ -169,39 +169,11 @@ export function PlansFeatures({
 
       <AnnualPlanPrices plans={plans} />
 
-      <h2 className="mt-8 font-display text-lg font-bold text-indigo">Compare features</h2>
-      <div className="mt-3 overflow-x-auto rounded-2xl border border-[#E4EBFF] bg-white">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead>
-            <tr className="bg-[#F3EEFF] text-xs font-semibold text-indigo">
-              <th className="px-4 py-3">Feature</th>
-              {plans.map((plan) => (
-                <th key={plan.code} className="px-4 py-3">
-                  {plan.name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {plans.length === 0 ? (
-              <tr>
-                <td className="px-4 py-6 text-muted">No plans to compare.</td>
-              </tr>
-            ) : (
-              (plans[0]?.features ?? []).map((feature) => (
-                <tr key={feature.key} className="border-t border-[#F0F3FA]">
-                  <td className="px-4 py-3 font-semibold text-indigo">{feature.label}</td>
-                  {plans.map((plan) => (
-                    <td key={plan.code} className="px-4 py-3 text-indigo">
-                      {plan.features.find((item) => item.key === feature.key)?.display ?? "—"}
-                    </td>
-                  ))}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <h2 className="mt-8 font-display text-lg font-bold text-indigo">Plan features</h2>
+      {canEdit ? (
+        <p className="mt-1 text-sm text-muted">Tick a feature to include it in a plan. Set limits to 0 for none. One Save applies every change.</p>
+      ) : null}
+      <PlanFeatureTable key={`${audience}-${plans.map((plan) => plan.code).join(",")}`} plans={plans} audience={audience} country={country} canEdit={canEdit} />
 
       {creating ? (
         <SubscriptionsDialog title="Create plan" onClose={() => setCreating(false)} wide>
@@ -279,17 +251,13 @@ export function PlansFeatures({
 }
 
 /**
- * The whole plan in one form: details, prices, visibility and every feature. On/off features are
- * checkboxes, limits and levels are inputs, and one Save writes everything that changed.
+ * Plan details in one form: name, prices and visibility. Features are edited for every plan at once
+ * in the Plan features table.
  */
 function EditPlanForm({ plan: editingPlan, onSaved }: { plan: PricedPlanRow; onSaved: () => void }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
-  const groups = [
-    { id: "features", title: "Features", features: editingPlan.features.filter((item) => planFeatureGroup(item.key) === "features") },
-    { id: "campaign_pages", title: "Campaign Pages", features: editingPlan.features.filter((item) => planFeatureGroup(item.key) === "campaign_pages") },
-  ].filter((group) => group.features.length > 0);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -341,79 +309,6 @@ function EditPlanForm({ plan: editingPlan, onSaved }: { plan: PricedPlanRow; onS
           Active
         </label>
       </div>
-
-      {groups.map((group) => {
-        const toggles = group.features.filter((item) => item.kind === "bool");
-        const values = group.features.filter((item) => item.kind !== "bool");
-        return (
-          <fieldset key={group.id} className="mt-2 border-t border-[#F0F3FA] pt-4 sm:col-span-2">
-            <legend className="sr-only">{group.title}</legend>
-            <h3 className="font-display text-base font-bold text-indigo">{group.title}</h3>
-            {toggles.length > 0 ? (
-              <div className="mt-3 grid items-start gap-x-4 gap-y-2 sm:grid-cols-2">
-                {toggles.map((feature) => (
-                  <label key={feature.key} className="flex items-start gap-2 rounded-xl border border-[#E4EBFF] px-3 py-2 text-sm font-semibold text-indigo">
-                    <input
-                      type="checkbox"
-                      name={planFeatureField(feature.key)}
-                      value="1"
-                      defaultChecked={feature.enabled}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      {feature.label}
-                      {feature.hint ? <span className="block text-xs font-normal text-muted">{feature.hint}</span> : null}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            ) : null}
-            {values.length > 0 ? (
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {values.map((feature) => {
-                  const name = planFeatureField(feature.key);
-                  const error = errors[name];
-                  return (
-                    <label key={feature.key} className="text-sm font-semibold text-indigo">
-                      {feature.label}
-                      {feature.kind === "int" ? (
-                        <input
-                          id={fieldId(editingPlan.code, name)}
-                          name={name}
-                          type="number"
-                          min={0}
-                          max={featureLimitMax(feature.key)}
-                          step={1}
-                          inputMode="numeric"
-                          defaultValue={feature.limitInt ?? 0}
-                          aria-invalid={error ? true : undefined}
-                          className={`${fieldClass}${error ? " !border-rose-400" : ""}`}
-                        />
-                      ) : (
-                        <select
-                          id={fieldId(editingPlan.code, name)}
-                          name={name}
-                          defaultValue={feature.valueText}
-                          aria-invalid={error ? true : undefined}
-                          className={`${fieldClass}${error ? " !border-rose-400" : ""}`}
-                        >
-                          {feature.options?.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <FieldError text={error} />
-                      {feature.hint ? <span className="mt-1 block text-xs font-normal text-muted">{feature.hint}</span> : null}
-                    </label>
-                  );
-                })}
-              </div>
-            ) : null}
-          </fieldset>
-        );
-      })}
 
       <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center gap-3 border-t border-[#F0F3FA] bg-white px-5 py-4 sm:col-span-2">
         <button type="submit" disabled={pending} className="btn-primary !py-2 text-sm disabled:opacity-60">
