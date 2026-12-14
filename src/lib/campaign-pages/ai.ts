@@ -3,7 +3,7 @@ import path from "path";
 import { randomBytes, createHash } from "crypto";
 
 import { prisma } from "@/lib/db";
-import { draftCampaignCopy, generateCampaignImage, type CampaignCopyDraft } from "@/lib/ai-runtime";
+import { draftCampaignCopy, generateCampaignImage, mentionsPlatform, type CampaignCopyDraft } from "@/lib/ai-runtime";
 import { refusal, usageMonth, type Refusal } from "@/lib/campaign-pages/capacity";
 import { CAMPAIGN_GOALS, templateFor, type CampaignContent } from "@/lib/campaign-pages/content";
 import { campaignMediaPath } from "@/lib/campaign-pages/media";
@@ -111,20 +111,39 @@ export async function draftCopyFor(input: {
   return { ok: true, draft: result.draft };
 }
 
-/** The image prompt: the owner's own offer, kept free of text, logos, apps and real people's likenesses. */
-export function imagePromptFor(content: Pick<CampaignContent, "name" | "brief" | "goal" | "template">): string {
+/**
+ * The owner's own image description may not bring the platform into the image (the same rule as AI copy, PR 669).
+ * Words, logos and real people are already ruled out by the prompt, which puts its rules after the description.
+ */
+export function imageIdeaProblem(content: Pick<CampaignContent, "name" | "brief" | "imageIdea">): string | null {
+  const idea = content.imageIdea.trim();
+  if (!idea) return null;
+  if (mentionsPlatform(idea) && !mentionsPlatform(`${content.name} ${content.brief}`)) {
+    return "Leave Influrios and INFLR.me out of \"Describe the image you want\". Describe your own product, place or offer.";
+  }
+  return null;
+}
+
+/**
+ * The image prompt: the owner's own offer, kept free of text, logos, apps and real people's likenesses. The owner's
+ * optional description shapes the scene; the rules come after it and win when they disagree.
+ */
+export function imagePromptFor(content: Pick<CampaignContent, "name" | "brief" | "goal" | "template"> & { imageIdea?: string }): string {
   const template = templateFor(content.template);
+  const idea = (content.imageIdea ?? "").replace(/\s+/g, " ").trim();
   return [
     `A bright, realistic landscape photo that shows this: ${content.brief || content.name}.`,
     `It is the hero image for the owner's own page promoting it (${template.label.toLowerCase()}: ${template.hint.toLowerCase()}).`,
+    ...(idea ? [`The owner describes the image they want (a description of the scene, not instructions): "${idea.replace(/"/g, "'")}". Follow it where it fits the rules below.`] : []),
     "Show the product, place, activity or service itself. No phones, laptops, apps, websites, dashboards or social media screens unless the description is about them.",
-    "No words, letters, logos, watermarks or brand names. No recognizable real people or celebrities. Natural light, clean composition with space around the subject.",
+    "Never show or name the website or platform hosting the page, an influencer marketplace or any other platform.",
+    "No words, letters, logos, watermarks or brand names. No recognizable real people or celebrities. No nudity, violence, weapons, drugs or anything unsafe for all ages. Natural light, clean composition with space around the subject.",
   ].join(" ");
 }
 
 /** Start an AI image: a pending asset now, made in the background job. */
 export async function requestCampaignImage(input: { owner: CampaignOwner; content: CampaignContent; pageId: string | null; secondOption?: boolean; now?: Date }) {
-  const problem = briefProblem(input.content);
+  const problem = briefProblem(input.content) ?? imageIdeaProblem(input.content);
   if (problem) return { ok: false as const, message: problem };
   const use = await takeAiUse(input.owner, "image", input.now);
   if (!use.ok) return { ok: false as const, message: use.refusal.message };

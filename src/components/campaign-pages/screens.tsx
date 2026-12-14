@@ -11,6 +11,7 @@ import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
 import { campaignAiAllowance } from "@/lib/campaign-pages/ai";
 import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
 import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
+import { ownerImageFrom } from "@/lib/campaign-pages/public";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
 import { extraPageOffer } from "@/lib/campaign-pages/purchase";
 import { campaignAnalytics, campaignShortUrl, listPlacements, MAX_PLACEMENTS, PLACEMENT_SOURCES, sourceLabel, type AnalyticsRow } from "@/lib/campaign-pages/tracking";
@@ -46,15 +47,15 @@ async function loadOwner(audience: CampaignAudience) {
   return { session, owner };
 }
 
-async function ownerDisplayName(owner: CampaignOwner, fallback: string) {
+async function ownerIdentity(owner: CampaignOwner, fallback: string) {
   if (owner.workspaceId) {
     const ws = await prisma.businessWorkspace.findUnique({ where: { id: owner.workspaceId }, select: { name: true } });
-    return ws?.name || fallback;
+    return { name: ws?.name || fallback, imageUrl: "" };
   }
   const creator = owner.creatorUserId
-    ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { displayName: true } })
+    ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { displayName: true, avatarUrl: true } })
     : null;
-  return creator?.displayName || fallback;
+  return { name: creator?.displayName || fallback, imageUrl: ownerImageFrom(creator?.avatarUrl) };
 }
 
 function upgradeHref(audience: CampaignAudience) {
@@ -346,7 +347,7 @@ export async function CampaignEditorScreen({
   const page = pageId ? await getOwnedCampaignPage(owner, pageId) : null;
   if (pageId && !page) notFound();
   if (page?.status === "archived") notFound();
-  const ownerName = await ownerDisplayName(owner, session.name || "Your name");
+  const { name: ownerName, imageUrl: ownerImageUrl } = await ownerIdentity(owner, session.name || "Your name");
   const ai = await campaignAiAllowance(owner);
   const recent = (await listOwnerAssets(owner.key)).map((asset) => ({ id: asset.id, url: assetUrl(asset.id) }));
   const readOnlyReason =
@@ -373,6 +374,7 @@ export async function CampaignEditorScreen({
         timeZone={page?.timeZone ?? "UTC"}
         status={page?.status ?? "draft"}
         ownerName={ownerName}
+        ownerImageUrl={ownerImageUrl}
         initial={page?.content ?? EMPTY_CONTENT}
         recentImages={recent}
         retentionDays={settings.imageRetentionDays}

@@ -1,9 +1,11 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource react */
 import type { CampaignContent } from "@/lib/campaign-pages/content";
 import { ctaLabelFor } from "@/lib/campaign-pages/content";
 
 /**
- * The public layout of a campaign page. The editor preview and the public /p/ page (PR 5) both render this,
- * so what the owner sees is what visitors get. Text is rendered as text only.
+ * The campaign itself: image, offer, dates and the one tracked button. The public /p/ page and the editor preview
+ * both render it inside CampaignPublicLayout, so what the owner sees is what visitors get. Text is rendered as text only.
  */
 export function CampaignPageView({
   content,
@@ -78,20 +80,17 @@ export function CampaignPageView({
     </div>
   );
 
+  // The owner's name sits in CampaignPublicLayout's header, so the view is only the campaign itself.
   if (desktop) {
     return (
-      <article className="bg-white">
-        <header className="border-b border-[#EEF0F8] px-8 py-4 text-center text-lg font-bold text-indigo">{ownerName}</header>
-        <div className="grid gap-8 p-8 md:grid-cols-2">
-          {image}
-          {body}
-        </div>
+      <article className="mx-auto grid max-w-4xl gap-8 bg-white p-8 md:grid-cols-2">
+        {image}
+        {body}
       </article>
     );
   }
   return (
     <article className="bg-white">
-      <header className="px-5 py-4 text-center text-lg font-bold text-indigo">{ownerName}</header>
       {image}
       {body}
     </article>
