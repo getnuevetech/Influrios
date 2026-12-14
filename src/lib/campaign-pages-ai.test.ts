@@ -35,6 +35,8 @@ test("images use the provider's image endpoint, never Anthropic", () => {
   assert.equal(imageEndpointFor("https://api.openai.com/v1/chat/completions"), "https://api.openai.com/v1/images/generations");
   assert.equal(imageEndpointFor("https://api.anthropic.com/v1/messages"), null);
   assert.equal(imageEndpointFor("https://x.example/v1/embeddings"), null);
+  assert.equal(imageEndpointFor("https://openrouter.ai/api/v1/chat/completions"), null, "OpenRouter has no image endpoint");
+  assert.equal(imageEndpointFor("https://api.x.ai/v1/chat/completions"), "https://api.x.ai/v1/images/generations");
   assert.equal(imageEndpointFor("not a url"), null);
 });
 
@@ -147,6 +149,13 @@ test("image requests fit the model, and a link answer is downloaded", async () =
   assert.deepEqual(imageRequestBody("gpt-image-1", "p"), { model: "gpt-image-1", prompt: "p", size: "1536x1024", quality: "medium", n: 1 });
   assert.equal(imageRequestBody("dall-e-3", "p").size, "1792x1024");
   assert.equal(imageRequestBody("dall-e-3", "p").quality, "standard");
+  assert.deepEqual(imageRequestBody("imagen-4.0-generate-001", "p", "https://generativelanguage.googleapis.com/v1beta/openai/images/generations"), {
+    model: "imagen-4.0-generate-001",
+    prompt: "p",
+    response_format: "b64_json",
+    n: 1,
+  });
+  assert.equal(imageRequestBody("grok-2-image", "p", "https://api.x.ai/v1/images/generations").size, undefined);
   const fetchImpl = (async (url: string | URL) => {
     if (String(url) === "https://files.example/img.png") return new Response(PNG, { status: 200 });
     return new Response(JSON.stringify({ data: [{ url: "https://files.example/img.png" }] }), { status: 200 });
