@@ -1,7 +1,7 @@
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { prisma } from "@/lib/db";
 import { aiCapabilitiesText, parseAiCapabilities, type AiCapability } from "@/lib/ai-takeover";
-import { encryptSecret, secretStatus } from "@/lib/provider-secrets";
+import { decryptSecret, encryptSecret, secretStatus } from "@/lib/provider-secrets";
 import { AIRWALLEX_IDENTITY_COUNTRIES } from "@/lib/providers/airwallex";
 import { classifyStripeKey } from "@/lib/stripe-admin";
 import { gatewayAccountId, gatewayNeedsInfluencerAccount, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
@@ -934,6 +934,45 @@ export async function resolvePaymentGatewayForCountry(countryCode: string) {
   };
 }
 
+type RouteProvider = { name: string; enabled: boolean; baseUrl: string | null; secretCipher: string | null; extraJson: unknown };
+
+/** Why one AI of a task can't be called, in words an admin can act on, or null when it is ready. */
+function aiProviderProblem(provider: RouteProvider | null | undefined, modelOverride: string): string | null {
+  if (!provider) return "no AI is chosen";
+  if (!provider.enabled) return `the AI provider ${provider.name} is switched off`;
+  if (!provider.secretCipher) return `${provider.name} has no API key saved`;
+  if (!aiEndpointAllowed(provider.baseUrl)) {
+    return provider.baseUrl
+      ? `${provider.name}'s API base URL isn't one of the allowed AI hosts`
+      : `${provider.name} has no API base URL (for OpenAI use https://api.openai.com/v1)`;
+  }
+  if (!decryptSecret(provider.secretCipher)) return `${provider.name}'s saved API key can't be read; type it in again and save`;
+  const model = modelOverride.trim() || (readProviderExtra(provider.extraJson).model ?? "").trim();
+  if (!model) return `no model is set for ${provider.name}`;
+  return null;
+}
+
+/**
+ * Why a task has no AI it can call, or null when the primary or the secondary is ready. Mirrors the checks
+ * the runtime makes before a call, so the admin page and the error a person sees name the same cause.
+ */
+export function aiRouteProblem(
+  route: {
+    enabled: boolean;
+    primaryModel: string;
+    secondaryModel: string;
+    provider: RouteProvider | null;
+    secondaryProvider: RouteProvider | null;
+  } | null | undefined,
+): string | null {
+  if (!route) return "the task has never been saved in Admin > AI";
+  if (!route.enabled) return "the task is switched off in Admin > AI";
+  const primary = aiProviderProblem(route.provider, route.primaryModel);
+  if (!primary) return null;
+  if (route.secondaryProvider && !aiProviderProblem(route.secondaryProvider, route.secondaryModel)) return null;
+  return primary;
+}
+
 function providerReady(provider: { code: string; enabled: boolean; secretCipher: string | null } | null | undefined) {
   return Boolean(provider && provider.enabled && provider.secretCipher);
 }
@@ -962,6 +1001,7 @@ export async function aiFunctionRoutes() {
       maxTokens: route?.maxTokens ?? 400,
       enabled: route?.enabled ?? false,
       decision,
+      problem: aiRouteProblem(route),
     };
   });
 }

@@ -11,7 +11,7 @@ import {
   type AiRole,
   type AiTakeoverSettings,
 } from "@/lib/ai-takeover";
-import { aiEndpointAllowed, routeAiFunction } from "@/lib/providers";
+import { aiEndpointAllowed, aiRouteProblem, routeAiFunction } from "@/lib/providers";
 import { decryptSecret } from "@/lib/provider-secrets";
 import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 
@@ -730,6 +730,15 @@ export async function draftCampaignCopy(
   return { ok: true, draft: answer.value, role: answer.role };
 }
 
+/** Why a task has no AI it can call, for the message a person sees. Null when it can't be read. */
+export async function aiSetupProblem(functionKey: string): Promise<string | null> {
+  const route = await prisma.aiFunctionRoute
+    .findUnique({ where: { functionKey }, include: { provider: true, secondaryProvider: true } })
+    .catch(() => undefined);
+  if (route === undefined) return "the AI settings couldn't be read";
+  return aiRouteProblem(route);
+}
+
 /** The image address for a provider that speaks the OpenAI images format. */
 export function imageEndpointFor(chatEndpoint: string): string | null {
   try {
@@ -753,7 +762,11 @@ export async function generateCampaignImage(
 ): Promise<{ ok: true; mime: string; bytes: Buffer; role: string } | { ok: false; message: string }> {
   const routes = await resolveAiRoutes("campaign_page_image", options);
   const order = attemptOrder({ hasPrimary: Boolean(routes.primary), hasSecondary: Boolean(routes.secondary), secondOption: Boolean(input.secondOption), skipPrimary: false });
-  if (!order.length) return { ok: false, message: "AI images aren't set up yet. Upload your own image." };
+  if (!order.length) {
+    const problem = options?.routes || options?.route !== undefined ? null : await aiSetupProblem("campaign_page_image");
+    if (problem) await failureRecorder("campaign_page_image", `Not set up: ${problem}`);
+    return { ok: false, message: `AI images aren't set up yet${problem ? ` (Campaign page image: ${problem})` : ""}. Upload your own image.` };
+  }
   const fetchImpl = options?.fetchImpl ?? fetch;
   for (const [index, role] of order.entries()) {
     const route = role === "primary" ? routes.primary! : routes.secondary!;

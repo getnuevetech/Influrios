@@ -81,6 +81,7 @@ export default async function AdminAiPage({ searchParams }: Props) {
           maxTokens: fn.maxTokens,
           enabled: fn.enabled,
           mode: fn.decision.mode,
+          problem: fn.problem,
         }))}
       />
 
