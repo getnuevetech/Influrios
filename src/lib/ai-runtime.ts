@@ -91,6 +91,8 @@ type AiCallOptions = {
   secondOption?: boolean;
   /** Images sent with the prompt, for functions whose AIs can see (vision). */
   images?: AiImage[];
+  /** Wait at least this long for each AI, whatever the task's own timeout (vision answers are slow). */
+  minTimeoutMs?: number;
 };
 
 export type AiImage = { mime: string; base64: string };
@@ -425,7 +427,8 @@ async function providerJson<T = Record<string, unknown>>(
     let reason = "";
     let value: T | null = null;
     try {
-      const raw = await postChat({ ...route, prompt, fetchImpl: options?.fetchImpl, images: options?.images });
+      const timeoutMs = Math.max(route.timeoutMs || 8000, options?.minTimeoutMs ?? 0);
+      const raw = await postChat({ ...route, timeoutMs, prompt, fetchImpl: options?.fetchImpl, images: options?.images });
       const json = jsonFromAssistant(raw);
       if (!json || typeof json !== "object") {
         outcome = "invalid";
@@ -632,7 +635,7 @@ export function parseCampaignReview(json: Record<string, unknown>): CampaignRevi
 export async function reviewCampaignPage(
   input: { ownerName: string; ownerType: string; text: string; ctaUrl: string; image?: AiImage | null },
   options?: AiCallOptions,
-): Promise<{ result: CampaignReviewVerdict; provider: string } | null> {
+): Promise<{ result: CampaignReviewVerdict; provider: string } | { result: null; reason: string }> {
   const prompt = [
     "You review promotional landing pages before they are published on Influrios, a platform for influencers and businesses.",
     "Approve pages that are ordinary, honest promotions. Reject pages a person must fix. Answer unsure when you can't tell.",
@@ -647,12 +650,30 @@ export async function reviewCampaignPage(
     input.text.slice(0, 4000),
     input.image ? "The page image is attached." : "The page has no image.",
   ].join("\n");
-  const answer = await providerJson("campaign_page_review", prompt, { ...options, images: input.image ? [input.image] : undefined }, parseCampaignReview);
-  if (!answer.ok) return null;
+  // Reading an image takes longer than the 8-second default; a timeout would send every page to a person.
+  const answer = await providerJson(
+    "campaign_page_review",
+    prompt,
+    { ...options, images: input.image ? [input.image] : undefined, minTimeoutMs: Math.max(options?.minTimeoutMs ?? 0, 60_000) },
+    parseCampaignReview,
+  );
+  if (!answer.ok) {
+    return {
+      result: null,
+      reason: answer.unassigned
+        ? "No AI is set up for Campaign page review (Admin > AI)."
+        : `The review AI failed: ${answer.message || "no usable answer"}.`,
+    };
+  }
   return { result: answer.value, provider: answer.role };
 }
 
-export type ModerationResult = { status: "clear" | "flagged" | "unavailable"; categories: string[] };
+/** An OpenAI moderation model id; anything else (a chat model) is refused by /v1/moderations. */
+export function isModerationModel(model: string): boolean {
+  return /moderation/i.test(model.trim());
+}
+
+export type ModerationResult = { status: "clear" | "flagged" | "unavailable"; categories: string[]; reason?: string };
 
 function moderationEndpoint(chatEndpoint: string): string | null {
   try {
@@ -675,13 +696,20 @@ export async function moderateCampaignPage(
   const routes = await resolveAiRoutes("campaign_page_moderation", options);
   const fetchImpl = options?.fetchImpl ?? fetch;
   const order = [routes.primary, routes.secondary].filter((route): route is LiveRoute => Boolean(route));
+  if (!order.length) return { status: "unavailable", categories: [], reason: "No AI is set up for Campaign page moderation (Admin > AI)." };
+  let lastReason = "";
   for (const [index, route] of order.entries()) {
     const endpoint = moderationEndpoint(route.endpoint);
-    if (!endpoint) continue;
+    if (!endpoint) {
+      lastReason = `${route.providerCode} isn't OpenAI; moderation needs an OpenAI provider (https://api.openai.com/v1).`;
+      await failureRecorder("campaign_page_moderation", lastReason);
+      continue;
+    }
     const started = Date.now();
     try {
+      // A blank task model falls back to the provider's chat model, which /v1/moderations refuses.
       const body = {
-        model: route.model || "omni-moderation-latest",
+        model: isModerationModel(route.model) ? route.model : "omni-moderation-latest",
         input: [
           { type: "text", text: input.text.slice(0, 8000) },
           ...(input.image ? [{ type: "image_url", image_url: { url: `data:${input.image.mime};base64,${input.image.base64}` } }] : []),
@@ -691,7 +719,7 @@ export async function moderateCampaignPage(
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${route.secret}` },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(route.timeoutMs || 8000),
+        signal: AbortSignal.timeout(Math.max(route.timeoutMs || 0, 30_000)),
       });
       if (!response.ok) throw new Error(await providerErrorText(response));
       const json = (await response.json()) as { results?: { flagged?: boolean; categories?: Record<string, boolean> }[] };
@@ -704,9 +732,10 @@ export async function moderateCampaignPage(
       const { outcome, reason } = outcomeForError(error);
       await callLogger({ functionKey: "campaign_page_moderation", route, role: index === 0 ? "primary" : "secondary", outcome, reason, takeover: index > 0, secondOption: false, latencyMs: Date.now() - started });
       await failureRecorder("campaign_page_moderation", reason);
+      lastReason = `Moderation failed: ${reason}`;
     }
   }
-  return { status: "unavailable", categories: [] };
+  return { status: "unavailable", categories: [], reason: lastReason };
 }
 
 export type CampaignCopyDraft = { headline: string; summary: string; details: string; ctaLabel: string };

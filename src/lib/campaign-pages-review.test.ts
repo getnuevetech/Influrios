@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { prisma } from "./db";
 import { withCampaignTestLock } from "./campaign-pages/test-lock";
-import { moderateCampaignPage, parseCampaignReview, reviewCampaignPage, setAiCallLoggerForTests, setAiFailureRecorderForTests } from "./ai-runtime";
+import { isModerationModel, moderateCampaignPage, parseCampaignReview, reviewCampaignPage, setAiCallLoggerForTests, setAiFailureRecorderForTests } from "./ai-runtime";
 import { checkDestination, combineReview, isPrivateAddress, runCampaignReview } from "./campaign-pages/review";
 import { ensureLaunchEntitlements, invalidateEntitlementCache } from "./entitlements-db";
 import { saveCampaignPageSettings, saveCampaignPlanRow } from "./campaign-pages/settings";
@@ -13,6 +13,8 @@ import { resolveCampaignOwner } from "./campaign-pages/store";
 import { saveCampaignDraft } from "./campaign-pages/pages";
 import { submitForReview } from "./campaign-pages/publish";
 import { loadPublicCampaign } from "./campaign-pages/public";
+import { readFindings } from "./campaign-pages/admin";
+import { requeueStaleJobs } from "./jobs";
 
 setAiCallLoggerForTests(async () => undefined);
 setAiFailureRecorderForTests(async () => undefined);
@@ -76,10 +78,33 @@ test("moderation and review calls send the image", async () => {
   assert.equal(seen[0].url, "https://api.openai.com/v1/moderations");
   assert.match(seen[0].body, /data:image\/png;base64,iVBORw0KGgo=/);
   const review = await reviewCampaignPage({ ownerName: "A", ownerType: "influencer", text: "Hi", ctaUrl: "https://x.example", image }, { fetchImpl, routes: { primary: OPENAI } });
-  assert.equal(review?.result.verdict, "approve");
+  assert.equal(review.result?.verdict, "approve");
   assert.match(seen[1].body, /"image_url"/);
   const none = await moderateCampaignPage({ text: "Hello" }, { fetchImpl, routes: { primary: { ...OPENAI, endpoint: "https://api.anthropic.com/v1/messages" } } });
   assert.equal(none.status, "unavailable", "moderation needs an OpenAI provider");
+  assert.match(none.reason ?? "", /OpenAI/);
+});
+
+test("a blank moderation model never sends the provider's chat model to /v1/moderations", async () => {
+  const bodies: string[] = [];
+  const fetchImpl = (async (_url: string | URL, init?: RequestInit) => {
+    bodies.push(String(init?.body ?? ""));
+    return new Response(JSON.stringify({ results: [{ flagged: false, categories: {} }] }));
+  }) as typeof fetch;
+  const mod = await moderateCampaignPage({ text: "Hello" }, { fetchImpl, routes: { primary: { ...OPENAI, model: "gpt-4o-mini" } } });
+  assert.equal(mod.status, "clear");
+  assert.match(bodies[0], /"model":"omni-moderation-latest"/);
+  assert.equal(isModerationModel("text-moderation-latest"), true);
+  assert.equal(isModerationModel("gpt-4o"), false);
+});
+
+test("a review AI that fails says why", async () => {
+  const fetchImpl = (async () => new Response(JSON.stringify({ error: { message: "model not found" } }), { status: 404 })) as typeof fetch;
+  const review = await reviewCampaignPage({ ownerName: "A", ownerType: "influencer", text: "Hi", ctaUrl: "https://x.example" }, { fetchImpl, routes: { primary: OPENAI } });
+  assert.equal(review.result, null);
+  assert.match("reason" in review ? review.reason : "", /review AI failed/);
+  const none = await reviewCampaignPage({ ownerName: "A", ownerType: "influencer", text: "Hi", ctaUrl: "https://x.example" }, { routes: { primary: null } });
+  assert.match("reason" in none ? none.reason : "", /No AI is set up/);
 });
 
 async function dbReady(t: { skip: (msg?: string) => void }) {
@@ -156,6 +181,24 @@ test("AI approval publishes, AI rejection sends reasons back, unsure waits for a
       assert.equal((await run(unsure.reviewId, { verdict: "unsure", reasons: ["Check the health claim"], categories: ["health_claim"] })).decision, "manual");
       assert.equal((await prisma.campaignPageReview.findUniqueOrThrow({ where: { id: unsure.reviewId } })).outcome, "manual");
       assert.equal((await prisma.campaignPage.findUniqueOrThrow({ where: { id: unsure.pageId } })).status, "in_review");
+
+      // AI not working: the page goes to a person and the admin sees why.
+      const broken = await make("broken");
+      const down = (async (url: string | URL) =>
+        String(url).includes("shop.example.com") ? new Response("", { status: 200 }) : new Response(JSON.stringify({ error: { message: "invalid model" } }), { status: 400 })) as typeof fetch;
+      assert.equal((await runCampaignReview(broken.reviewId, { fetchImpl: down, lookupImpl: publicLookup, aiOptions: { fetchImpl: down, routes: { primary: OPENAI } } })).decision, "manual");
+      const brokenRow = await prisma.campaignPageReview.findUniqueOrThrow({ where: { id: broken.reviewId } });
+      assert.equal(brokenRow.outcome, "manual");
+      const problems = readFindings(brokenRow.findings)?.problems ?? [];
+      assert.ok(problems.some((p) => /Moderation failed/.test(p)), problems.join(" | "));
+      assert.ok(problems.some((p) => /review AI failed/.test(p)), problems.join(" | "));
+
+      // A review job cut off mid-run is queued again.
+      const job = await prisma.job.findFirstOrThrow({ where: { kind: "campaign_page_review", payload: { equals: { reviewId: broken.reviewId } } } });
+      await prisma.job.update({ where: { id: job.id }, data: { status: "running" } });
+      await prisma.$executeRaw`UPDATE "Job" SET "updatedAt" = now() - interval '1 hour' WHERE id = ${job.id}`;
+      assert.ok((await requeueStaleJobs()) >= 1);
+      assert.equal((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).status, "queued");
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
       const pages = await prisma.campaignPage.findMany({ where: { creatorUserId: user.id }, select: { id: true } });
