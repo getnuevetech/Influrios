@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAccountSession } from "@/lib/accounts";
-import { getAdminSession } from "@/lib/admin-auth";
+import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import {
   adoptUnboundContractParty,
   agreementForParty,
@@ -65,11 +65,8 @@ export async function GET(_request: Request, { params }: Props) {
   const matched = account ? resolveContractPartyForAccount(document.parties, account) : undefined;
   const party = matched && account ? await adoptUnboundContractParty(matched, account) : null;
   const isParty = Boolean(party);
-  const adminAllowed = Boolean(
-    admin &&
-      (admin.roleId === "role_super" ||
-        admin.permissions.some((permission) => permission.startsWith("contracts."))),
-  );
+  // Opening any stored agreement is the "View contracts" permission (Super Admin holds it).
+  const adminAllowed = Boolean(admin && hasPermission(admin, "contracts.view"));
   if (!isParty && !adminAllowed) {
     return NextResponse.json({ error: "Sign in as a party to download this PDF." }, { status: 401 });
   }

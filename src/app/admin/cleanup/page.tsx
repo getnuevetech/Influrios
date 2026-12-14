@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { actionApplyCleanup } from "@/app/admin/cleanup/actions";
-import { requireAdminPage } from "@/app/admin/guard";
-import { hasPermission } from "@/lib/admin-auth";
+import { requireAdminPermissionPage } from "@/app/admin/guard";
 import { findCleanupCandidates, type CleanupItem } from "@/lib/test-data-cleanup";
 
 export const dynamic = "force-dynamic";
@@ -39,8 +38,7 @@ function Group({ title, action, name, items }: { title: string; action: string; 
 }
 
 export default async function AdminCleanupPage({ searchParams }: Props) {
-  const session = await requireAdminPage("accounts");
-  const canApply = hasPermission(session, "accounts.edit");
+  await requireAdminPermissionPage("accounts.cleanup", "/admin/cleanup");
   const params = await searchParams;
   const found = await findCleanupCandidates();
   const total = found.listings.length + found.accounts.length + found.shortLinks.length + found.optIns.length;
@@ -67,7 +65,7 @@ export default async function AdminCleanupPage({ searchParams }: Props) {
         <Group title="Accounts" action="Check each name before suspending; untick any real account." name="account" items={found.accounts} />
         <Group title="Sample short links" action="Suspend: the link stops redirecting." name="shortLink" items={found.shortLinks} />
         <Group title="Sample managed-matching opt-ins" action="Remove: these profiles are not in the directory." name="optIn" items={found.optIns} />
-        {canApply && total > 0 ? (
+        {total > 0 ? (
           <button type="submit" className="btn-primary !py-2 text-sm">
             Clean up the ticked items
           </button>

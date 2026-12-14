@@ -174,7 +174,9 @@ function BarChart({ bars }: { bars: { label: string; value: number }[] }) {
 function Donut({
   slices,
   centerValue,
+  centerLabel = "active",
 }: {
+  centerLabel?: string;
   slices: AdminDashboardData["categories"];
   centerValue: string;
 }) {
@@ -210,7 +212,7 @@ function Donut({
           {centerValue}
         </text>
         <text x="60" y="70" textAnchor="middle" className="fill-muted text-[8px]">
-          active
+          {centerLabel}
         </text>
       </svg>
       <ul className="min-w-0 flex-1 space-y-1.5 text-[12px]">
@@ -231,14 +233,14 @@ function Donut({
   );
 }
 
-const QUICK: { href: string; label: string; icon: typeof IconUser }[] = [
-  { href: "/admin/kyc", label: "Review KYC", icon: IconIdCard },
-  { href: "/admin/business-accounts", label: "Business accounts", icon: IconBuilding },
-  { href: "/admin/banners", label: "Create Banner", icon: IconImage },
-  { href: "/admin/homepage", label: "Edit homepage", icon: IconFileText },
-  { href: "/admin/marketplace", label: "Payouts & ledger", icon: IconWallet },
-  { href: "/admin/access", label: "Manage Access Levels", icon: IconShieldPay },
-];
+const QUICK_ICON: Record<string, typeof IconUser> = {
+  kyc: IconIdCard,
+  business: IconBuilding,
+  banner: IconImage,
+  homepage: IconFileText,
+  wallet: IconWallet,
+  access: IconShieldPay,
+};
 
 function money(cents: number) {
   return new Intl.NumberFormat("en-US", {
@@ -285,6 +287,7 @@ export function AdminPlatformOverview({
         </div>
       ) : null}
 
+      {data.kpis.length ? (
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {data.kpis.map((kpi) => {
           const invert = kpi.key === "kyc" || kpi.key === "disputes";
@@ -328,8 +331,10 @@ export function AdminPlatformOverview({
           );
         })}
       </section>
+      ) : null}
 
       <section className="grid gap-4 xl:grid-cols-12">
+        {data.show.signups ? (
         <div className="rounded-2xl border border-[#E4EBFF] bg-white p-5 shadow-[0_8px_24px_rgba(17,26,90,0.04)] xl:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -339,11 +344,11 @@ export function AdminPlatformOverview({
             <div className="flex rounded-full bg-[#F3F6FF] p-1 text-[12px] font-semibold">
               {(
                 [
-                  ["signups", "Signups"],
-                  ["collaborations", "Collaborations"],
-                  ["revenue", "Revenue"],
+                  ["signups", "Signups", true],
+                  ["collaborations", "Collaborations", data.show.collaborations],
+                  ["revenue", "Revenue", data.show.money],
                 ] as const
-              ).map(([id, label]) => (
+              ).filter(([, , allowed]) => allowed).map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
@@ -386,7 +391,9 @@ export function AdminPlatformOverview({
             )}
           </div>
         </div>
+        ) : null}
 
+        {data.show.collaborations ? (
         <div className="rounded-2xl border border-[#E4EBFF] bg-white p-5 shadow-[0_8px_24px_rgba(17,26,90,0.04)] xl:col-span-3">
           <h2 className="font-display text-lg font-bold text-indigo">Collaboration Volume</h2>
           <div className="mt-3 flex items-end gap-2">
@@ -400,7 +407,9 @@ export function AdminPlatformOverview({
             <BarChart bars={data.collabVolume} />
           </div>
         </div>
+        ) : null}
 
+        {data.show.health ? (
         <div className="rounded-2xl border border-[#E4EBFF] bg-white p-5 shadow-[0_8px_24px_rgba(17,26,90,0.04)] xl:col-span-3">
           <h2 className="font-display text-lg font-bold text-indigo">System Health & Integrations</h2>
           <ul className="mt-4 space-y-3">
@@ -428,13 +437,15 @@ export function AdminPlatformOverview({
             ))}
           </ul>
         </div>
+        ) : null}
       </section>
 
       <section className="grid gap-4 xl:grid-cols-12">
+        {data.show.activity ? (
         <div className="rounded-2xl border border-[#E4EBFF] bg-white p-5 shadow-[0_8px_24px_rgba(17,26,90,0.04)] xl:col-span-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-indigo">Recent Activity</h2>
-            <Link href="/admin/jobs" className="text-[12px] font-semibold text-violet hover:underline">
+            <Link href="/admin/activity" className="text-[12px] font-semibold text-violet hover:underline">
               View all
             </Link>
           </div>
@@ -475,12 +486,14 @@ export function AdminPlatformOverview({
             )}
           </ul>
         </div>
+        ) : null}
 
+        {data.quickLinks.length ? (
         <div className="rounded-2xl border border-[#E4EBFF] bg-white p-5 shadow-[0_8px_24px_rgba(17,26,90,0.04)] xl:col-span-4">
           <h2 className="font-display text-lg font-bold text-indigo">Quick Actions</h2>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            {QUICK.map((item) => {
-              const Icon = item.icon;
+            {data.quickLinks.map((item) => {
+              const Icon = QUICK_ICON[item.icon] ?? IconUser;
               return (
                 <Link
                   key={item.href}
@@ -499,20 +512,30 @@ export function AdminPlatformOverview({
             })}
           </div>
         </div>
+        ) : null}
 
+        {data.show.categories || data.show.money || data.show.invitations ? (
         <div className="rounded-2xl border border-[#E4EBFF] bg-white p-5 shadow-[0_8px_24px_rgba(17,26,90,0.04)] xl:col-span-4">
           <h2 className="font-display text-lg font-bold text-indigo">Marketplace Insights</h2>
+          {data.show.categories ? (
+          <>
           <p className="mt-1 text-[12px] text-muted">Top Influencer Categories</p>
           <div className="mt-3">
             {data.categories.length ? (
               <Donut
                 slices={data.categories}
-                centerValue={new Intl.NumberFormat("en-US").format(data.collabTotal)}
+                centerValue={new Intl.NumberFormat("en-US").format(
+                  data.show.collaborations ? data.collabTotal : data.categories.reduce((sum, slice) => sum + slice.count, 0),
+                )}
+                centerLabel={data.show.collaborations ? "active" : "influencers"}
               />
             ) : (
               <p className="text-sm text-muted">No specialty data yet.</p>
             )}
           </div>
+          </>
+          ) : null}
+          {data.show.money ? (
           <div className="mt-5">
             <p className="text-[12px] font-semibold text-indigo">Country Corridor Activity</p>
             <ul className="mt-2 space-y-2">
@@ -535,7 +558,9 @@ export function AdminPlatformOverview({
               )}
             </ul>
           </div>
+          ) : null}
           <div className="mt-4 grid grid-cols-2 gap-2">
+            {data.show.money ? (
             <div className="rounded-xl border border-[#E4EBFF] bg-[#FBFBFF] p-3">
               <p className="text-[11px] font-semibold text-muted">Upcoming Payouts</p>
               <p className="mt-1 font-display text-lg font-bold text-indigo">
@@ -543,6 +568,8 @@ export function AdminPlatformOverview({
               </p>
               <p className="text-[11px] text-muted">{data.upcomingPayoutCount} payouts</p>
             </div>
+            ) : null}
+            {data.show.invitations ? (
             <div className="rounded-xl border border-[#E4EBFF] bg-[#FBFBFF] p-3">
               <p className="text-[11px] font-semibold text-muted">Pending Invitations</p>
               <p className="mt-1 font-display text-lg font-bold text-indigo">
@@ -552,8 +579,10 @@ export function AdminPlatformOverview({
                 {formatTrend(data.invitationTrend).text}
               </p>
             </div>
+            ) : null}
           </div>
         </div>
+        ) : null}
       </section>
     </div>
   );

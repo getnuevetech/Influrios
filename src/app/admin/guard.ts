@@ -15,7 +15,6 @@ const MODULE_PATH: Record<AdminModule, string> = {
   billing: "/admin/billing",
   plans: "/admin/plans",
   taxonomy: "/admin/taxonomy",
-  payments: "/admin/marketplace",
   trust: "/admin/trust",
   agency: "/admin/agency",
   commerce: "/admin/payment-settings?section=fees",
@@ -48,6 +47,7 @@ const MODULE_PATH: Record<AdminModule, string> = {
   support: "/admin/support",
   wallet: "/admin/wallet",
   marketing: "/admin/marketing",
+  campaign_pages: "/admin/marketing/campaign-pages",
 };
 
 /** Gate an admin page when any one of the modules is enough. */
@@ -66,6 +66,14 @@ export async function requireAdminPage(module: AdminModule) {
   const next = MODULE_PATH[module];
   if (!session) redirect(`/admin/login?next=${encodeURIComponent(next)}`);
   if (!canAccessModule(session, module)) redirect("/admin?error=forbidden");
+  return session;
+}
+
+/** Gate an admin page by one exact permission (for pages that are a single sensitive tool). */
+export async function requireAdminPermissionPage(permission: AdminPermission, next: string) {
+  const session = await getAdminSession();
+  if (!session) redirect(`/admin/login?next=${encodeURIComponent(next)}`);
+  if (!hasPermission(session, permission)) redirect("/admin?error=forbidden");
   return session;
 }
 

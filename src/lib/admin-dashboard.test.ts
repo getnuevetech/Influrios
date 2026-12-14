@@ -6,6 +6,18 @@ import type { AdminDashboardData } from "./admin-dashboard";
 describe("admin dashboard data contract", () => {
   it("exposes the platform overview fields the UI renders", () => {
     const sample: AdminDashboardData = {
+      show: {
+        signups: true,
+        collaborations: true,
+        money: true,
+        kyc: true,
+        disputes: true,
+        invitations: true,
+        categories: true,
+        health: true,
+        activity: true,
+      },
+      quickLinks: [],
       sessionName: "Super Admin",
       sessionEmail: "admin@example.com",
       sessionRole: "Super Admin",

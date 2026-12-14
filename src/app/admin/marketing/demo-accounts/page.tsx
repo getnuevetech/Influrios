@@ -149,7 +149,7 @@ function DemoForm({ demo }: { demo?: DemoProfile }) {
 
 export default async function AdminMarketingDemoAccountsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requireAdminPage("marketing");
-  const canEdit = hasPermission(session, "marketing.edit");
+  const canEdit = hasPermission(session, "marketing.accounts");
   const params = await searchParams;
   const kind = params.kind === "business" || params.kind === "influencer" ? params.kind : "";
   const status = params.status === "archived" || params.status === "active" ? params.status : "";

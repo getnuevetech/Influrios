@@ -112,6 +112,9 @@ export default async function AdminBillingPage({ searchParams }: Props) {
       ) : null}
       <BillingActivity
         canEdit={canEdit}
+        canConfirmCharges={hasPermission(session, "billing.confirm_charges")}
+        canPauseCodes={hasPermission(session, "discounts.manage")}
+        canSyncPrices={hasPermission(session, "plans.edit")}
         stripeMode={stripeMode}
         gateways={gateways}
         portalOn={portalOn}

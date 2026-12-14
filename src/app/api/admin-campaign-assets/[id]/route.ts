@@ -7,11 +7,11 @@ import { campaignMediaPath } from "@/lib/campaign-pages/media";
 
 export const dynamic = "force-dynamic";
 
-/** A campaign image for admins reviewing pages (Marketing module only). */
+/** A campaign image for admins reviewing pages (Campaign pages module only). */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const notFound = () => new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const admin = await getAdminSession().catch(() => null);
-  if (!admin || !canAccessModule(admin, "marketing")) return notFound();
+  if (!admin || !canAccessModule(admin, "campaign_pages")) return notFound();
   const { id } = await params;
   const asset = await adminAsset(id).catch(() => null);
   if (!asset) return notFound();

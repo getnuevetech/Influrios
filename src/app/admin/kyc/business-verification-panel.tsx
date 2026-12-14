@@ -23,7 +23,15 @@ const ROLE_LABEL: Record<string, string> = { director: "Director", owner: "Owner
 type Match = { subject: string; kind: string; source: string; sourceId: string; listedName: string; score: number; programme: string };
 
 /** Brands' business verification: review queue, documents, sanctions results and decisions. */
-export async function BusinessVerificationPanel({ canReview, canOverrideSanctions }: { canReview: boolean; canOverrideSanctions: boolean }) {
+export async function BusinessVerificationPanel({
+  canReview,
+  canOverrideSanctions,
+  canOpenDocuments,
+}: {
+  canReview: boolean;
+  canOverrideSanctions: boolean;
+  canOpenDocuments: boolean;
+}) {
   const [rows, required] = await Promise.all([
     prisma.businessVerification
       .findMany({ where: { status: { not: "draft" } }, orderBy: [{ status: "asc" }, { updatedAt: "desc" }], include: { documents: { where: { purgedAt: null } } }, take: 100 })
@@ -94,9 +102,13 @@ export async function BusinessVerificationPanel({ canReview, canOverrideSanction
                       const file = row.documents.find((item) => item.kind === doc.kind);
                       return file ? (
                         <li key={doc.kind}>
-                          <a href={`/admin/kyc/business-file/${file.id}`} target="_blank" rel="noreferrer" className="rounded-full border border-indigo px-3 py-1 text-xs font-semibold text-indigo">
-                            {doc.label.split(" (")[0]}
-                          </a>
+                          {canOpenDocuments ? (
+                            <a href={`/admin/kyc/business-file/${file.id}`} target="_blank" rel="noreferrer" className="rounded-full border border-indigo px-3 py-1 text-xs font-semibold text-indigo">
+                              {doc.label.split(" (")[0]}
+                            </a>
+                          ) : (
+                            <span className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted">{doc.label.split(" (")[0]}</span>
+                          )}
                         </li>
                       ) : (
                         <li key={doc.kind} className="rounded-full border border-border px-3 py-1 text-xs text-muted">

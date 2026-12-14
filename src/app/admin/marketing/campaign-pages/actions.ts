@@ -13,7 +13,7 @@ function text(formData: FormData, key: string) {
 }
 
 export async function actionSaveCampaignSettings(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("campaign_pages.manage");
   const extraPrice = parseExtraPrice(text(formData, "extraPrice"));
   if (!extraPrice.ok) redirect(`${PATH}?error=${encodeURIComponent(`${extraPrice.error} Nothing changed.`)}`);
   try {
@@ -40,7 +40,7 @@ export async function actionSaveCampaignSettings(formData: FormData) {
 }
 
 export async function actionSaveCampaignPlan(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("plans.edit");
   const planCode = text(formData, "planCode");
   const audience = text(formData, "audience") === "business" ? "business" : "creator";
   const parsed = parsePlanTableRow({
@@ -63,7 +63,7 @@ export async function actionSaveCampaignPlan(formData: FormData) {
 const LIST = "/admin/marketing/campaign-pages/list";
 
 export async function actionDecideCampaignReview(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("campaign_pages.review");
   const { decideReview } = await import("@/lib/campaign-pages/publish");
   const outcome = text(formData, "outcome") === "approved" ? "approved" : "rejected";
   const reasons = text(formData, "reasons")
@@ -79,7 +79,7 @@ export async function actionDecideCampaignReview(formData: FormData) {
 }
 
 export async function actionTakedownCampaignPage(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("campaign_pages.review");
   const { setTakedown } = await import("@/lib/campaign-pages/publish");
   const takenDown = text(formData, "takenDown") === "1";
   await setTakedown({ pageId: text(formData, "pageId"), admin: session.email, takenDown, reason: text(formData, "reason") });
@@ -88,7 +88,7 @@ export async function actionTakedownCampaignPage(formData: FormData) {
 }
 
 export async function actionMarkCampaignCreditRefunded(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("billing.edit");
   const { markCreditRefunded } = await import("@/lib/campaign-pages/purchase");
   const done = await markCreditRefunded({ creditId: text(formData, "creditId"), actor: session.email });
   if (!done.ok) redirect(`${PATH}?error=${encodeURIComponent(done.error)}#purchases`);
