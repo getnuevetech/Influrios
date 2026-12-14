@@ -4,7 +4,7 @@ import { getDirectoryCreator } from "@/lib/directory";
 import { shareLines } from "@/lib/fx-share";
 import { resolveCreatorIdentityVerified } from "@/lib/kyc-document";
 import { computePayoutReadiness } from "@/lib/payout-readiness";
-import { collectionPayoutBlocker, collectionPayoutReady, paymentRoutes } from "@/lib/providers";
+import { collectionPayoutBlocker, collectionPayoutReady } from "@/lib/providers";
 import { loadGatewayAccounts } from "@/lib/payout-gateway-accounts";
 
 export type MemberDecision = "invited" | "accepted" | "declined";
@@ -512,6 +512,8 @@ export function teamMemberStatusLabel(status: string): string {
 export async function teamMemberReadiness(input: {
   creatorSlug: string;
   businessName: string;
+  /** The deal's country. Every member is paid from its gateway. */
+  jurisdictionCode?: string | null;
   jurisdictionProtectedPayments: boolean;
   marketplaceProviderReady: boolean;
 }): Promise<{ ready: boolean; blockers: string[] }> {
@@ -533,13 +535,14 @@ export async function teamMemberReadiness(input: {
       }).catch(() => null)
     : null;
   const country = countryCodeFromLocation(creator.locationCountry);
-  const routes = await paymentRoutes().catch(() => []);
-  const route = country ? routes.find((row) => row.countryCode === country) : undefined;
+  const { dealPayoutRoute } = await import("@/lib/payment-gateway-resolver");
+  const route = await dealPayoutRoute(input.jurisdictionCode ?? country);
   const gatewayAccounts = dbCreator ? await loadGatewayAccounts(dbCreator.id).catch(() => []) : [];
   const routeGateInput = {
-    providerCode: route?.providerCode,
-    providerName: route?.providerName,
-    routeReady: Boolean(route?.ready),
+    providerCode: route.providerCode,
+    providerName: route.providerName,
+    routeReady: route.ready,
+    routeBlocker: route.ready ? null : route.reason,
     accounts: gatewayAccounts,
   };
   const gates = evaluatePreContractGates({

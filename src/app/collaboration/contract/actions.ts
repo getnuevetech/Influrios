@@ -45,7 +45,7 @@ import { resolveCreatorParties, sendCollaborationContract } from "@/lib/contract
 import { buildMilestoneSchedule, milestoneRenderRows } from "@/lib/contract-milestone-schedule";
 import { ensureMarketplaceDefaults, marketplaceConfig } from "@/lib/marketplace-ledger";
 import { computePayoutReadiness } from "@/lib/payout-readiness";
-import { collectionPayoutBlocker, collectionPayoutReady, paymentRoutes } from "@/lib/providers";
+import { collectionPayoutBlocker, collectionPayoutReady } from "@/lib/providers";
 import {
   memberShareSnapshot,
   teamFundingReady,
@@ -216,10 +216,9 @@ export async function actionSubmitContractWizard(formData: FormData) {
   const creatorCountry =
     countryCodeFromLocation(creator.locationCountry) ??
     (jurisdictionCode.length === 2 ? jurisdictionCode : null);
-  const routes = await paymentRoutes().catch(() => []);
-  const route = creatorCountry
-    ? routes.find((row) => row.countryCode === creatorCountry)
-    : undefined;
+  // Influencers are paid from the gateway the deal is funded on, so their payout account must be on it.
+  const { dealPayoutRoute } = await import("@/lib/payment-gateway-resolver");
+  const route = await dealPayoutRoute(jurisdictionCode);
 
   const [dbCreator, businessProfile] = await Promise.all([
     prisma.creator.findUnique({ where: { slug: creatorSlug } }).catch(() => null),
@@ -261,9 +260,10 @@ export async function actionSubmitContractWizard(formData: FormData) {
 
   const gatewayAccounts = dbCreator ? await loadGatewayAccounts(dbCreator.id).catch(() => []) : [];
   const routeGateInput = {
-    providerCode: route?.providerCode,
-    providerName: route?.providerName,
-    routeReady: Boolean(route?.ready),
+    providerCode: route.providerCode,
+    providerName: route.providerName,
+    routeReady: route.ready,
+    routeBlocker: route.ready ? null : route.reason,
     accounts: gatewayAccounts,
   };
   let gates = evaluatePreContractGates({
@@ -296,6 +296,7 @@ export async function actionSubmitContractWizard(formData: FormData) {
         teamMemberReadiness({
           creatorSlug: party.creatorSlug,
           businessName,
+          jurisdictionCode,
           jurisdictionProtectedPayments: Boolean(jurisdiction?.protectedPaymentsEnabled),
           marketplaceProviderReady: Boolean(provider?.ready),
         }),
