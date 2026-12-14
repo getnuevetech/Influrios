@@ -41,7 +41,7 @@ export default async function AdminCampaignPageList({ searchParams }: { searchPa
         <h1 className="mt-1 font-display text-2xl font-bold text-indigo">Campaign page list</h1>
         <p className="mt-1 text-sm text-muted">
           Review mode: <strong>{settings.approvalMode === "manual" ? "Manual approval" : "AI approval"}</strong>, target {settings.reviewTargetMinutes} minutes. Pages
-          waiting past the target are marked late.
+          the AI can&apos;t decide, and pages still waiting at the target, stay &quot;In review&quot; for the owner until an admin approves or sends them back here.
         </p>
       </div>
       {counts.overdue ? (
@@ -115,6 +115,21 @@ export default async function AdminCampaignPageList({ searchParams }: { searchPa
                     <p>Button link: {row.review.findings.link}</p>
                     <p>AI review: {row.review.findings.ai}</p>
                     {row.review.findings.reasons.length ? <p>Reasons: {row.review.findings.reasons.join(" · ")}</p> : null}
+                    {row.review.findings.problems.length ? (
+                      <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
+                        <p className="font-semibold">Why the AI couldn&apos;t decide</p>
+                        {row.review.findings.problems.map((problem) => (
+                          <p key={problem}>{problem}</p>
+                        ))}
+                        <p className="mt-1">
+                          Fix it in{" "}
+                          <Link href="/admin/ai" className="underline">
+                            Admin &gt; AI
+                          </Link>
+                          , then approve or send back this page here.
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
                 ) : row.review ? (
                   <p className="text-xs text-muted">AI checks haven&apos;t run yet.</p>

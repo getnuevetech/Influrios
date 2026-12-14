@@ -74,9 +74,10 @@ export async function actionSaveCampaignDraft(_prev: DraftState, formData: FormD
     }
     revalidatePath(base);
     // Start the review right after the response instead of waiting for the next job run.
+    // Only review jobs: older queued jobs of other kinds must not keep this one waiting.
     after(async () => {
       const { processDueJobs } = await import("@/lib/jobs");
-      await processDueJobs(4).catch(() => undefined);
+      await processDueJobs(4, ["campaign_page_review"]).catch((error) => console.error("campaign review", error));
     });
     redirect(`${base}?notice=${sent.kind === "page" ? "submitted" : "changes"}`);
   }
@@ -196,7 +197,7 @@ export async function actionRequestCampaignImage(_prev: ImageRequestState, formD
   if (!result.ok) return { ok: false, error: result.message };
   after(async () => {
     const { processDueJobs } = await import("@/lib/jobs");
-    await processDueJobs(4).catch(() => undefined);
+    await processDueJobs(4, ["campaign_page_image"]).catch((error) => console.error("campaign image", error));
   });
   return { ok: true, assetId: result.assetId, at: Date.now() };
 }

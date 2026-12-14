@@ -3,7 +3,9 @@ import { lookup } from "dns/promises";
 import { isIP } from "net";
 
 import { prisma } from "@/lib/db";
-import { moderateCampaignPage, reviewCampaignPage, type AiImage, type ModerationResult } from "@/lib/ai-runtime";
+import { Prisma } from "@prisma/client";
+
+import { moderateCampaignPage, reviewCampaignPage, type AiImage, type CampaignReviewVerdict, type ModerationResult } from "@/lib/ai-runtime";
 import { cleanContent, ctaLabelFor, ctaUrlProblem } from "@/lib/campaign-pages/content";
 import { campaignMediaPath } from "@/lib/campaign-pages/media";
 import { decideReview } from "@/lib/campaign-pages/publish";
@@ -121,6 +123,43 @@ export async function runCampaignReview(
   });
   const revision = review.revisionId ? await prisma.campaignPageRevision.findUnique({ where: { id: review.revisionId } }) : null;
   if (!page || !revision) return { ran: false };
+  let findings: ReviewFindingsRecord;
+  let decision: ReviewDecision;
+  try {
+    ({ findings, decision } = await checkRevision(page, revision, options));
+  } catch (error) {
+    // Whatever broke, the page must not wait unseen: a person decides, and the admin list says why.
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("campaign review", error);
+    decision = { outcome: "manual", reasons: [] };
+    findings = { moderation: null, link: null, ai: null, suggested: "manual", reasons: [], problems: [`The checks stopped with an error: ${message.slice(0, 200)}`] };
+  }
+  await prisma.campaignPageReview.update({ where: { id: review.id }, data: { findings: findings as unknown as Prisma.InputJsonValue } });
+  if (review.mode !== "ai") return { ran: true, decision: "manual" as const };
+  if (decision.outcome === "manual") {
+    await prisma.campaignPageReview.update({ where: { id: review.id }, data: { outcome: "manual", reasons: decision.reasons } });
+    await campaignAudit(prisma, { actor: "ai", action: "review_to_person", pageId: page.id, after: findings as unknown as Prisma.InputJsonValue });
+    return { ran: true, decision: "manual" as const };
+  }
+  await decideReview({ reviewId: review.id, outcome: decision.outcome, reviewer: "ai", reasons: decision.reasons, findings: findings as unknown as Prisma.InputJsonValue });
+  return { ran: true, decision: decision.outcome };
+}
+
+type ReviewFindingsRecord = {
+  moderation: ModerationResult | null;
+  link: LinkCheck | null;
+  ai: (CampaignReviewVerdict & { by: string }) | null;
+  suggested: ReviewDecision["outcome"];
+  reasons: string[];
+  /** Why a check could not give an answer, for the admin. Never shown to the owner. */
+  problems: string[];
+};
+
+async function checkRevision(
+  page: { ownerType: string; workspace: { name: string } | null; creatorUser: { name: string | null; creator: { displayName: string | null } | null } | null },
+  revision: { content: unknown; assetId: string | null },
+  options?: { fetchImpl?: typeof fetch; lookupImpl?: Lookup; aiOptions?: Parameters<typeof reviewCampaignPage>[1] },
+): Promise<{ findings: ReviewFindingsRecord; decision: ReviewDecision }> {
   const settings = await getCampaignPageSettings();
   const content = cleanContent(revision.content);
   const image = await imageFor(revision.assetId);
@@ -142,17 +181,18 @@ export async function runCampaignReview(
           },
           options?.aiOptions,
         );
-  const decision = combineReview({ moderation, link, ai: ai?.result ?? null });
-  const findings = { moderation, link, ai: ai ? { ...ai.result, by: ai.provider } : null, suggested: decision.outcome, reasons: decision.reasons };
-  await prisma.campaignPageReview.update({ where: { id: review.id }, data: { findings } });
-  if (review.mode !== "ai") return { ran: true, decision: "manual" as const };
-  if (decision.outcome === "manual") {
-    await prisma.campaignPageReview.update({ where: { id: review.id }, data: { outcome: "manual", reasons: decision.reasons } });
-    await campaignAudit(prisma, { actor: "ai", action: "review_to_person", pageId: page.id, after: findings });
-    return { ran: true, decision: "manual" as const };
-  }
-  await decideReview({ reviewId: review.id, outcome: decision.outcome, reviewer: "ai", reasons: decision.reasons, findings });
-  return { ran: true, decision: decision.outcome };
+  const verdict = ai?.result ?? null;
+  const decision = combineReview({ moderation, link, ai: verdict });
+  const problems = [moderation.status === "unavailable" ? moderation.reason || "Moderation didn't run." : "", ai && !ai.result ? ai.reason : ""].filter(Boolean);
+  const findings: ReviewFindingsRecord = {
+    moderation,
+    link,
+    ai: ai?.result ? { ...ai.result, by: ai.provider } : null,
+    suggested: decision.outcome,
+    reasons: decision.reasons,
+    problems,
+  };
+  return { findings, decision };
 }
 
 /**
@@ -160,9 +200,13 @@ export async function runCampaignReview(
  * row admins see as an alert. Reviews never picked up are run now.
  */
 export async function sweepCampaignReviews(now = new Date()) {
-  const pending = await prisma.campaignPageReview.findMany({ where: { outcome: "pending" }, orderBy: { createdAt: "asc" }, take: 20 });
+  const [pending, unchecked] = await Promise.all([
+    prisma.campaignPageReview.findMany({ where: { outcome: "pending" }, orderBy: { createdAt: "asc" }, take: 20 }),
+    // Manual-mode reviews whose checks never ran (the job was lost): run them so the admin sees findings.
+    prisma.campaignPageReview.findMany({ where: { outcome: "manual", findings: { equals: Prisma.AnyNull } }, orderBy: { createdAt: "asc" }, take: 10 }),
+  ]);
   let late = 0;
-  for (const review of pending) {
+  for (const review of [...pending, ...unchecked]) {
     if (!review.findings) {
       await runCampaignReview(review.id).catch((error) => console.error("campaign review", error));
     }

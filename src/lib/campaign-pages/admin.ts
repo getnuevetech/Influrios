@@ -76,6 +76,8 @@ export type ReviewFindings = {
   ai: string;
   suggested: string;
   reasons: string[];
+  /** Why a check gave no answer, so the admin can fix it in Admin > AI. */
+  problems: string[];
 };
 
 /** Review findings as short lines for the admin list. */
@@ -87,16 +89,24 @@ export function readFindings(value: unknown): ReviewFindings | null {
     ai?: { verdict?: string; reasons?: string[]; categories?: string[]; by?: string } | null;
     suggested?: string;
     reasons?: string[];
+    problems?: string[];
   };
   const moderation =
     f.moderation?.status === "flagged"
       ? `Flagged: ${(f.moderation.categories ?? []).join(", ") || "harmful content"}`
       : f.moderation?.status === "clear"
         ? "Clear"
-        : "Not checked (no moderation AI set up)";
+        : "Not checked";
   const link = f.link?.status === "ok" ? "Works" : f.link?.message || "Not checked";
   const ai = f.ai
     ? `${f.ai.verdict ?? "?"}${f.ai.by ? ` (${f.ai.by} AI)` : ""}${f.ai.categories?.length ? ` · ${f.ai.categories.join(", ")}` : ""}`
-    : "No answer (no review AI set up, or it failed)";
-  return { moderation, link, ai, suggested: f.suggested ?? "", reasons: Array.isArray(f.reasons) ? f.reasons.map(String) : [] };
+    : "No answer";
+  return {
+    moderation,
+    link,
+    ai,
+    suggested: f.suggested ?? "",
+    reasons: Array.isArray(f.reasons) ? f.reasons.map(String) : [],
+    problems: Array.isArray(f.problems) ? f.problems.map(String) : [],
+  };
 }

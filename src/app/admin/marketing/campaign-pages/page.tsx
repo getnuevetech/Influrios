@@ -5,6 +5,7 @@ import { hasPermission } from "@/lib/admin-auth";
 import { CAMPAIGN_SETTING_LIMITS, centsToDollarsInput, effectiveCampaignPlan } from "@/lib/campaign-pages/rules";
 import { getCampaignPageSettings, listCampaignPlanRows } from "@/lib/campaign-pages/settings";
 import { recentCampaignCredits } from "@/lib/campaign-pages/purchase";
+import { reviewQueueCounts } from "@/lib/campaign-pages/review";
 import { centsLabel } from "@/lib/plan-presentation";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,12 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
   const session = await requireAdminPage("marketing");
   const canEdit = hasPermission(session, "marketing.edit");
   const params = await searchParams;
-  const [settings, plans, credits] = await Promise.all([getCampaignPageSettings(), listCampaignPlanRows().catch(() => []), recentCampaignCredits().catch(() => [])]);
+  const [settings, plans, credits, queue] = await Promise.all([
+    getCampaignPageSettings(),
+    listCampaignPlanRows().catch(() => []),
+    recentCampaignCredits().catch(() => []),
+    reviewQueueCounts().catch(() => ({ waiting: 0, overdue: 0 })),
+  ]);
   const groups = [
     { audience: "creator" as const, title: "Influencer plans", rows: plans.filter((row) => row.audience === "creator") },
     { audience: "business" as const, title: "Business plans", rows: plans.filter((row) => row.audience === "business") },
@@ -35,6 +41,15 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
           allowances are set per plan below and are also shown in <Link href="/admin/plans" className="text-violet underline">Edit Plan</Link>.
         </p>
       </div>
+      {queue.waiting ? (
+        <p className={`rounded-lg border px-4 py-2 text-sm font-semibold ${queue.overdue ? "border-amber-300 bg-amber-50 text-amber-900" : "border-border bg-white text-indigo"}`}>
+          {queue.waiting} page{queue.waiting === 1 ? "" : "s"} waiting for review
+          {queue.overdue ? `, ${queue.overdue} past the ${settings.reviewTargetMinutes}-minute target` : ""}.{" "}
+          <Link href="/admin/marketing/campaign-pages/list?filter=review" className="text-violet underline">
+            Review them
+          </Link>
+        </p>
+      ) : null}
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved.</p> : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
 
@@ -92,8 +107,8 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                 className={field}
               />
               <span className="mt-1 block text-xs font-normal text-muted">
-                Owners see &quot;Usually reviewed within {settings.reviewTargetMinutes} minutes&quot;. A page not decided by then
-                moves to the manual queue and admins are alerted.
+                Owners see &quot;Usually reviewed within {settings.reviewTargetMinutes} minutes&quot;. A page the AI can&apos;t decide by then
+                moves to the manual queue and waits for an admin in the Campaign page list; it is never approved without a check.
               </span>
             </label>
           </div>
