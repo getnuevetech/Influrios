@@ -9,14 +9,14 @@ import { ctaLabelFor } from "@/lib/campaign-pages/content";
  */
 export function CampaignPageView({
   content,
-  ownerName,
   imageUrl,
   device = "mobile",
   ctaHref,
   disabledNote,
 }: {
   content: CampaignContent;
-  ownerName: string;
+  /** Kept for callers; the owner's name shows in CampaignPublicLayout's header, not in the view. */
+  ownerName?: string;
   imageUrl: string;
   device?: "mobile" | "desktop";
   /** Set on the live public page. In previews the button does nothing. */
@@ -29,12 +29,8 @@ export function CampaignPageView({
   const headline = content.headline || "Your headline";
   const summary = content.summary || "A short description of what you're promoting.";
   const dateLine = formatRange(content.startDate, content.endDate);
-  const eyebrow =
-    content.template === "work_with_me"
-      ? `Work with ${ownerName}`
-      : content.template === "event"
-        ? dateLine || "Event"
-        : ownerName;
+  // Only an event shows a line above the headline: its dates. The owner's name is never repeated there.
+  const eyebrow = content.template === "event" ? dateLine || "Event" : "";
 
   const image = imageUrl ? (
     // eslint-disable-next-line @next/next/no-img-element
@@ -70,7 +66,7 @@ export function CampaignPageView({
 
   const body = (
     <div className={desktop ? "flex flex-col justify-center gap-4" : "space-y-3 px-5 pb-6 pt-4"}>
-      <p className="text-xs font-bold uppercase tracking-wide text-violet">{eyebrow}</p>
+      {eyebrow ? <p className="text-xs font-bold uppercase tracking-wide text-violet">{eyebrow}</p> : null}
       <h1 className={`font-extrabold leading-tight text-indigo ${desktop ? "text-4xl" : "text-2xl"}`}>{headline}</h1>
       <p className="whitespace-pre-line text-[15px] leading-relaxed text-[#4E5872]">{summary}</p>
       {content.details ? <p className="whitespace-pre-line text-sm leading-relaxed text-[#4E5872]">{content.details}</p> : null}

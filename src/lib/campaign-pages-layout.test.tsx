@@ -14,11 +14,12 @@ const content = { ...EMPTY_CONTENT, name: "Visit the truck", headline: "Tacos at
 test("public campaign pages get the owner's header and a slim footer, no platform menu", () => {
   const html = renderToStaticMarkup(
     <CampaignPublicLayout ownerName="Ag Olomola" pageName="Ola's Food Truck" code="ola-s-food-truck">
-      <CampaignPageView content={content} ownerName="Ola's Food Truck" imageUrl="" device="desktop" ctaHref="/p/ola-s-food-truck/go" />
+      <CampaignPageView content={content} ownerName="Ag Olomola" imageUrl="" device="desktop" ctaHref="/p/ola-s-food-truck/go" />
     </CampaignPublicLayout>,
   );
   assert.match(html, /Ola&#x27;s Food Truck/);
   assert.match(html, /by Ag Olomola/);
+  assert.equal((html.match(/Ag Olomola/g) ?? []).length, 1, "the owner's name is not repeated above the headline");
   assert.match(html, /Made with Influrios/);
   assert.match(html, /Report this page/);
   assert.match(html, /campaign-page%3Aola-s-food-truck/);
