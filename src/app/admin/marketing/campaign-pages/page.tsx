@@ -151,8 +151,9 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
             ))}
           </div>
           <p className="mt-2 text-xs text-muted">
-            Owners are told that unused images are deleted after {settings.imageRetentionDays} days. Images that were reviewed or
-            published keep a small copy for the audit log.
+            AI images an owner didn&apos;t choose are deleted as soon as the page is sent for review. Other unused images
+            (uploads, pages never sent) are deleted after {settings.imageRetentionDays} days. Each deleted image keeps a small
+            compressed copy for the audit log.
           </p>
         </section>
 

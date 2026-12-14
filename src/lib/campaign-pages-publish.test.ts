@@ -11,6 +11,7 @@ import { resolveCampaignOwner } from "./campaign-pages/store";
 import { saveCampaignDraft } from "./campaign-pages/pages";
 import { decideReview, pauseCampaignPage, resumeCampaignPage, setTakedown, submitForReview, sweepCampaignPages } from "./campaign-pages/publish";
 import { loadPublicCampaign } from "./campaign-pages/public";
+import { readPublicUpload } from "./public-uploads";
 
 async function dbReady(t: { skip: (msg?: string) => void }) {
   if (!process.env.DATABASE_URL) {
@@ -59,6 +60,12 @@ test("submit, review, public page, pause, resume, takedown and the sweep", async
       assert.ok(saved.ok);
       const pageId = saved.ok ? saved.pageId : "";
 
+      // An AI image the owner made for this page but didn't choose, and one being made right now.
+      const unusedRel = `test_${stamp}/ai-unused.png`;
+      await fs.writeFile(path.join(process.cwd(), "data", "campaign-media", unusedRel), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const unused = await prisma.campaignPageAsset.create({ data: { ownerKey: owner.key, creatorUserId: user.id, pageId, source: "ai", status: "ready", privatePath: unusedRel, mime: "image/png" } });
+      const making = await prisma.campaignPageAsset.create({ data: { ownerKey: owner.key, creatorUserId: user.id, pageId, source: "ai", status: "pending" } });
+
       // A blocked link is refused with the field to fix.
       const blocked = await submitForReview({ owner, pageId, actorUserId: user.id });
       assert.equal(!blocked.ok && blocked.issues?.[0]?.field, "ctaUrl");
@@ -66,6 +73,14 @@ test("submit, review, public page, pause, resume, takedown and the sweep", async
 
       const sent = await submitForReview({ owner, pageId, actorUserId: user.id });
       assert.deepEqual(sent, { ok: true, kind: "page" });
+      // Sending it deletes the unchosen AI image (keeping an audit copy) and keeps the chosen and in-progress ones.
+      const gone = await prisma.campaignPageAsset.findUniqueOrThrow({ where: { id: unused.id } });
+      assert.ok(gone.deletedAt, "unchosen AI image deleted on submit");
+      assert.equal(gone.privatePath, "");
+      assert.ok(gone.auditPath, "audit copy kept");
+      await assert.rejects(fs.access(path.join(process.cwd(), "data", "campaign-media", unusedRel)));
+      assert.equal((await prisma.campaignPageAsset.findUniqueOrThrow({ where: { id: asset.id } })).deletedAt, null, "chosen image kept");
+      assert.equal((await prisma.campaignPageAsset.findUniqueOrThrow({ where: { id: making.id } })).deletedAt, null, "image still being made kept");
       assert.equal((await loadPublicCampaign(`spring-${stamp}`)).kind, "missing", "nothing public before approval");
       const review = await prisma.campaignPageReview.findFirstOrThrow({ where: { pageId, outcome: "manual" } });
 
@@ -76,6 +91,9 @@ test("submit, review, public page, pause, resume, takedown and the sweep", async
       if (live.kind === "live") {
         assert.equal(live.content.ctaUrl, "https://shop.example.com");
         assert.match(live.imageUrl, /^\/uploads\/campaign\/[a-f0-9]{36}\.png$/);
+        // A server started before approval doesn't know the new public file; /uploads/[...path] serves it.
+        const served = await readPublicUpload(live.imageUrl.split("/").slice(2));
+        assert.ok(served && served.mime === "image/png" && served.bytes.length === 8);
         await fs.unlink(path.join(process.cwd(), "public", live.imageUrl)).catch(() => undefined);
       }
 
@@ -108,6 +126,8 @@ test("submit, review, public page, pause, resume, takedown and the sweep", async
       assert.equal((await prisma.campaignPage.findUnique({ where: { id: pageId } }))?.status, "ended");
     } finally {
       await fs.rm(path.join(process.cwd(), "data", "campaign-media", `test_${stamp}`), { recursive: true, force: true });
+      const audits = await prisma.campaignPageAsset.findMany({ where: { creatorUserId: user.id, auditPath: { not: "" } }, select: { auditPath: true } });
+      for (const row of audits) await fs.rm(path.join(process.cwd(), "data", "campaign-media", row.auditPath), { force: true });
       await prisma.campaignPage.deleteMany({ where: { creatorUserId: user.id } });
       await prisma.campaignPageAsset.deleteMany({ where: { creatorUserId: user.id } });
       await prisma.creator.deleteMany({ where: { userId: user.id } });
