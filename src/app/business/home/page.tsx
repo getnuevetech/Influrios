@@ -26,7 +26,6 @@ import {
   formatPeriodFunding,
   loadAccountBusinessVerification,
   loadMonthlyBusinessFunding,
-  loadOccupiedSeats,
   newIncidentReference,
   profileIsComplete,
 } from "@/lib/business-status";
@@ -84,7 +83,7 @@ export default async function BusinessHomePage() {
   if (!account) redirect("/login?next=/business/home");
   if (account.role === "AGENCY") redirect("/agency");
   const workspace = await getWorkspace(account.id).catch(() => null);
-  const [matrix, hubResult, profileLoad, subscriptionLoad, contractLoad, verification, seats, monthly] = await Promise.all([
+  const [matrix, hubResult, profileLoad, subscriptionLoad, contractLoad, verification, monthly] = await Promise.all([
     loadPlanMatrix("business"),
     loadBusinessHub({ userId: account.id })
       .then((hub) => ({ hub, incident: "" }))
@@ -120,7 +119,6 @@ export default async function BusinessHomePage() {
         return { rows: [], incident };
       }),
     loadAccountBusinessVerification(account.id),
-    loadOccupiedSeats(account.id),
     workspace ? loadMonthlyBusinessFunding(workspace.businessId) : Promise.resolve({ ok: false as const, incident: newIncidentReference() }),
   ]);
   const hub = hubResult.hub;
@@ -139,7 +137,6 @@ export default async function BusinessHomePage() {
   const greetName = firstName(contactName) || firstName(account.name) || "there";
   const companyName = workspace.name.trim() || "your workspace";
 
-  const entitlements = hub?.entitlements ?? null;
   const planColumn = matrix.plans.find((plan) => plan.code === workspace.plan);
   const planName = planColumn?.name ?? workspace.plan;
   const planPriceDisplay =
@@ -183,8 +180,6 @@ export default async function BusinessHomePage() {
   const activeCollabs = fundingsUnavailable ? null : activeCollaborationIds(hub.pipeline).length;
   const contentInReview = fundingsUnavailable ? null : hub.pipeline.filter((item) => item.stage === "Review").length;
   const periodFunding = monthly.ok ? formatPeriodFunding(monthly.rows) : null;
-  const teamSeats = entitlements?.teamSeats ?? null;
-  const seatsUsed = seats.ok ? seats.used : null;
   const trust = businessTrustLabels({
     profileComplete: profileIsComplete({
       name: workspace.name,
@@ -324,7 +319,6 @@ export default async function BusinessHomePage() {
     })),
   ].slice(0, 5);
 
-  const ownerLabel = contactName || account.email;
   const planActive = Boolean(subscription?.status === "active" || workspace.plan);
 
   const signedContracts = contracts.filter((row) => row.status === "signed");
@@ -819,53 +813,6 @@ export default async function BusinessHomePage() {
         </div>
 
         <div className="space-y-4">
-          <Panel title="Company seats" action={<TextLink href="/business/billing">Plan seats →</TextLink>}>
-            <p className="mb-3 text-xs text-muted">
-              People on this company workspace. Coordinated influencer proposals are separate.
-            </p>
-            <div className="mb-3 text-xs font-semibold text-muted">
-              {seatsUsed === null || teamSeats === null ? (
-                <UnavailableNote label="Team seats" incident={seats.ok ? hubResult.incident || "inc-unknown" : seats.incident} href="/business/home" />
-              ) : (
-                `${seatsUsed} of ${teamSeats} seat${teamSeats === 1 ? "" : "s"} used`
-              )}
-            </div>
-            <ul className="space-y-3">
-              <li className="flex items-center gap-3">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#EDE7FF] text-sm font-bold text-violet">
-                  {ownerLabel.slice(0, 1).toUpperCase()}
-                </span>
-                <span>
-                  <span className="block text-sm font-semibold">{ownerLabel}</span>
-                  <span className="text-xs text-muted">Owner</span>
-                </span>
-              </li>
-              {seats.ok
-                ? seats.members.map((member) => (
-                    <li key={member.email} className="flex items-center gap-3">
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#EDE7FF] text-sm font-bold text-violet">
-                        {member.email.slice(0, 1).toUpperCase()}
-                      </span>
-                      <span>
-                        <span className="block text-sm font-semibold">{member.email}</span>
-                        <span className="text-xs capitalize text-muted">{member.role}</span>
-                      </span>
-                    </li>
-                  ))
-                : null}
-              {seatsUsed === null || teamSeats === null ? null : teamSeats > seatsUsed ? (
-                <li className="text-xs text-muted">
-                  <Link href="/business/billing" className="font-semibold text-violet hover:underline">
-                    Open billing
-                  </Link>{" "}
-                  · {teamSeats - seatsUsed} seat{teamSeats - seatsUsed === 1 ? "" : "s"} open on this plan
-                </li>
-              ) : (
-                <li className="text-xs text-muted">Upgrade for more seats from Billing & Plans.</li>
-              )}
-            </ul>
-          </Panel>
-
           <div id="shortlist">
           <Panel
             title="Saved influencers"

@@ -848,13 +848,14 @@ function geographyFits(creator: { locationCity: string; locationCountry: string 
   );
 }
 
-/** Open creators score from lead tracking and collaboration features. A closed creator stays at the closed score. */
+/** Open creators score from the Collaboration CTA row. A closed creator stays at the closed score. */
 export function commercialReadinessFromEntitlements(
   openToCollab: boolean,
   limits: Pick<EntitlementLimits, "leadTracking" | "collabCta">,
 ): number {
+  // Lead tracking is not offered on any plan yet, so it no longer lifts a profile in business search.
+  void limits.leadTracking;
   if (!openToCollab) return 30;
-  if (limits.leadTracking) return 95;
   if (limits.collabCta) return 88;
   return 74;
 }

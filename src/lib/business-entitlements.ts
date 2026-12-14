@@ -129,18 +129,21 @@ const BUSINESS_BOOL_FIELDS = {
   "business.campaign_pages.enabled": "campaignPages",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
 
+/**
+ * Rows not offered on business plans. Team seats and saved alerts are not built for business workspaces yet;
+ * custom milestones are free on every plan (the contract wizard lets any business set them).
+ */
+export const UNOFFERED_BUSINESS_FEATURE_KEYS = ["business.team_seats.max", "business.saved_alerts", "business.custom_milestones"] as const;
+
 export const BUSINESS_FEATURE_KEYS = [
   "business.shortlist.max",
   "business.inquiry.max",
-  "business.team_seats.max",
   "business.advanced_filters",
   "business.fit_insights",
   "business.exports",
-  "business.saved_alerts",
   "business.managed_matching",
   "business.intelligence",
   "business.agency_workspace",
-  "business.custom_milestones",
   "business.campaign_pages.enabled",
   "business.campaign_pages.max",
   "business.campaign_pages.ai_copy.monthly",

@@ -57,7 +57,7 @@ describe("stored creator plans", () => {
 
   it("scores commercial readiness from features", () => {
     assert.equal(commercialReadinessFromEntitlements(false, { leadTracking: true, collabCta: true }), 30);
-    assert.equal(commercialReadinessFromEntitlements(true, { leadTracking: true, collabCta: false }), 95);
+    assert.equal(commercialReadinessFromEntitlements(true, { leadTracking: true, collabCta: false }), 74, "lead tracking is not offered");
     assert.equal(commercialReadinessFromEntitlements(true, { leadTracking: false, collabCta: true }), 88);
     assert.equal(commercialReadinessFromEntitlements(true, { leadTracking: false, collabCta: false }), 74);
     assert.equal(fitCreatorToBrief(creator("PLUS"), brief).score, 88);

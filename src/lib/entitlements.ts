@@ -223,10 +223,15 @@ const TEXT_ALLOWED: Record<keyof typeof TEXT_FIELDS, readonly string[]> = {
   "card.platform_branding": ["visible", "reduced", "minimal"],
 };
 
+/**
+ * Rows kept in the catalog but not offered on any plan: the feature is not built yet (portfolio, lead tracking).
+ * Saved values stay in the database and do nothing; the plan table, pricing pages and saves leave them out.
+ */
+export const UNOFFERED_FEATURE_KEYS = ["card.portfolio_items.max", "card.lead_tracking.enabled"] as const;
+
 export const EDITABLE_FEATURE_KEYS = [
   "card.social_links.max",
   "card.specialties.max",
-  "card.portfolio_items.max",
   "card.qr.enabled",
   "card.qr.dynamic",
   "card.shortlink.enabled",
@@ -237,7 +242,6 @@ export const EDITABLE_FEATURE_KEYS = [
   "card.collaboration.enabled",
   "collaboration.proposals.max",
   "card.media_kit.enabled",
-  "card.lead_tracking.enabled",
   "card.contact.level",
   "card.analytics.level",
   "card.custom_theme.level",
