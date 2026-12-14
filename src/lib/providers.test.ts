@@ -5,6 +5,7 @@ import { marketplaceProviderLabel } from "./marketplace-ledger";
 import { decryptSecret, encryptSecret, resetProviderSecretKeyCacheForTests } from "./provider-secrets";
 import {
   aiEndpointAllowed,
+  aiRouteProblem,
   assessGateway,
   buildGatewayRemovalBlockers,
   countryDisplayName,
@@ -186,5 +187,43 @@ describe("document signing", () => {
       signingCanQueue({ enabled: false, hasSecret: false, collaborationStatus: "accepted", providerCode: "influrios" }).ok,
       false,
     );
+  });
+});
+
+describe("aiRouteProblem", () => {
+  const openai = (over: Partial<{ enabled: boolean; baseUrl: string | null; secretCipher: string | null; model: string }> = {}) => ({
+    name: "OpenAI",
+    enabled: over.enabled ?? true,
+    baseUrl: over.baseUrl === undefined ? "https://api.openai.com/v1" : over.baseUrl,
+    secretCipher: over.secretCipher === undefined ? encryptSecret("sk-test") : over.secretCipher,
+    extraJson: { model: over.model ?? "" },
+  });
+  const route = (over: Partial<{ enabled: boolean; primaryModel: string; provider: ReturnType<typeof openai> | null; secondaryProvider: ReturnType<typeof openai> | null }> = {}) => ({
+    enabled: over.enabled ?? true,
+    primaryModel: over.primaryModel ?? "gpt-image-1",
+    secondaryModel: "",
+    provider: over.provider === undefined ? openai() : over.provider,
+    secondaryProvider: over.secondaryProvider ?? null,
+  });
+
+  it("is ready when the primary has a key, an allowed host and a model", () => {
+    assert.equal(aiRouteProblem(route()), null);
+    assert.equal(aiRouteProblem(route({ primaryModel: "", provider: openai({ model: "gpt-image-1" }) })), null);
+  });
+
+  it("names the condition that stops the call", () => {
+    assert.match(aiRouteProblem(null) ?? "", /never been saved/);
+    assert.match(aiRouteProblem(route({ enabled: false })) ?? "", /switched off in Admin > AI/);
+    assert.match(aiRouteProblem(route({ provider: null })) ?? "", /no AI is chosen/);
+    assert.match(aiRouteProblem(route({ provider: openai({ enabled: false }) })) ?? "", /OpenAI is switched off/);
+    assert.match(aiRouteProblem(route({ provider: openai({ secretCipher: null }) })) ?? "", /no API key/);
+    assert.match(aiRouteProblem(route({ provider: openai({ baseUrl: null }) })) ?? "", /no API base URL/);
+    assert.match(aiRouteProblem(route({ provider: openai({ baseUrl: "https://example.com/v1" }) })) ?? "", /allowed AI hosts/);
+    assert.match(aiRouteProblem(route({ provider: openai({ secretCipher: "v1.bad.bad.bad" }) })) ?? "", /can't be read/);
+    assert.match(aiRouteProblem(route({ primaryModel: "" })) ?? "", /no model is set/);
+  });
+
+  it("is ready when only the secondary can answer", () => {
+    assert.equal(aiRouteProblem(route({ provider: openai({ secretCipher: null }), secondaryProvider: openai({ model: "gpt-image-1" }) })), null);
   });
 });

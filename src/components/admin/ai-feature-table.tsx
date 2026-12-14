@@ -19,6 +19,8 @@ type Feature = {
   maxTokens: number;
   enabled: boolean;
   mode: string;
+  /** Why no AI can be called for this task, or null when one is ready. */
+  problem: string | null;
 };
 
 type Provider = { id: string; name: string; code: string; model: string; capabilities: string[]; enabled: boolean };
@@ -84,6 +86,7 @@ export function AiFeatureTable({
                   <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.enabled ? "bg-emerald-50 text-emerald-700" : "bg-[#F4F6FB] text-[#667085]"}`}>
                     {row.enabled ? "On" : "Off"}
                   </span>
+                  {row.enabled && row.problem ? <p className="mt-1 max-w-[220px] text-xs font-semibold text-amber-800">Not working: {row.problem}</p> : null}
                 </td>
                 <td className="px-4 py-3">
                   <button type="button" onClick={() => setOpenKey(row.key)} className="rounded-full border border-[#E4EBFF] px-3 py-1.5 text-xs font-semibold text-violet">
