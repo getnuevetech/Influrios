@@ -4,6 +4,7 @@ import { campaignPagesOn } from "@/lib/campaign-pages/settings";
 import {
   BUSINESS_ENTITLEMENTS,
   BUSINESS_FEATURE_KEYS,
+  UNOFFERED_BUSINESS_FEATURE_KEYS,
   businessLimitsToFeatureRows,
   type BusinessPlanCode,
 } from "@/lib/business-entitlements";
@@ -11,6 +12,7 @@ import { prisma } from "@/lib/db";
 import {
   EDITABLE_FEATURE_KEYS,
   PLAN_ENTITLEMENTS,
+  UNOFFERED_FEATURE_KEYS,
   limitsToFeatureRows,
   type PlanCode,
 } from "@/lib/entitlements";
@@ -68,7 +70,11 @@ function asFeatures(
 /** Agency is deferred: its plan and the "Agency workspace" row are not offered publicly. */
 export const AGENCY_DEFERRED = true;
 const HIDDEN_PLAN_CODES = new Set(AGENCY_DEFERRED ? ["AGENCY"] : []);
-const HIDDEN_FEATURE_KEYS = new Set<string>(AGENCY_DEFERRED ? ["business.agency_workspace"] : []);
+const HIDDEN_FEATURE_KEYS = new Set<string>([
+  ...(AGENCY_DEFERRED ? ["business.agency_workspace"] : []),
+  ...UNOFFERED_FEATURE_KEYS,
+  ...UNOFFERED_BUSINESS_FEATURE_KEYS,
+]);
 
 /** Campaign Pages rows are shown only while the admin master switch is on. */
 function hiddenKey(key: string, campaignPages: boolean) {

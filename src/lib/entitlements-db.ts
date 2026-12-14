@@ -637,7 +637,6 @@ function highlightFor(featureKey: string, enabled: boolean, limitInt: number | n
   }
   if (featureKey === "business.shortlist.max" && (limitInt ?? 0) > 0) return `Shortlist of ${limitInt}`;
   if (featureKey === "business.inquiry.max" && (limitInt ?? 0) > 0) return `${limitInt} inquiries / month`;
-  if (featureKey === "business.team_seats.max" && (limitInt ?? 0) > 0) return `${limitInt} team seats`;
   if (featureKey === "business.intelligence" && enabled) return "Intelligence";
   if (featureKey === "business.agency_workspace" && enabled) return "Agency workspace";
   return null;

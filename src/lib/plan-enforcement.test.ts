@@ -114,3 +114,16 @@ test("Contact, branding and media kit rows follow the saved plan", async (t) => 
     invalidateEntitlementCache();
   }
 });
+
+test("rows for features that are not built are not offered on any plan", async () => {
+  const { EDITABLE_FEATURE_KEYS, UNOFFERED_FEATURE_KEYS, isEditableFeatureKey } = await import("./entitlements");
+  const { BUSINESS_FEATURE_KEYS, UNOFFERED_BUSINESS_FEATURE_KEYS, isBusinessFeatureKey } = await import("./business-entitlements");
+  for (const key of UNOFFERED_FEATURE_KEYS) {
+    assert.ok(!(EDITABLE_FEATURE_KEYS as readonly string[]).includes(key), key);
+    assert.equal(isEditableFeatureKey(key), false, key);
+  }
+  for (const key of UNOFFERED_BUSINESS_FEATURE_KEYS) {
+    assert.ok(!(BUSINESS_FEATURE_KEYS as readonly string[]).includes(key), key);
+    assert.equal(isBusinessFeatureKey(key), false, key);
+  }
+});
