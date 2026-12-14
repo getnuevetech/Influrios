@@ -74,14 +74,16 @@ export function PlanCheckout({
   annualAmountCents?: number | null;
   renewalLabel?: string | null;
   intervalTaxCents?: number | null;
-  /** The member's billing country, chosen for them; they can change it. */
+  /** The member's profile country. When set, checkout uses it and does not ask. */
   defaultCountry?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>(interval);
   const [termsEpoch, setTermsEpoch] = useState(0);
+  // The profile's country is used as is; the member picks one only when the profile has none.
+  const profileCountry = /^[A-Z]{2}$/.test(defaultCountry) ? defaultCountry : "";
   const [country, setCountry] = useState(
-    countries.find((item) => item.code === defaultCountry)?.code ?? countries.find((item) => item.code === "US")?.code ?? countries[0]?.code ?? "US",
+    profileCountry || (countries.find((item) => item.code === "US")?.code ?? countries[0]?.code ?? "US"),
   );
   const [region, setRegion] = useState("");
   const [regions, setRegions] = useState<{ code: string; name: string }[]>([]);
@@ -312,11 +314,13 @@ export function PlanCheckout({
           onClose={() => setOpen(false)}
         >
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm">Country
-              <select value={country} onChange={(event) => void chooseCountry(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">
-                {countries.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
-              </select>
-            </label>
+            {profileCountry ? null : (
+              <label className="text-sm">Country
+                <select value={country} onChange={(event) => void chooseCountry(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">
+                  {countries.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+                </select>
+              </label>
+            )}
             {needsLocation && regionRequired(country) ? (
               <label className="text-sm">State
                 <select value={region} onChange={(event) => setRegion(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">

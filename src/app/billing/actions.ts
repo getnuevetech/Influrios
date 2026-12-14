@@ -128,8 +128,11 @@ export async function actionStartCheckout(formData: FormData) {
   if (formData.get("acceptSubscription") !== "on") {
     redirect(`${returnTo}?error=` + encodeURIComponent("Agree to the subscription terms at checkout."));
   }
+  // The profile's country decides tax; the form's country is used only when the profile has none.
+  const signedIn = await getAccountSession();
+  const profileCountry = signedIn ? await accountBillingCountry(signedIn.id) : "";
   const address = {
-    country: String(formData.get("country") ?? "").trim().toUpperCase(),
+    country: (profileCountry || String(formData.get("country") ?? "")).trim().toUpperCase(),
     region: String(formData.get("region") ?? ""),
     postalCode: String(formData.get("postalCode") ?? ""),
     line1: "",
@@ -344,7 +347,8 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
     return { ok: false as const, kind: "configuration" as const, message: "Sign in to calculate tax. Nothing was charged.", taxCents: null, totalCents: null, subtotalCents: null, reason: "" };
   }
   const sku = String(formData.get("sku") ?? "").trim();
-  const tax = await subscriptionCheckoutContext(sku, String(formData.get("country") ?? ""));
+  const country = ((await accountBillingCountry(account.id)) || String(formData.get("country") ?? "")).trim().toUpperCase();
+  const tax = await subscriptionCheckoutContext(sku, country);
   if (tax.gate.kind === "free") {
     return { ok: true as const, kind: "free" as const, message: "This plan has no charge.", taxCents: null, totalCents: null, subtotalCents: null, reason: "" };
   }
@@ -375,7 +379,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
     const annualBlock = annualForPlan && offer
       ? ineligibilityReason(offer, {
           charge: "subscription",
-          countryCode: String(formData.get("country") ?? ""),
+          countryCode: country,
           currency: "USD",
           planCode: offer.planCode,
           planName: offer.planName || planName,
@@ -413,7 +417,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
         planName,
         amountCents: priced.offer.amountCents,
         interval,
-        countryCode: String(formData.get("country") ?? ""),
+        countryCode: country,
         accountId: account.id,
         priorUses: prior,
         now: new Date().toISOString(),
@@ -437,7 +441,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
     rateBps: tax.rule?.method === "percentage" && tax.rule.ratePercent != null ? Math.round(tax.rule.ratePercent * 100) : tax.policy.rateBps,
     jurisdiction: tax.policy.jurisdiction,
     liableEntity: tax.policy.liableEntity,
-    country: String(formData.get("country") ?? ""),
+    country: country,
     region: String(formData.get("region") ?? ""),
     postalCode: String(formData.get("postalCode") ?? ""),
     line1: String(formData.get("line1") ?? ""),
