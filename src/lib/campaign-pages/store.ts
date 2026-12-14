@@ -186,6 +186,8 @@ export async function submitCampaignPage(input: {
   pageId: string;
   actorUserId: string;
   now?: Date;
+  /** Runs inside the same transaction once the slot is taken, for example to write the revision under review. */
+  onSubmit?: (tx: Prisma.TransactionClient, pageId: string) => Promise<void>;
 }): Promise<CampaignResult<{ status: "in_review"; use: "plan" | "credit" }>> {
   const now = input.now ?? new Date();
   const featureOn = await campaignPagesOn();
@@ -228,6 +230,7 @@ export async function submitCampaignPage(input: {
       where: { id: page.id },
       data: { status: "in_review", submittedAt: now, creditId, lastRejection: Prisma.DbNull },
     });
+    if (input.onSubmit) await input.onSubmit(tx, page.id);
     await campaignAudit(tx, {
       actor: input.actorUserId,
       action: "submit",

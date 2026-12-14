@@ -57,3 +57,30 @@ export async function actionSaveCampaignPlan(formData: FormData) {
   revalidatePath("/pricing");
   redirect(`${PATH}?saved=${encodeURIComponent(planCode)}#plans`);
 }
+
+const LIST = "/admin/marketing/campaign-pages/list";
+
+export async function actionDecideCampaignReview(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const { decideReview } = await import("@/lib/campaign-pages/publish");
+  const outcome = text(formData, "outcome") === "approved" ? "approved" : "rejected";
+  const reasons = text(formData, "reasons")
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (outcome === "rejected" && reasons.length === 0) {
+    redirect(`${LIST}?error=${encodeURIComponent("Give at least one reason the owner can fix.")}`);
+  }
+  const result = await decideReview({ reviewId: text(formData, "reviewId"), outcome, reviewer: session.email, reasons });
+  revalidatePath(LIST);
+  redirect(result.ok ? `${LIST}?saved=${outcome}` : `${LIST}?error=${encodeURIComponent(result.message ?? "Nothing changed.")}`);
+}
+
+export async function actionTakedownCampaignPage(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const { setTakedown } = await import("@/lib/campaign-pages/publish");
+  const takenDown = text(formData, "takenDown") === "1";
+  await setTakedown({ pageId: text(formData, "pageId"), admin: session.email, takenDown, reason: text(formData, "reason") });
+  revalidatePath(LIST);
+  redirect(`${LIST}?filter=${takenDown ? "taken_down" : "all"}&saved=${takenDown ? "takedown" : "restored"}`);
+}

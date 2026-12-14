@@ -29,6 +29,9 @@ type Props = {
   readOnlyReason?: string;
   lastRejection?: string[];
   justSaved?: boolean;
+  reviewTargetMinutes: number;
+  submitError?: string;
+  canSubmit: boolean;
 };
 
 const field = "w-full rounded-xl border border-[#DCE2EF] bg-white px-3 py-2.5 text-sm text-indigo outline-none focus:border-violet focus:ring-2 focus:ring-violet/20";
@@ -272,16 +275,41 @@ export function CampaignEditor(props: Props) {
         </fieldset>
 
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-[#E6ECF7] bg-white/95 p-4 backdrop-blur">
-          <p id="campaign-save-status" ref={errorRef} tabIndex={-1} className="mr-auto text-sm outline-none" role="status">
-            {saveState && !saveState.ok ? <span className="font-semibold text-[#B42318]">{saveState.error}</span> : null}
-            {saveState?.ok || (props.justSaved && !saveState) ? <span className="font-semibold text-[#027A48]">Draft saved.</span> : null}
-          </p>
+          <div id="campaign-save-status" ref={errorRef} tabIndex={-1} className="mr-auto text-sm outline-none" role="status">
+            {saveState && !saveState.ok ? <p className="font-semibold text-[#B42318]">{saveState.error}</p> : null}
+            {!saveState && props.submitError ? <p className="font-semibold text-[#B42318]">{props.submitError}</p> : null}
+            {saveState?.issues?.length ? (
+              <ul className="mt-1 list-disc pl-5 text-[#B42318]">
+                {saveState.issues.map((issue) => (
+                  <li key={issue.field + issue.message}>{issue.message}</li>
+                ))}
+              </ul>
+            ) : null}
+            {saveState?.action === "buy_extra" || saveState?.action === "upgrade" ? (
+              <a href={props.audience === "business" ? "/business/plans" : "/billing"} className="font-semibold text-violet underline">
+                See plans
+              </a>
+            ) : null}
+            {saveState?.ok || (props.justSaved && !saveState && !props.submitError) ? <p className="font-semibold text-[#027A48]">Draft saved.</p> : null}
+            {props.canSubmit ? <p className="text-xs text-[#8A93A8]">Pages are reviewed before they go public, usually within {props.reviewTargetMinutes} minutes.</p> : null}
+          </div>
           <Link href={props.basePath} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#4E5872] hover:bg-[#F7F8FC]">
             Back to list
           </Link>
           <button type="submit" disabled={saving || readOnly} className="rounded-xl border border-[#C9CFE0] bg-white px-5 py-2.5 text-sm font-bold text-indigo hover:bg-[#F7F8FC] disabled:opacity-50">
             {saving ? "Saving…" : "Save draft"}
           </button>
+          {props.canSubmit ? (
+            <button
+              type="submit"
+              name="intent"
+              value="submit"
+              disabled={saving || readOnly}
+              className="rounded-xl bg-violet px-5 py-2.5 text-sm font-bold text-white hover:opacity-95 disabled:opacity-50"
+            >
+              {props.status === "draft" ? "Schedule page" : "Send changes for review"}
+            </button>
+          ) : null}
         </div>
       </form>
 
