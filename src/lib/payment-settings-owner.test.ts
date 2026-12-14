@@ -30,12 +30,8 @@ describe("payment settings owner", () => {
     assert.match(routes, /Add country route/);
     assert.match(routes, /Country groups/);
     assert.equal(routes.includes("holdingProviderCode"), false);
-    const popup = readFileSync("src/app/admin/payment-settings/route-version-panel.tsx", "utf8");
-    for (const label of ["Overview", "Account mapping", "Capabilities", "Verification", "Tax", "History"]) {
-      assert.match(popup, new RegExp(label));
-    }
-    assert.match(popup, /View route/);
-    assert.equal(popup.includes("mark ready"), false);
+    // Route versions drove no money and were retired from Country routes.
+    assert.equal(page.includes("RouteVersionPanel"), false);
   });
 
   it("keeps old payment admin paths on the matching section", () => {

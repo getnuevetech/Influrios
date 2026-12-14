@@ -48,6 +48,11 @@ describe("account chains", () => {
     assert.deepEqual(chainMissing(facts({ code: "mpesa", name: "M-Pesa" }), "DEAL"), ["M-Pesa has no Influrios account structure"]);
   });
 
+  it("takes money only through the gateway saved under its own code", () => {
+    const renamed = facts({ code: "stripe_collab", accounts: { SUBSCRIPTION: "acct_sub", OPERATIONS: "acct_ops", TAX: "acct_tax" } });
+    assert.deepEqual(chainMissing(renamed, "DEAL"), ['payments run only through the gateway with code "stripe"']);
+  });
+
   it("reports switches, keys, webhook and subscriptions", () => {
     const off = facts({ enabled: false, hasSecret: false, hasWebhook: false, takesSubscriptions: false });
     assert.deepEqual(chainMissing(off, "SUBSCRIPTION"), ["gateway is off", "API key not saved", "webhook secret not saved", "does not take subscriptions"]);

@@ -1255,3 +1255,20 @@ export async function moveOwnFunds(gateway: string, input: {
   }
   return { ok: false as const, error: `Moving funds on ${gateway} is not connected.` };
 }
+
+/** "sandbox" when the gateway runs on test keys or a demo account, otherwise "live" (or "rejected"). */
+export async function gatewayKeyMode(code: string): Promise<string> {
+  const gateway = code.trim().toLowerCase();
+  if (gateway === "stripe") {
+    const { stripeBillingMode } = await import("@/lib/stripe-admin");
+    const mode = await stripeBillingMode();
+    return mode === "sandbox" ? "sandbox" : mode === "live" ? "live" : "rejected";
+  }
+  if (gateway === "airwallex") {
+    const { loadAirwallexConfig, airwallexEnvironment } = await import("@/lib/providers/airwallex-config");
+    const settings = await loadAirwallexConfig();
+    if (!settings?.baseUrl) return "rejected";
+    return airwallexEnvironment(settings.baseUrl) === "sandbox" ? "sandbox" : "live";
+  }
+  return "rejected";
+}

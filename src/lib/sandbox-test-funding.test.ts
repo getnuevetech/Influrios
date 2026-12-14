@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { parseTestEmails, sandboxTestFundingAllowed } from "./launch-gate";
 
 const base = {
-  stripeMode: "sandbox",
+  gatewayMode: "sandbox",
   collectionProviderCode: "stripe",
   partyEmails: ["biz@example.com", "Creator@Example.com"],
   testEmails: ["biz@example.com", "creator@example.com"],
@@ -13,10 +13,13 @@ const base = {
 describe("test deals before launch", () => {
   it("allows funding only with Stripe test keys, Stripe collection, and every party listed", () => {
     assert.equal(sandboxTestFundingAllowed(base), true);
-    assert.equal(sandboxTestFundingAllowed({ ...base, stripeMode: "live" }), false);
-    assert.equal(sandboxTestFundingAllowed({ ...base, stripeMode: "rejected" }), false);
+    assert.equal(sandboxTestFundingAllowed({ ...base, gatewayMode: "live" }), false);
+    assert.equal(sandboxTestFundingAllowed({ ...base, gatewayMode: "rejected" }), false);
     assert.equal(sandboxTestFundingAllowed({ ...base, collectionProviderCode: "flutterwave" }), false);
     assert.equal(sandboxTestFundingAllowed({ ...base, collectionProviderCode: null }), false);
+    assert.equal(sandboxTestFundingAllowed({ ...base, collectionProviderCode: "airwallex" }), true);
+    assert.equal(sandboxTestFundingAllowed({ ...base, collectionProviderCode: "airwallex", gatewayMode: "live" }), false);
+    assert.equal(sandboxTestFundingAllowed({ ...base, collectionProviderCode: "stripe_collab" }), false);
     assert.equal(sandboxTestFundingAllowed({ ...base, testEmails: ["biz@example.com"] }), false);
     assert.equal(sandboxTestFundingAllowed({ ...base, testEmails: [] }), false);
     assert.equal(sandboxTestFundingAllowed({ ...base, partyEmails: [] }), false);

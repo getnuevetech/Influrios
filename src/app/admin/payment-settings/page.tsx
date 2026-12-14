@@ -16,7 +16,6 @@ import {
   type PaymentSettingsSection,
 } from "@/app/admin/payment-settings/owner";
 import { PaymentSwitchesPanel } from "@/app/admin/payment-switches/switches-panel";
-import { RouteVersionPanel } from "@/app/admin/payment-settings/route-version-panel";
 import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-panel";
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
@@ -128,7 +127,6 @@ export default async function PaymentSettingsPage({
               <RouteAuditPanel />
             </div>
           ) : null}
-          {canFinance ? <RouteVersionPanel routeId={typeof params.route === "string" ? params.route : undefined} routeTab={typeof params.routeTab === "string" ? params.routeTab : undefined} /> : null}
         </>
       ) : null}
       {section === "fees" ? (

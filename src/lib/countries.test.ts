@@ -33,7 +33,6 @@ describe("one country list for the whole app", () => {
     assert.equal(/placeholder="Search countries"/.test(place), false);
     assert.match(read("src/components/settings-editors.tsx"), /<CountrySelect name="country"/);
     assert.match(read("src/app/mentorship/page.tsx"), /<CountrySelect/);
-    assert.match(read("src/app/admin/payment-settings/route-draft-form.tsx"), /<CountrySelect name="countryCode" valueKind="code"/);
     assert.equal(/name="verifiedCountryCode"/.test(read("src/components/admin-accounts-ui.tsx")), false);
   });
 

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { CHAIN_GATEWAYS } from "@/lib/payment-flows";
 import {
   buildProviderStagingTrace,
   DEFAULT_DEFERRED_FUNDING,
@@ -34,13 +35,15 @@ export function parseTestEmails(raw: string | null | undefined): string[] {
  * collects through Stripe, and every party is on the admin's test-account list.
  */
 export function sandboxTestFundingAllowed(input: {
-  stripeMode: string;
+  /** The deal gateway's key mode: "sandbox" for test keys or a demo account. */
+  gatewayMode: string;
   collectionProviderCode: string | null | undefined;
   partyEmails: string[];
   testEmails: string[];
 }) {
-  if (input.stripeMode !== "sandbox") return false;
-  if (!(input.collectionProviderCode ?? "").toLowerCase().startsWith("stripe")) return false;
+  const code = (input.collectionProviderCode ?? "").trim().toLowerCase();
+  if (!(CHAIN_GATEWAYS as readonly string[]).includes(code)) return false;
+  if (input.gatewayMode !== "sandbox") return false;
   if (input.testEmails.length === 0 || input.partyEmails.length === 0) return false;
   const allowed = new Set(input.testEmails.map((email) => email.toLowerCase()));
   return input.partyEmails.every((email) => allowed.has(email.trim().toLowerCase()));

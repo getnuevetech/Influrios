@@ -179,15 +179,15 @@ export async function fundSignedAgreement(input: {
       : null,
   );
   if (liveFunding) {
-    // Before launch: Stripe test keys, Stripe collection, and only admin-listed test accounts.
+    // Before launch: the deal's gateway on its test keys, and only admin-listed test accounts.
     const { sandboxTestFundingAllowed } = await import("@/lib/launch-gate");
-    const { stripeBillingMode } = await import("@/lib/stripe-admin");
-    const corridor = terms.jurisdictionCode
-      ? await prisma.countryActivationCorridor.findUnique({ where: { countryCode: terms.jurisdictionCode } }).catch(() => null)
-      : null;
+    const { gatewayKeyMode } = await import("@/lib/providers");
+    const { resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+    const dealGateway = await resolveGatewayFor({ countryCode: terms.jurisdictionCode, flow: "DEAL" }).catch(() => null);
+    const dealCode = dealGateway?.ok ? dealGateway.code : null;
     const testDeal = sandboxTestFundingAllowed({
-      stripeMode: await stripeBillingMode().catch(() => "rejected"),
-      collectionProviderCode: corridor?.collectionProviderCode,
+      gatewayMode: dealCode ? await gatewayKeyMode(dealCode).catch(() => "rejected") : "rejected",
+      collectionProviderCode: dealCode,
       partyEmails: document.parties.map((party) => party.email),
       testEmails: gate?.sandboxTestEmails ?? [],
     });
