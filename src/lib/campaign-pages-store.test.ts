@@ -35,7 +35,7 @@ async function setPlan(code: string, audience: "creator" | "business", max: numb
     actor: "test",
     planCode: code,
     audience,
-    values: { enabled: max > 0, max, aiCopy: 0, aiImages: 0, extraPriceCents: 0 },
+    values: { enabled: max > 0, max, aiCopy: 0, aiImages: 0 },
   });
   invalidateEntitlementCache();
 }

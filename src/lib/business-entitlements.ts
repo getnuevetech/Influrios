@@ -26,7 +26,6 @@ export type BusinessEntitlements = {
   campaignPagesAiCopyMonthly: number;
   campaignPagesAiImageMonthly: number;
   /** Price of one extra page, in cents. 0 means extra pages are not for sale on this plan. */
-  campaignPageExtraPriceCents: number;
 };
 
 export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlements> = {
@@ -46,7 +45,6 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
-    campaignPageExtraPriceCents: 0,
   },
   BUSINESS_PRO: {
     shortlistMax: 100,
@@ -64,7 +62,6 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
-    campaignPageExtraPriceCents: 0,
   },
   AGENCY: {
     shortlistMax: 500,
@@ -82,7 +79,6 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
-    campaignPageExtraPriceCents: 0,
   },
 };
 
@@ -110,7 +106,6 @@ export const EMPTY_BUSINESS_ENTITLEMENTS: BusinessEntitlements = {
   campaignPagesMax: 0,
   campaignPagesAiCopyMonthly: 0,
   campaignPagesAiImageMonthly: 0,
-  campaignPageExtraPriceCents: 0,
 };
 
 const BUSINESS_INT_FIELDS = {
@@ -120,7 +115,6 @@ const BUSINESS_INT_FIELDS = {
   "business.campaign_pages.max": "campaignPagesMax",
   "business.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
   "business.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
-  "business.campaign_pages.extra_price_cents": "campaignPageExtraPriceCents",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
 
 const BUSINESS_BOOL_FIELDS = {
@@ -151,7 +145,6 @@ export const BUSINESS_FEATURE_KEYS = [
   "business.campaign_pages.max",
   "business.campaign_pages.ai_copy.monthly",
   "business.campaign_pages.ai_image.monthly",
-  "business.campaign_pages.extra_price_cents",
 ] as const;
 
 export type BusinessFeatureKey = (typeof BUSINESS_FEATURE_KEYS)[number];

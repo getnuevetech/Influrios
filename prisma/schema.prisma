@@ -4179,6 +4179,8 @@ model CampaignPageSettings {
   /// AI uses that come with each extra page, used after the plan's monthly ones.
   extraAiCopy         Int      @default(10)
   extraAiImages       Int      @default(5)
+  /// Price of one extra page in cents, the same on every plan. 0 means extra pages are not for sale.
+  extraPriceCents     Int      @default(0)
   /// Days an unused draft or AI image is kept before it is deleted.
   imageRetentionDays  Int      @default(30)
   /// Hosts a page's button may never link to, one per entry (for example "bad.example").

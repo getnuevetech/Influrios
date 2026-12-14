@@ -19,7 +19,7 @@ import {
   type Refusal,
 } from "@/lib/campaign-pages/capacity";
 import { effectiveCampaignPlan, type CampaignPlanValues } from "@/lib/campaign-pages/rules";
-import { campaignPagesOn } from "@/lib/campaign-pages/settings";
+import { campaignPagesOn, getCampaignPageSettings } from "@/lib/campaign-pages/settings";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -83,7 +83,6 @@ export async function campaignPlanFor(owner: Pick<CampaignOwner, "type" | "planC
       max: limits.campaignPagesMax,
       aiCopy: limits.campaignPagesAiCopyMonthly,
       aiImages: limits.campaignPagesAiImageMonthly,
-      extraPriceCents: limits.campaignPageExtraPriceCents,
     };
   } else {
     const limits = await entitlementsForPlan(owner.planCode);
@@ -92,10 +91,10 @@ export async function campaignPlanFor(owner: Pick<CampaignOwner, "type" | "planC
       max: limits.campaignPagesMax,
       aiCopy: limits.campaignPagesAiCopyMonthly,
       aiImages: limits.campaignPagesAiImageMonthly,
-      extraPriceCents: limits.campaignPageExtraPriceCents,
     };
   }
-  return effectiveCampaignPlan(values);
+  const settings = await getCampaignPageSettings();
+  return effectiveCampaignPlan(values, settings.extraPriceCents);
 }
 
 export async function campaignAudit(

@@ -31,8 +31,8 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
         <h1 className="font-display text-2xl font-bold text-indigo">Campaign pages</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Influencers and Business workspaces build public campaign pages, draft them with AI, share tracked links and see
-          what works. These settings apply to every account. Page limits, AI allowances and extra-page prices are set per
-          plan below and are also shown in <Link href="/admin/plans" className="text-violet underline">Edit Plan</Link>.
+          what works. These settings apply to every account, including the one extra page price. Page limits and AI
+          allowances are set per plan below and are also shown in <Link href="/admin/plans" className="text-violet underline">Edit Plan</Link>.
         </p>
       </div>
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved.</p> : null}
@@ -102,10 +102,24 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
         <section className="card-surface p-5">
           <h2 className="font-display text-lg font-bold text-indigo">Extra pages and images</h2>
           <p className="mt-1 text-sm text-muted">
-            An account at its plan limit can buy one more page. The price is set per plan below. Each extra page covers one run
-            and brings its own AI uses.
+            An account at its plan limit can buy one more page, at the same price on every plan that includes Campaign Pages.
+            Each extra page covers one run and brings its own AI uses.
           </p>
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-sm font-semibold text-indigo">
+              Extra page price (USD)
+              <input
+                name="extraPrice"
+                inputMode="decimal"
+                defaultValue={centsToDollarsInput(settings.extraPriceCents)}
+                placeholder="Not for sale"
+                disabled={!canEdit}
+                className={field}
+              />
+              <span className="mt-1 block text-xs font-normal text-muted">
+                One price for all plans. Leave blank to stop selling extra pages. Price above AI cost: one AI image is about $0.05.
+              </span>
+            </label>
             {(["extraMaxRunDays", "extraAiCopy", "extraAiImages", "imageRetentionDays"] as const).map((key) => (
               <label key={key} className="text-sm font-semibold text-indigo">
                 {CAMPAIGN_SETTING_LIMITS[key].label}
@@ -149,8 +163,8 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
         <h2 className="font-display text-lg font-bold text-indigo">Plans and prices</h2>
         <p className="mt-1 text-sm text-muted">
           A plan offers Campaign Pages when it is ticked and its page limit is 1 or more. AI counts of 0 turn that AI off for the
-          plan. A blank price means extra pages are not for sale on that plan. Pricing and Billing show these values while the
-          master switch is on. Price extra pages above their AI cost: one AI image costs about $0.05.
+          plan. The extra page price is set once above for every plan. Pricing and Billing show these values while the master
+          switch is on.
         </p>
         {groups.map((group) => (
           <div key={group.audience} className="mt-5">
@@ -167,14 +181,13 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                       <th className="py-2 pr-3 text-right font-semibold">Pages live or scheduled</th>
                       <th className="py-2 pr-3 text-right font-semibold">AI drafts a month</th>
                       <th className="py-2 pr-3 text-right font-semibold">AI images a month</th>
-                      <th className="py-2 pr-3 text-right font-semibold">Extra page ($)</th>
                       <th className="py-2 pr-3 font-semibold">Members see</th>
                       <th className="py-2 font-semibold" />
                     </tr>
                   </thead>
                   <tbody>
                     {group.rows.map((row) => {
-                      const effective = effectiveCampaignPlan(row.values);
+                      const effective = effectiveCampaignPlan(row.values, settings.extraPriceCents);
                       const formId = `plan-${row.code}`;
                       return (
                         <tr key={row.code} className="border-t border-[#EEF2FF] align-middle">
@@ -201,9 +214,6 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                           </td>
                           <td className="py-2 pr-3 text-right">
                             <input form={formId} name="aiImages" inputMode="numeric" defaultValue={row.values.aiImages} disabled={!canEdit} className={cellInput} aria-label={`AI images for ${row.name}`} />
-                          </td>
-                          <td className="py-2 pr-3 text-right">
-                            <input form={formId} name="extraPrice" inputMode="decimal" defaultValue={centsToDollarsInput(row.values.extraPriceCents)} placeholder="Not for sale" disabled={!canEdit} className={`${cellInput} w-24`} aria-label={`Extra page price for ${row.name}`} />
                           </td>
                           <td className="py-2 pr-3 text-xs text-muted">
                             {effective.available ? (

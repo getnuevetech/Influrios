@@ -28,8 +28,11 @@ test("buying an extra page: checkout, one credit per payment, used at the limit"
     await ensureLaunchEntitlements();
     const before = await prisma.campaignPageSettings.findUnique({ where: { id: "default" } });
     await saveCampaignPageSettings({ ...(before ?? {}), enabled: true, extraAiCopy: 4, extraAiImages: 2, extraMaxRunDays: 14 }, "test");
+    // The extra page price is one admin setting for every plan.
     const setPlan = async (extraPriceCents: number) => {
-      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: true, max: 1, aiCopy: 0, aiImages: 0, extraPriceCents } });
+      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: true, max: 1, aiCopy: 0, aiImages: 0 } });
+      const current = await prisma.campaignPageSettings.findUnique({ where: { id: "default" } });
+      await saveCampaignPageSettings({ ...(current ?? {}), extraPriceCents }, "test");
       invalidateEntitlementCache();
     };
     await setPlan(0);
@@ -43,7 +46,7 @@ test("buying an extra page: checkout, one credit per payment, used at the limit"
         return { ok: true as const, id: `cs_test_${stamp}`, url: "https://checkout.stripe.test/pay" };
       };
 
-      // No price on the plan: nothing to buy.
+      // No extra page price set: nothing to buy.
       assert.equal(await extraPageOffer(owner), null);
       assert.equal((await startExtraPagePurchase({ owner, actorUserId: user.id, returnUrl: "https://x.test/creator/campaign-pages", open })).ok, false);
       assert.equal(opened.length, 0);
@@ -89,7 +92,7 @@ test("buying an extra page: checkout, one credit per payment, used at the limit"
       await prisma.campaignPage.deleteMany({ where: { creatorUserId: user.id } });
       await prisma.campaignPageCredit.deleteMany({ where: { creatorUserId: user.id } });
       await prisma.user.delete({ where: { id: user.id } });
-      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: false, max: 0, aiCopy: 0, aiImages: 0, extraPriceCents: 0 } });
+      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: false, max: 0, aiCopy: 0, aiImages: 0 } });
       await saveCampaignPageSettings({ ...(before ?? {}), enabled: before?.enabled ?? false }, "test");
     }
   });

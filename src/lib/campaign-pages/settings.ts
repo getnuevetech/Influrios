@@ -77,7 +77,6 @@ export async function listCampaignPlanRows(): Promise<CampaignPlanRow[]> {
         max: int(keys.max),
         aiCopy: int(keys.aiCopy),
         aiImages: int(keys.aiImages),
-        extraPriceCents: int(keys.extraPrice),
       },
     };
   });
@@ -97,7 +96,6 @@ export async function saveCampaignPlanRow(input: { actor: string; planCode: stri
     { featureKey: keys.max, enabled: true, limitInt: input.values.max },
     { featureKey: keys.aiCopy, enabled: true, limitInt: input.values.aiCopy },
     { featureKey: keys.aiImages, enabled: true, limitInt: input.values.aiImages },
-    { featureKey: keys.extraPrice, enabled: true, limitInt: input.values.extraPriceCents },
   ];
   for (const write of writes) {
     const current = plan.features.find((feature) => feature.featureKey === write.featureKey);

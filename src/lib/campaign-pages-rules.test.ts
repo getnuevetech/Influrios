@@ -12,8 +12,10 @@ import {
   hostIsBlocked,
   isCampaignPlanKey,
   parseCampaignSettings,
+  parseExtraPrice,
   parsePlanTableRow,
 } from "./campaign-pages/rules";
+import { BUSINESS_FEATURE_KEYS } from "./business-entitlements";
 import { EDITABLE_FEATURE_KEYS, getEntitlements, limitsToFeatureRows } from "./entitlements";
 import { presentFeature } from "./plan-presentation";
 
@@ -75,12 +77,13 @@ test("every plan launches with Campaign Pages off", () => {
 });
 
 test("a plan without pages gives no AI or extras", () => {
-  const off = effectiveCampaignPlan({ enabled: false, max: 3, aiCopy: 10, aiImages: 5, extraPriceCents: 500 });
+  const off = effectiveCampaignPlan({ enabled: false, max: 3, aiCopy: 10, aiImages: 5 }, 500);
   assert.equal(off.available, false);
   assert.equal(off.aiCopy, 0);
   assert.equal(off.extraPriceCents, 0);
-  const on = effectiveCampaignPlan({ enabled: true, max: 3, aiCopy: 10, aiImages: 5, extraPriceCents: 500 });
+  const on = effectiveCampaignPlan({ enabled: true, max: 3, aiCopy: 10, aiImages: 5 }, 500);
   assert.equal(on.available, true);
+  assert.equal(on.extraPriceCents, 500, "the one global price applies to every plan with pages");
   assert.equal(on.aiImages, 5);
 });
 
@@ -97,17 +100,22 @@ test("dollar prices become cents", () => {
 });
 
 test("plan table rows are checked", () => {
-  const ok = parsePlanTableRow({ enabled: "on", max: "3", aiCopy: "20", aiImages: "", extraPrice: "4.99" });
-  assert.deepEqual(ok, { ok: true, values: { enabled: true, max: 3, aiCopy: 20, aiImages: 0, extraPriceCents: 499 } });
-  const noLimit = parsePlanTableRow({ enabled: "on", max: "0", aiCopy: "", aiImages: "", extraPrice: "" });
+  const ok = parsePlanTableRow({ enabled: "on", max: "3", aiCopy: "20", aiImages: "" });
+  assert.deepEqual(ok, { ok: true, values: { enabled: true, max: 3, aiCopy: 20, aiImages: 0 } });
+  const noLimit = parsePlanTableRow({ enabled: "on", max: "0", aiCopy: "", aiImages: "" });
   assert.equal(noLimit.ok, false);
-  const bad = parsePlanTableRow({ enabled: "", max: "2.5", aiCopy: "", aiImages: "", extraPrice: "" });
+  const bad = parsePlanTableRow({ enabled: "", max: "2.5", aiCopy: "", aiImages: "" });
   assert.equal(bad.ok, false);
-  const pricey = parsePlanTableRow({ enabled: "", max: "", aiCopy: "", aiImages: "", extraPrice: "20000" });
-  assert.equal(pricey.ok, false);
 });
 
-test("the extra page price reads as dollars on plan pages", () => {
-  const line = presentFeature("card.campaign_pages.extra_price_cents", { featureKey: "card.campaign_pages.extra_price_cents", enabled: true, limitInt: 499, valueText: null });
-  assert.ok(line && /\$4\.99/.test(JSON.stringify(line)), JSON.stringify(line));
+test("the extra page price is one setting, not a plan feature", () => {
+  assert.deepEqual(parseExtraPrice("4.99"), { ok: true, cents: 499 });
+  assert.deepEqual(parseExtraPrice(""), { ok: true, cents: 0 });
+  assert.equal(parseExtraPrice("20000").ok, false);
+  assert.equal(parseExtraPrice("free").ok, false);
+  assert.equal(parseCampaignSettings({ extraPriceCents: 499 }).extraPriceCents, 499);
+  assert.equal(parseCampaignSettings({ extraPriceCents: -5 }).extraPriceCents, 0);
+  assert.equal(parseCampaignSettings({}).extraPriceCents, 0);
+  for (const key of [...EDITABLE_FEATURE_KEYS, ...BUSINESS_FEATURE_KEYS]) assert.equal(key.includes("extra_price"), false, key);
+  assert.equal(presentFeature("card.campaign_pages.extra_price_cents", { featureKey: "card.campaign_pages.extra_price_cents", enabled: true, limitInt: 499, valueText: null }).included, false);
 });

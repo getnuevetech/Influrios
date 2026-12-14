@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
-import { parsePlanTableRow } from "@/lib/campaign-pages/rules";
+import { parseExtraPrice, parsePlanTableRow } from "@/lib/campaign-pages/rules";
 import { saveCampaignPageSettings, saveCampaignPlanRow } from "@/lib/campaign-pages/settings";
 
 const PATH = "/admin/marketing/campaign-pages";
@@ -14,6 +14,8 @@ function text(formData: FormData, key: string) {
 
 export async function actionSaveCampaignSettings(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
+  const extraPrice = parseExtraPrice(text(formData, "extraPrice"));
+  if (!extraPrice.ok) redirect(`${PATH}?error=${encodeURIComponent(`${extraPrice.error} Nothing changed.`)}`);
   try {
     await saveCampaignPageSettings(
       {
@@ -23,6 +25,7 @@ export async function actionSaveCampaignSettings(formData: FormData) {
         extraMaxRunDays: text(formData, "extraMaxRunDays"),
         extraAiCopy: text(formData, "extraAiCopy"),
         extraAiImages: text(formData, "extraAiImages"),
+        extraPriceCents: extraPrice.cents,
         imageRetentionDays: text(formData, "imageRetentionDays"),
         blockedHosts: text(formData, "blockedHosts"),
       },
@@ -45,7 +48,6 @@ export async function actionSaveCampaignPlan(formData: FormData) {
     max: text(formData, "max"),
     aiCopy: text(formData, "aiCopy"),
     aiImages: text(formData, "aiImages"),
-    extraPrice: text(formData, "extraPrice"),
   });
   if (!parsed.ok) redirect(`${PATH}?error=${encodeURIComponent(`${planCode}: ${parsed.error}`)}#plans`);
   try {

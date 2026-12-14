@@ -35,9 +35,9 @@ test("hardening: image retention, refunds, downgrade, cancel, expiry and the mas
   await withCampaignTestLock(async () => {
     await ensureLaunchEntitlements();
     const before = await prisma.campaignPageSettings.findUnique({ where: { id: "default" } });
-    await saveCampaignPageSettings({ ...(before ?? {}), enabled: true, imageRetentionDays: 30 }, "test");
+    await saveCampaignPageSettings({ ...(before ?? {}), enabled: true, imageRetentionDays: 30, extraPriceCents: 500 }, "test");
     const setPlan = async (values: { enabled: boolean; max: number }) => {
-      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { ...values, aiCopy: 0, aiImages: 0, extraPriceCents: 500 } });
+      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { ...values, aiCopy: 0, aiImages: 0 } });
       invalidateEntitlementCache();
     };
     await setPlan({ enabled: true, max: 2 });
@@ -146,7 +146,7 @@ test("hardening: image retention, refunds, downgrade, cancel, expiry and the mas
       await prisma.campaignPageAsset.deleteMany({ where: { creatorUserId: user.id } });
       await prisma.campaignPageCredit.deleteMany({ where: { creatorUserId: user.id } });
       await prisma.user.delete({ where: { id: user.id } });
-      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: false, max: 0, aiCopy: 0, aiImages: 0, extraPriceCents: 0 } });
+      await saveCampaignPlanRow({ actor: "test", planCode: "PLUS", audience: "creator", values: { enabled: false, max: 0, aiCopy: 0, aiImages: 0 } });
       await saveCampaignPageSettings({ ...(before ?? {}), enabled: before?.enabled ?? false }, "test");
     }
   });

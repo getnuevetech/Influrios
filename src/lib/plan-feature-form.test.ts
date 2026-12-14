@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { BUSINESS_FEATURE_KEYS } from "@/lib/business-entitlements";
-import { EDITABLE_FEATURE_KEYS, PLAN_LIMIT_MAX, PRICE_CENTS_MAX } from "@/lib/entitlements";
+import { EDITABLE_FEATURE_KEYS, PLAN_LIMIT_MAX } from "@/lib/entitlements";
 import {
   changedPlanFeatures,
   featureLimitMax,
@@ -53,11 +53,10 @@ describe("plan feature form", () => {
     assert.match(parsed.errors[planFeatureField("card.shortlink.max")]!, /0 to 10,000/);
   });
 
-  it("lets price keys go up to the price cap", () => {
-    assert.equal(featureLimitMax("card.campaign_pages.extra_price_cents"), PRICE_CENTS_MAX);
-    const parsed = parsePlanFeatureForm(form({ "card.campaign_pages.extra_price_cents": "50000" }), ["card.campaign_pages.extra_price_cents"]);
-    assert.deepEqual(parsed.errors, {});
-    assert.equal(parsed.values[0]?.limitInt, 50000);
+  it("has no per-plan extra page price (it is one Campaign Pages setting)", () => {
+    assert.equal(featureLimitMax(), PLAN_LIMIT_MAX);
+    const parsed = parsePlanFeatureForm(form({ "card.campaign_pages.extra_price_cents": "500" }), ["card.campaign_pages.extra_price_cents"]);
+    assert.deepEqual(parsed.values, []);
   });
 
   it("writes only rows whose value changed, and nothing for an untouched missing row", () => {
