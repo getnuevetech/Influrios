@@ -129,7 +129,7 @@ export function PlanFeatureTable({
                               name={name}
                               type="number"
                               min={0}
-                              max={featureLimitMax(feature.key)}
+                              max={featureLimitMax()}
                               step={1}
                               inputMode="numeric"
                               defaultValue={cell.limitInt ?? 0}

@@ -34,7 +34,6 @@ export type EntitlementLimits = {
   /** AI images per calendar month. 0 means AI images are off. */
   campaignPagesAiImageMonthly: number;
   /** Price of one extra page, in cents. 0 means extra pages are not for sale on this plan. */
-  campaignPageExtraPriceCents: number;
 };
 
 export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
@@ -61,7 +60,6 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
-    campaignPageExtraPriceCents: 0,
   },
   PLUS: {
     specialtiesMax: 3,
@@ -86,7 +84,6 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
-    campaignPageExtraPriceCents: 0,
   },
   PRO: {
     specialtiesMax: 8,
@@ -111,7 +108,6 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
-    campaignPageExtraPriceCents: 0,
   },
 };
 
@@ -139,7 +135,6 @@ export const EMPTY_ENTITLEMENTS: EntitlementLimits = {
   campaignPagesMax: 0,
   campaignPagesAiCopyMonthly: 0,
   campaignPagesAiImageMonthly: 0,
-  campaignPageExtraPriceCents: 0,
 };
 
 /** Launch-default fallback when the database catalog is empty or unreachable. */
@@ -200,7 +195,6 @@ const INT_FIELDS = {
   "card.campaign_pages.max": "campaignPagesMax",
   "card.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
   "card.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
-  "card.campaign_pages.extra_price_cents": "campaignPageExtraPriceCents",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const BOOL_FIELDS = {
@@ -252,16 +246,7 @@ export const EDITABLE_FEATURE_KEYS = [
   "card.campaign_pages.max",
   "card.campaign_pages.ai_copy.monthly",
   "card.campaign_pages.ai_image.monthly",
-  "card.campaign_pages.extra_price_cents",
 ] as const;
-
-/** Plan keys that hold a price in cents. They may go above PLAN_LIMIT_MAX. */
-export const PRICE_FEATURE_KEYS = ["card.campaign_pages.extra_price_cents", "business.campaign_pages.extra_price_cents"] as const;
-export const PRICE_CENTS_MAX = 1_000_000;
-
-export function isPriceFeatureKey(key: string) {
-  return (PRICE_FEATURE_KEYS as readonly string[]).includes(key);
-}
 
 export type EditableFeatureKey = (typeof EDITABLE_FEATURE_KEYS)[number];
 

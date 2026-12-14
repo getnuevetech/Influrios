@@ -1,4 +1,4 @@
-import { PLAN_LIMIT_MAX, PRICE_CENTS_MAX, isPriceFeatureKey } from "@/lib/entitlements";
+import { PLAN_LIMIT_MAX } from "@/lib/entitlements";
 import { PLAN_FEATURE_META, type PlanFeatureValue } from "@/lib/plan-presentation";
 
 /**
@@ -24,8 +24,8 @@ export type FieldErrors = Record<string, string>;
 
 type FormLike = { get(name: string): FormDataEntryValue | null };
 
-export function featureLimitMax(key: string) {
-  return isPriceFeatureKey(key) ? PRICE_CENTS_MAX : PLAN_LIMIT_MAX;
+export function featureLimitMax() {
+  return PLAN_LIMIT_MAX;
 }
 
 /** Read and validate every feature of a plan. Errors are keyed by the feature's field name. */
@@ -43,7 +43,7 @@ export function parsePlanFeatureForm(form: FormLike, keys: readonly string[], pl
     }
     const text = String(raw ?? "").trim();
     if (meta.kind === "int") {
-      const max = featureLimitMax(key);
+      const max = featureLimitMax();
       if (!text) {
         errors[field] = "Enter a number. Use 0 for none.";
         continue;

@@ -51,11 +51,6 @@ export const PLAN_FEATURE_META: Record<
   },
   "card.campaign_pages.ai_copy.monthly": { label: "AI campaign drafts per month", kind: "int", hint: "0 turns AI copy off for this plan." },
   "card.campaign_pages.ai_image.monthly": { label: "AI campaign images per month", kind: "int", hint: "0 turns AI images off for this plan." },
-  "card.campaign_pages.extra_price_cents": {
-    label: "Extra campaign page",
-    kind: "int",
-    hint: "Price of one extra page, in cents (500 = $5.00). 0 means extra pages are not for sale on this plan.",
-  },
   "business.shortlist.max": { label: "Shortlist size", kind: "int" },
   "business.inquiry.max": { label: "Inquiries per month", kind: "int" },
   "business.team_seats.max": { label: "Team seats", kind: "int" },
@@ -75,11 +70,6 @@ export const PLAN_FEATURE_META: Record<
   },
   "business.campaign_pages.ai_copy.monthly": { label: "AI campaign drafts per month", kind: "int", hint: "0 turns AI copy off for this plan." },
   "business.campaign_pages.ai_image.monthly": { label: "AI campaign images per month", kind: "int", hint: "0 turns AI images off for this plan." },
-  "business.campaign_pages.extra_price_cents": {
-    label: "Extra campaign page",
-    kind: "int",
-    hint: "Price of one extra page, in cents (500 = $5.00). 0 means extra pages are not for sale on this plan.",
-  },
 };
 
 export type PlanFeatureValue = {
@@ -120,18 +110,9 @@ export function centsLabel(cents: number): string {
   return `$${dollars.toFixed(Number.isInteger(dollars) ? 0 : 2)}`;
 }
 
-/** Keys whose number is a price in cents. */
-export function isPriceKey(key: string) {
-  return key.endsWith(".campaign_pages.extra_price_cents");
-}
-
 export function presentFeature(key: string, row: PlanFeatureValue | undefined): PresentedFeature {
   const meta = PLAN_FEATURE_META[key];
   if (!meta || !row) return { included: false, text: "" };
-  if (isPriceKey(key)) {
-    const cents = typeof row.limitInt === "number" && Number.isFinite(row.limitInt) ? Math.round(row.limitInt) : 0;
-    return cents > 0 ? { included: true, text: `${centsLabel(cents)} each` } : { included: false, text: "" };
-  }
   if (meta.kind === "bool") return row.enabled ? { included: true, text: "Included" } : { included: false, text: "" };
   if (meta.kind === "int") {
     const limit = typeof row.limitInt === "number" && Number.isFinite(row.limitInt) ? Math.round(row.limitInt) : 0;
@@ -167,7 +148,6 @@ export function highlightLine(key: string, row: PlanFeatureValue | undefined): s
   const label = PLAN_FEATURE_META[key]?.label;
   if (!label) return null;
   if (cell.text === "Included") return label;
-  if (isPriceKey(key)) return `Extra campaign pages ${cell.text}`;
   if (/^\d+$/.test(cell.text)) {
     const count = Number(cell.text);
     return COUNT_LINE[key]?.(count) ?? `${count} ${label.toLowerCase()}`;

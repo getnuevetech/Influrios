@@ -12,6 +12,8 @@ export type CampaignPageSettingsValues = {
   extraMaxRunDays: number;
   extraAiCopy: number;
   extraAiImages: number;
+  /** Price of one extra page in cents, the same for every plan. 0 means extra pages are not for sale. */
+  extraPriceCents: number;
   imageRetentionDays: number;
   blockedHosts: string[];
 };
@@ -23,6 +25,7 @@ export const CAMPAIGN_PAGE_DEFAULTS: CampaignPageSettingsValues = {
   extraMaxRunDays: 30,
   extraAiCopy: 10,
   extraAiImages: 5,
+  extraPriceCents: 0,
   imageRetentionDays: 30,
   blockedHosts: [],
 };
@@ -43,6 +46,23 @@ function whole(value: unknown, key: NumberKey): number {
   const n = Number(text);
   if (!text || !Number.isFinite(n)) return CAMPAIGN_PAGE_DEFAULTS[key];
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/** The highest extra page price, in cents ($10,000). */
+export const EXTRA_PRICE_CENTS_MAX = 1_000_000;
+
+function storedCents(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(String(value ?? "").trim());
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(EXTRA_PRICE_CENTS_MAX, Math.round(n));
+}
+
+/** The extra page price as typed by an admin, in dollars. Blank is 0 (not for sale). */
+export function parseExtraPrice(value: unknown): { ok: true; cents: number } | { ok: false; error: string } {
+  const cents = dollarsToCents(value);
+  if (cents === null) return { ok: false, error: "Enter the extra page price in dollars, for example 5 or 4.99." };
+  if (cents > EXTRA_PRICE_CENTS_MAX) return { ok: false, error: "The extra page price must be $10,000 or less." };
+  return { ok: true, cents };
 }
 
 /** A host as typed by an admin: "https://Bad.Example/path" becomes "bad.example". Junk is dropped. */
@@ -69,6 +89,7 @@ export function parseCampaignSettings(input: Record<string, unknown> | null | un
     extraMaxRunDays: whole(raw.extraMaxRunDays, "extraMaxRunDays"),
     extraAiCopy: whole(raw.extraAiCopy, "extraAiCopy"),
     extraAiImages: whole(raw.extraAiImages, "extraAiImages"),
+    extraPriceCents: storedCents(raw.extraPriceCents),
     imageRetentionDays: whole(raw.imageRetentionDays, "imageRetentionDays"),
     blockedHosts: cleanHostList(raw.blockedHosts),
   };
@@ -89,7 +110,6 @@ export function campaignPlanKeys(audience: "creator" | "business") {
     max: `${prefix}.campaign_pages.max`,
     aiCopy: `${prefix}.campaign_pages.ai_copy.monthly`,
     aiImages: `${prefix}.campaign_pages.ai_image.monthly`,
-    extraPrice: `${prefix}.campaign_pages.extra_price_cents`,
   } as const;
 }
 
@@ -102,21 +122,24 @@ export type CampaignPlanValues = {
   max: number;
   aiCopy: number;
   aiImages: number;
-  extraPriceCents: number;
 };
 
 /**
  * What a plan actually allows. Pages need the switch on and a limit above 0; AI and extra pages need pages.
  * So an AI count left on a plan without pages never gives AI, and nothing needs two saves to stay consistent.
+ * The extra page price is one admin setting for every plan; it applies only where the plan has pages.
  */
-export function effectiveCampaignPlan(values: CampaignPlanValues): CampaignPlanValues & { available: boolean } {
+export function effectiveCampaignPlan(
+  values: CampaignPlanValues,
+  extraPriceCents = 0,
+): CampaignPlanValues & { available: boolean; extraPriceCents: number } {
   const available = values.enabled && values.max > 0;
   return {
     enabled: values.enabled,
     max: available ? values.max : 0,
     aiCopy: available ? values.aiCopy : 0,
     aiImages: available ? values.aiImages : 0,
-    extraPriceCents: available ? values.extraPriceCents : 0,
+    extraPriceCents: available ? Math.max(0, extraPriceCents) : 0,
     available,
   };
 }
@@ -140,7 +163,6 @@ export type PlanTableInput = {
   max: unknown;
   aiCopy: unknown;
   aiImages: unknown;
-  extraPrice: unknown;
 };
 
 /** One row of the plans-and-prices table, checked. Returns an error the admin can fix, or the values. */
@@ -157,13 +179,10 @@ export function parsePlanTableRow(input: PlanTableInput): { ok: true; values: Ca
   const aiCopy = count(input.aiCopy, "AI drafts per month", 10_000);
   const aiImages = count(input.aiImages, "AI images per month", 10_000);
   for (const value of [max, aiCopy, aiImages]) if (typeof value === "string") return { ok: false, error: value };
-  const extraPriceCents = dollarsToCents(input.extraPrice);
-  if (extraPriceCents === null) return { ok: false, error: "Enter the extra page price in dollars, for example 5 or 4.99." };
-  if (extraPriceCents > 1_000_000) return { ok: false, error: "The extra page price must be $10,000 or less." };
   const enabled = input.enabled === true || input.enabled === "1" || input.enabled === "on";
   if (enabled && max === 0) return { ok: false, error: "A plan with Campaign Pages on needs a page limit of 1 or more." };
   return {
     ok: true,
-    values: { enabled, max: max as number, aiCopy: aiCopy as number, aiImages: aiImages as number, extraPriceCents },
+    values: { enabled, max: max as number, aiCopy: aiCopy as number, aiImages: aiImages as number },
   };
 }
