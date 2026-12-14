@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { collaborationMoveAllowed } from "@/lib/collaboration-access";
 import { prisma } from "@/lib/db";
 import { getDirectoryCreator } from "@/lib/directory";
-import { creatorPlanLadder, entitlementsForPlan } from "@/lib/entitlements-db";
+import { creatorPlanLadder, entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import {
   LAUNCH_PLAN_LADDER,
   storedCreatorPlan,
@@ -151,7 +151,7 @@ export async function countCountedProposals(initiatorSlug: string, windowDays: n
 export async function proposalUsage(initiatorSlug: string, plan: string) {
   const [settings, limits, ladder] = await Promise.all([
     getCollaborationSettings(),
-    entitlementsForPlan(plan),
+    entitlementsForCreatorSlug(initiatorSlug, plan),
     creatorPlanLadder(),
   ]);
   const used = await countCountedProposals(initiatorSlug, settings.windowDays);

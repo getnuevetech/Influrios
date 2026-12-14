@@ -255,10 +255,10 @@ export async function assertOpeningAllowance(workspaceId: string, now = new Date
 }
 
 export async function openingAllowanceFor(workspaceId: string, now = new Date()): Promise<{ used: number; limit: number } | null> {
-  const ws = await prisma.businessWorkspace.findUnique({ where: { id: workspaceId }, select: { plan: true } });
+  const ws = await prisma.businessWorkspace.findUnique({ where: { id: workspaceId }, select: { plan: true, ownerUserId: true } });
   if (!ws) return null;
-  const { businessEntitlementsForPlan } = await import("@/lib/entitlements-db");
-  const limits = await businessEntitlementsForPlan(ws.plan);
+  const { businessEntitlementsForWorkspace } = await import("@/lib/entitlements-db");
+  const limits = await businessEntitlementsForWorkspace(ws);
   const used = await prisma.marketplaceBusinessRequest.count({ where: { workspaceId, publishedAt: { gte: monthStartUtc(now) } } });
   return { used, limit: limits.openingsMonthly };
 }

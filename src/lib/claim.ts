@@ -5,7 +5,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import { requireAuthSecret } from "@/lib/app-secret";
 import { decideCount, normalizePlanCode, planLabel, storedCreatorPlan } from "@/lib/entitlements";
-import { creatorPlanLadder, entitlementsForPlan } from "@/lib/entitlements-db";
+import { creatorPlanLadder, entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import { prisma } from "@/lib/db";
 import {
   advanceClaimStage,
@@ -1040,7 +1040,7 @@ export async function addDraftSocial(draftId: string, social: SeedSocial): Promi
   const draft = await getDraft(draftId);
   if (!draft) throw new Error("Draft not found");
   const plan = storedCreatorPlan(draft.planTier);
-  const limits = await entitlementsForPlan(plan);
+  const limits = await entitlementsForCreatorSlug(draft.slug, plan);
   const decision = secondSocialDecision(draft.socials.length, limits, plan, await creatorPlanLadder());
   if (!decision.ok) {
     const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
@@ -1149,7 +1149,7 @@ export async function updateDraftProfile(
   const countryReview = await heldCountryReview(draft, patch);
   if (patch.specialties) {
     const plan = storedCreatorPlan(draft.planTier);
-    const limits = await entitlementsForPlan(plan);
+    const limits = await entitlementsForCreatorSlug(draft.slug, plan);
     const decision = decideCount(limits, "specialtiesMax", patch.specialties.length, plan, await creatorPlanLadder());
     if (!decision.ok) {
       const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";

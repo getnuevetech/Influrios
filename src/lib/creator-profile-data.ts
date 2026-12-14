@@ -3,7 +3,7 @@ import { classifyProfileTopics } from "@/lib/ai-runtime";
 import { completenessFor, getCreatorSessionDraft } from "@/lib/claim";
 import { getDirectory } from "@/lib/directory";
 import { COMMERCIAL_MODE, CONTENT_STYLE, listDiscoveryFacets } from "@/lib/discovery-facets";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import { getInfluencerIdentity } from "@/lib/landing-pages";
 import { listFundingsForCreator, marketplaceConfig } from "@/lib/marketplace-ledger";
 import { getCreatorOptIn, listIntrosForCreator } from "@/lib/managed-matching";
@@ -58,7 +58,7 @@ export async function loadCreatorProfileBundle() {
 
   const social = await socialConnectState(draft.slug).catch(() => null);
   const planCode = draft.planTier || "STARTER";
-  const linkLimits = await entitlementsForPlan(planCode).catch(() => null);
+  const linkLimits = await entitlementsForCreatorSlug(draft.slug, planCode).catch(() => null);
   const shortLink =
     draft.stage === "published" ? await ensureCreatorShortLink(draft.slug).catch(() => null) : null;
   const shortHost = await primaryShortHost().catch(() => "inflr.me");

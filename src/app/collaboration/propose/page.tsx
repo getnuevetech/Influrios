@@ -10,7 +10,7 @@ import {
   proposalUsage,
 } from "@/lib/collaborations";
 import { storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import { scoreCreatorPair } from "@/lib/matching";
 import { getDirectoryCreator } from "@/lib/directory";
 import { consumeGuestQuota } from "@/lib/guest-usage";
@@ -42,7 +42,7 @@ async function submitProposal(formData: FormData) {
   const plan = initiator ? storedCreatorPlan(initiator.planTier) : "STARTER";
   const viewerPlan = viewer ? storedCreatorPlan(viewer.planTier) : plan;
   if (viewer && viewer.slug !== initiator?.slug) {
-    const viewerLimits = await entitlementsForPlan(viewerPlan);
+    const viewerLimits = await entitlementsForCreatorSlug(viewer.slug, viewerPlan);
     if (viewerLimits.proposalsMax <= 0) {
       redirect(`${returnTo}&error=${encodeURIComponent("Sending proposals is off for this plan. Upgrade your plan to send more.")}`);
     }
@@ -127,7 +127,7 @@ export default async function ProposeCollaborationPage({ searchParams }: Props) 
     dbError = true;
   }
 
-  const viewerBlocked = viewerPlan !== plan ? (await entitlementsForPlan(viewerPlan)).proposalsMax <= 0 : false;
+  const viewerBlocked = viewerPlan !== plan ? (await entitlementsForCreatorSlug(from.slug, viewerPlan)).proposalsMax <= 0 : false;
   if (viewerBlocked || (usage && usage.limits.proposalsMax <= 0)) {
     const denied =
       usage && !usage.decision.ok
