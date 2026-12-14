@@ -1,0 +1,395 @@
+"use client";
+
+import Link from "next/link";
+import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
+
+import { actionSaveCampaignDraft, actionUploadCampaignImage, type DraftState, type UploadState } from "@/components/campaign-pages/actions";
+import { CampaignPageView } from "@/components/campaign-pages/page-view";
+import {
+  CAMPAIGN_GOALS,
+  CAMPAIGN_TEMPLATES,
+  CONTENT_LIMITS,
+  suggestPageCode,
+  type CampaignContent,
+} from "@/lib/campaign-pages/content";
+import type { CampaignAudience } from "@/lib/campaign-pages/paths";
+
+type Props = {
+  audience: CampaignAudience;
+  basePath: string;
+  pageId: string | null;
+  code: string;
+  codeLocked: boolean;
+  timeZone: string;
+  status: string;
+  ownerName: string;
+  initial: CampaignContent;
+  recentImages: { id: string; url: string }[];
+  retentionDays: number;
+  readOnlyReason?: string;
+  lastRejection?: string[];
+  justSaved?: boolean;
+};
+
+const field = "w-full rounded-xl border border-[#DCE2EF] bg-white px-3 py-2.5 text-sm text-indigo outline-none focus:border-violet focus:ring-2 focus:ring-violet/20";
+const label = "mb-1 block text-sm font-bold text-indigo";
+const card = "rounded-2xl border border-[#E6ECF7] bg-white p-5 shadow-sm";
+
+function imageUrl(id: string) {
+  return id ? `/api/campaign-assets/${encodeURIComponent(id)}` : "";
+}
+
+export function CampaignEditor(props: Props) {
+  const [content, setContent] = useState<CampaignContent>(props.initial);
+  const [code, setCode] = useState(props.code);
+  const [codeTouched, setCodeTouched] = useState(Boolean(props.pageId));
+  const [timeZone, setTimeZone] = useState(props.timeZone);
+  const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
+  const [zones, setZones] = useState<string[]>([props.timeZone || "UTC"]);
+  const [saveState, saveAction, saving] = useActionState<DraftState, FormData>(actionSaveCampaignDraft, null);
+  const [uploadState, uploadAction, uploading] = useActionState<UploadState, FormData>(actionUploadCampaignImage, null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const readOnly = Boolean(props.readOnlyReason);
+
+  // A new page takes the browser's time zone; the owner can change it.
+  useEffect(() => {
+    const list = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!props.pageId && browserZone) setTimeZone(browserZone);
+    setZones(Array.from(new Set([props.timeZone, browserZone, ...list].filter(Boolean))));
+  }, [props.pageId, props.timeZone]);
+
+  useEffect(() => {
+    if (uploadState?.ok && uploadState.assetId) setContent((c) => ({ ...c, assetId: uploadState.assetId!, focusX: 50, focusY: 50 }));
+  }, [uploadState]);
+
+  useEffect(() => {
+    if (saveState && !saveState.ok) errorRef.current?.focus();
+  }, [saveState]);
+
+  const set = <K extends keyof CampaignContent>(key: K, value: CampaignContent[K]) => setContent((c) => ({ ...c, [key]: value }));
+  const onName = (value: string) => {
+    set("name", value);
+    if (!codeTouched && !props.codeLocked) setCode(suggestPageCode(value));
+  };
+  const errorField = saveState && !saveState.ok ? saveState.field : undefined;
+  const payload = useMemo(() => JSON.stringify(content), [content]);
+  const template = CAMPAIGN_TEMPLATES.find((t) => t.id === content.template) ?? CAMPAIGN_TEMPLATES[0];
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <form action={saveAction} className="space-y-5" aria-describedby="campaign-save-status">
+        <input type="hidden" name="audience" value={props.audience} />
+        <input type="hidden" name="pageId" value={props.pageId ?? ""} />
+        <input type="hidden" name="content" value={payload} />
+        <input type="hidden" name="timeZone" value={timeZone} />
+
+        {props.readOnlyReason ? (
+          <p className="rounded-xl border border-[#F3D9A4] bg-[#FFF8E8] px-4 py-3 text-sm text-[#7A4B00]">{props.readOnlyReason}</p>
+        ) : null}
+        {props.lastRejection?.length ? (
+          <div className="rounded-xl border border-[#F5C2C7] bg-[#FFF5F6] px-4 py-3 text-sm text-[#8A1C2B]">
+            <p className="font-bold">The last review asked for changes:</p>
+            <ul className="mt-1 list-disc pl-5">
+              {props.lastRejection.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <fieldset disabled={readOnly} className={card}>
+          <h2 className="mb-4 text-xl font-extrabold text-indigo">Campaign details</h2>
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="cp-name" className={label}>
+                Campaign name
+              </label>
+              <input id="cp-name" className={field} value={content.name} maxLength={CONTENT_LIMITS.name} onChange={(e) => onName(e.target.value)} placeholder="Studio open day" />
+            </div>
+            <div>
+              <label htmlFor="cp-goal" className={label}>
+                Goal
+              </label>
+              <select id="cp-goal" className={field} value={content.goal} onChange={(e) => set("goal", e.target.value as CampaignContent["goal"])}>
+                {CAMPAIGN_GOALS.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="cp-brief" className={label}>
+                What you&apos;re promoting
+              </label>
+              <textarea
+                id="cp-brief"
+                className={`${field} min-h-[4.5rem]`}
+                value={content.brief}
+                maxLength={CONTENT_LIMITS.brief}
+                onChange={(e) => set("brief", e.target.value)}
+                placeholder="Invite customers to our studio open day."
+              />
+            </div>
+            <div>
+              <span className={label}>Template</span>
+              <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Template">
+                {CAMPAIGN_TEMPLATES.map((t) => {
+                  const on = t.id === content.template;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => set("template", t.id)}
+                      className={`rounded-xl border px-3 py-2.5 text-left text-sm ${on ? "border-violet bg-[#F1ECFF] text-violet" : "border-[#DCE2EF] text-indigo hover:bg-[#F7F8FC]"}`}
+                    >
+                      <span className="block font-bold">{t.label}</span>
+                      <span className="block text-xs text-[#4E5872]">{t.hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="cp-code" className={label}>
+                Page link
+              </label>
+              <div className="flex items-center rounded-xl border border-[#DCE2EF] bg-[#F7F8FC] pl-3 text-sm text-[#4E5872]">
+                <span className="shrink-0">INFLR.me/p/</span>
+                <input
+                  id="cp-code"
+                  name="code"
+                  className="w-full rounded-r-xl bg-white px-2 py-2.5 text-indigo outline-none disabled:bg-[#F7F8FC]"
+                  value={code}
+                  disabled={props.codeLocked}
+                  aria-invalid={errorField === "code"}
+                  onChange={(e) => {
+                    setCodeTouched(true);
+                    setCode(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
+                  }}
+                />
+              </div>
+              {props.codeLocked ? <input type="hidden" name="code" value={code} /> : null}
+              <p className="mt-1 text-xs text-[#8A93A8]">{props.codeLocked ? "The link stays the same once a page has been sent for review." : "Letters, numbers and dashes."}</p>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset disabled={readOnly} className={card}>
+          <h2 className="mb-4 text-xl font-extrabold text-indigo">Page copy</h2>
+          <div className="space-y-4">
+            <TextField id="cp-headline" text="Headline" value={content.headline} max={CONTENT_LIMITS.headline} invalid={errorField === "headline"} onChange={(v) => set("headline", v)} placeholder="Come see our studio" />
+            <TextArea id="cp-summary" text="Description" value={content.summary} max={CONTENT_LIMITS.summary} onChange={(v) => set("summary", v)} placeholder="One or two sentences visitors see first." />
+            <TextArea id="cp-details" text="More details (optional)" value={content.details} max={CONTENT_LIMITS.details} onChange={(v) => set("details", v)} placeholder="Times, what to bring, what's included." />
+            <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
+              <TextField id="cp-cta" text="Button label" value={content.ctaLabel} max={CONTENT_LIMITS.ctaLabel} onChange={(v) => set("ctaLabel", v)} placeholder={template.ctaLabel} />
+              <TextField id="cp-url" text="Button link" value={content.ctaUrl} max={CONTENT_LIMITS.ctaUrl} invalid={errorField === "ctaUrl"} onChange={(v) => set("ctaUrl", v)} placeholder="https://" type="url" />
+            </div>
+            <TextField id="cp-disclosure" text="Sponsorship disclosure (if paid or gifted)" value={content.disclosure} max={CONTENT_LIMITS.disclosure} onChange={(v) => set("disclosure", v)} placeholder="Paid partnership with Glow Co" />
+          </div>
+        </fieldset>
+
+        <fieldset disabled={readOnly} className={card}>
+          <h2 className="mb-1 text-xl font-extrabold text-indigo">Campaign image</h2>
+          <p className="mb-4 text-xs text-[#8A93A8]">Unused images are deleted after {props.retentionDays} days. Images are private until your page is approved.</p>
+          <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+            <div className="overflow-hidden rounded-xl border border-[#E6ECF7] bg-[#F7F8FC]">
+              {content.assetId ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrl(content.assetId)} alt={content.altText || "Chosen campaign image"} className="aspect-[4/3] w-full object-cover" style={{ objectPosition: `${content.focusX}% ${content.focusY}%` }} />
+              ) : (
+                <div className="flex aspect-[4/3] items-center justify-center text-sm text-[#8A93A8]">No image yet</div>
+              )}
+            </div>
+            <div className="space-y-3">
+              <UploadButton audience={props.audience} pageId={props.pageId} action={uploadAction} busy={uploading} disabled={readOnly} />
+              {uploadState && !uploadState.ok ? <p className="text-sm font-semibold text-[#B42318]" role="alert">{uploadState.error}</p> : null}
+              {props.recentImages.length ? (
+                <div>
+                  <p className="mb-1 text-xs font-bold text-[#4E5872]">Or choose one you uploaded</p>
+                  <div className="flex flex-wrap gap-2">
+                    {props.recentImages.map((img) => (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() => set("assetId", img.id)}
+                        aria-label="Use this image"
+                        aria-pressed={content.assetId === img.id}
+                        className={`h-12 w-16 overflow-hidden rounded-lg border-2 ${content.assetId === img.id ? "border-violet" : "border-transparent"}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={img.url} alt="" className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {content.assetId ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="sm:col-span-3">
+                <TextField id="cp-alt" text="Image description (alt text)" value={content.altText} max={CONTENT_LIMITS.altText} invalid={errorField === "altText"} onChange={(v) => set("altText", v)} placeholder="Bright studio with plants and a sofa" />
+              </div>
+              <Range id="cp-fx" text="Crop left to right" value={content.focusX} onChange={(v) => set("focusX", v)} />
+              <Range id="cp-fy" text="Crop top to bottom" value={content.focusY} onChange={(v) => set("focusY", v)} />
+            </div>
+          ) : null}
+        </fieldset>
+
+        <fieldset disabled={readOnly} className={card}>
+          <h2 className="mb-4 text-xl font-extrabold text-indigo">Schedule</h2>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label htmlFor="cp-start" className={label}>
+                Start date
+              </label>
+              <input id="cp-start" type="date" className={field} value={content.startDate} onChange={(e) => set("startDate", e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="cp-end" className={label}>
+                End date
+              </label>
+              <input id="cp-end" type="date" className={field} value={content.endDate} min={content.startDate || undefined} aria-invalid={errorField === "endDate"} onChange={(e) => set("endDate", e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="cp-tz" className={label}>
+                Time zone
+              </label>
+              <select id="cp-tz" className={field} value={timeZone} aria-invalid={errorField === "timeZone"} onChange={(e) => setTimeZone(e.target.value)}>
+                {zones.map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zone}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-[#8A93A8]">Pages start at midnight on the start date and end at the end of the end date, in this time zone.</p>
+        </fieldset>
+
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-[#E6ECF7] bg-white/95 p-4 backdrop-blur">
+          <p id="campaign-save-status" ref={errorRef} tabIndex={-1} className="mr-auto text-sm outline-none" role="status">
+            {saveState && !saveState.ok ? <span className="font-semibold text-[#B42318]">{saveState.error}</span> : null}
+            {saveState?.ok || (props.justSaved && !saveState) ? <span className="font-semibold text-[#027A48]">Draft saved.</span> : null}
+          </p>
+          <Link href={props.basePath} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#4E5872] hover:bg-[#F7F8FC]">
+            Back to list
+          </Link>
+          <button type="submit" disabled={saving || readOnly} className="rounded-xl border border-[#C9CFE0] bg-white px-5 py-2.5 text-sm font-bold text-indigo hover:bg-[#F7F8FC] disabled:opacity-50">
+            {saving ? "Saving…" : "Save draft"}
+          </button>
+        </div>
+      </form>
+
+      <aside className={`${card} h-fit xl:sticky xl:top-6`} aria-label="Preview">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-xl font-extrabold text-indigo">Preview</h2>
+          <div className="flex rounded-xl bg-[#F1F3F9] p-1 text-xs font-bold" role="group" aria-label="Preview size">
+            {(["mobile", "desktop"] as const).map((d) => (
+              <button key={d} type="button" aria-pressed={device === d} onClick={() => setDevice(d)} className={`rounded-lg px-3 py-1.5 ${device === d ? "bg-white text-violet shadow-sm" : "text-[#4E5872]"}`}>
+                {d === "mobile" ? "Mobile" : "Desktop"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {device === "mobile" ? (
+          <div className="mx-auto w-full max-w-[19rem] rounded-[2.5rem] border-[10px] border-[#1B1F2E] bg-white shadow-lg">
+            <div className="max-h-[34rem] overflow-y-auto rounded-[1.8rem]">
+              <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="mobile" />
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-[#E6ECF7]">
+            <div className="origin-top-left scale-[0.5]" style={{ width: "200%" }}>
+              <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="desktop" />
+            </div>
+          </div>
+        )}
+        <p className="mt-3 text-center text-xs text-[#8A93A8]">INFLR.me/p/{code || "your-page"}</p>
+      </aside>
+    </div>
+  );
+}
+
+function TextField(props: { id: string; text: string; value: string; max: number; onChange: (v: string) => void; placeholder?: string; invalid?: boolean; type?: string }) {
+  return (
+    <div>
+      <label htmlFor={props.id} className={label}>
+        {props.text}
+      </label>
+      <input
+        id={props.id}
+        type={props.type ?? "text"}
+        className={field}
+        value={props.value}
+        maxLength={props.max}
+        placeholder={props.placeholder}
+        aria-invalid={props.invalid || undefined}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+function TextArea(props: { id: string; text: string; value: string; max: number; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <div>
+      <label htmlFor={props.id} className={label}>
+        {props.text}
+      </label>
+      <textarea id={props.id} className={`${field} min-h-[5rem]`} value={props.value} maxLength={props.max} placeholder={props.placeholder} onChange={(e) => props.onChange(e.target.value)} />
+      <p className="mt-1 text-right text-xs text-[#8A93A8]">
+        {props.value.length}/{props.max}
+      </p>
+    </div>
+  );
+}
+
+function Range(props: { id: string; text: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <div>
+      <label htmlFor={props.id} className="mb-1 block text-xs font-bold text-[#4E5872]">
+        {props.text}
+      </label>
+      <input id={props.id} type="range" min={0} max={100} value={props.value} onChange={(e) => props.onChange(Number(e.target.value))} className="w-full accent-[#6D4AFF]" />
+    </div>
+  );
+}
+
+/** Upload sits outside the main form (nested forms aren't allowed), posted with its own small form. */
+function UploadButton(props: { audience: string; pageId: string | null; action: (formData: FormData) => void; busy: boolean; disabled: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="sr-only"
+        id="cp-upload"
+        disabled={props.disabled}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const data = new FormData();
+          data.set("audience", props.audience);
+          data.set("pageId", props.pageId ?? "");
+          data.set("image", file);
+          startTransition(() => props.action(data));
+          e.target.value = "";
+        }}
+      />
+      <label
+        htmlFor="cp-upload"
+        className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-violet px-4 py-2.5 text-sm font-bold text-violet hover:bg-[#F1ECFF] ${props.disabled ? "pointer-events-none opacity-50" : ""}`}
+      >
+        {props.busy ? "Uploading…" : "Upload my image"}
+      </label>
+      <p className="mt-1 text-xs text-[#8A93A8]">JPG, PNG or WEBP, up to 5 MB.</p>
+    </div>
+  );
+}
