@@ -84,3 +84,12 @@ export async function actionTakedownCampaignPage(formData: FormData) {
   revalidatePath(LIST);
   redirect(`${LIST}?filter=${takenDown ? "taken_down" : "all"}&saved=${takenDown ? "takedown" : "restored"}`);
 }
+
+export async function actionMarkCampaignCreditRefunded(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const { markCreditRefunded } = await import("@/lib/campaign-pages/purchase");
+  const done = await markCreditRefunded({ creditId: text(formData, "creditId"), actor: session.email });
+  if (!done.ok) redirect(`${PATH}?error=${encodeURIComponent(done.error)}#purchases`);
+  revalidatePath(PATH);
+  redirect(`${PATH}?saved=refund#purchases`);
+}

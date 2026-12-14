@@ -132,3 +132,28 @@ export async function recentCampaignCredits(take = 20) {
     select: { id: true, ownerKey: true, status: true, amountCents: true, currency: true, createdAt: true, creatorUser: { select: { email: true, name: true } }, workspace: { select: { name: true } } },
   });
 }
+
+/**
+ * After a refund in Stripe, an admin takes the unused extra page back. A page already using it keeps
+ * running; end that page first.
+ */
+export async function markCreditRefunded(input: { creditId: string; actor: string }) {
+  return prisma.$transaction(async (tx) => {
+    const credit = await tx.campaignPageCredit.findUnique({ where: { id: input.creditId } });
+    if (!credit) return { ok: false as const, error: "Extra page not found." };
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${credit.ownerKey}))`;
+    const fresh = await tx.campaignPageCredit.findUnique({ where: { id: credit.id } });
+    if (fresh?.status === "refunded") return { ok: true as const };
+    if (fresh?.status !== "available") return { ok: false as const, error: "A page is using this extra page. End that page first, then mark it refunded." };
+    await tx.campaignPageCredit.update({ where: { id: credit.id }, data: { status: "refunded" } });
+    await campaignAudit(tx, {
+      actor: input.actor,
+      action: "credit_refunded",
+      objectType: "CampaignPageCredit",
+      pageId: credit.id,
+      before: { status: "available" },
+      after: { status: "refunded", checkoutSessionId: credit.checkoutSessionId },
+    });
+    return { ok: true as const };
+  });
+}

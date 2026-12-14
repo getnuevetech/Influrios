@@ -229,6 +229,8 @@ export async function resumeCampaignPage(input: { owner: CampaignOwner; pageId: 
 export async function sweepCampaignPages(now = new Date()) {
   const { sweepCampaignReviews } = await import("@/lib/campaign-pages/review");
   await sweepCampaignReviews(now).catch((error) => console.error("campaign review sweep", error));
+  const { sweepCampaignAssets } = await import("@/lib/campaign-pages/retention");
+  await sweepCampaignAssets(now).catch((error) => console.error("campaign image sweep", error));
   const due = await prisma.campaignPage.findMany({ where: { status: "scheduled", startsAt: { lte: now } }, select: { id: true, creditId: true, endsAt: true } });
   let started = 0;
   let ended = 0;
