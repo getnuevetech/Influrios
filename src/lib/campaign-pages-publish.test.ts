@@ -12,6 +12,7 @@ import { saveCampaignDraft } from "./campaign-pages/pages";
 import { decideReview, pauseCampaignPage, resumeCampaignPage, setTakedown, submitForReview, sweepCampaignPages } from "./campaign-pages/publish";
 import { loadPublicCampaign } from "./campaign-pages/public";
 import { readPublicUpload } from "./public-uploads";
+import { deleteOwnerAiImage } from "./campaign-pages/retention";
 
 async function dbReady(t: { skip: (msg?: string) => void }) {
   if (!process.env.DATABASE_URL) {
@@ -65,6 +66,21 @@ test("submit, review, public page, pause, resume, takedown and the sweep", async
       await fs.writeFile(path.join(process.cwd(), "data", "campaign-media", unusedRel), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
       const unused = await prisma.campaignPageAsset.create({ data: { ownerKey: owner.key, creatorUserId: user.id, pageId, source: "ai", status: "ready", privatePath: unusedRel, mime: "image/png" } });
       const making = await prisma.campaignPageAsset.create({ data: { ownerKey: owner.key, creatorUserId: user.id, pageId, source: "ai", status: "pending" } });
+
+      // The owner's X: never the chosen image, an upload or one still being made; an unused AI image goes.
+      const xRel = `test_${stamp}/ai-x.png`;
+      await fs.writeFile(path.join(process.cwd(), "data", "campaign-media", xRel), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const xImage = await prisma.campaignPageAsset.create({ data: { ownerKey: owner.key, creatorUserId: user.id, pageId, source: "ai", status: "ready", privatePath: xRel, mime: "image/png" } });
+      assert.equal((await deleteOwnerAiImage({ ownerKey: owner.key, assetId: xImage.id, chosenAssetId: xImage.id })).ok, false, "chosen image kept");
+      assert.equal((await deleteOwnerAiImage({ ownerKey: owner.key, assetId: asset.id })).ok, false, "uploads not deleted here");
+      assert.equal((await deleteOwnerAiImage({ ownerKey: owner.key, assetId: making.id })).ok, false, "image being made kept");
+      assert.equal((await deleteOwnerAiImage({ ownerKey: "someone-else", assetId: xImage.id })).ok, false, "other owners refused");
+      await saveCampaignDraft({ owner, actorUserId: user.id, pageId, content: { ...content, assetId: xImage.id } });
+      assert.equal((await deleteOwnerAiImage({ ownerKey: owner.key, assetId: xImage.id })).ok, false, "image in a saved draft kept");
+      await saveCampaignDraft({ owner, actorUserId: user.id, pageId, content });
+      assert.deepEqual(await deleteOwnerAiImage({ ownerKey: owner.key, assetId: xImage.id }), { ok: true });
+      const xGone = await prisma.campaignPageAsset.findUniqueOrThrow({ where: { id: xImage.id } });
+      assert.ok(xGone.deletedAt && xGone.auditPath, "deleted with an audit copy");
 
       // A blocked link is refused with the field to fix.
       const blocked = await submitForReview({ owner, pageId, actorUserId: user.id });

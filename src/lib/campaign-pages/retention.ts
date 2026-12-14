@@ -23,7 +23,7 @@ async function defaultShrink(bytes: Buffer): Promise<{ bytes: Buffer; ext: strin
 }
 
 /** Assets a page still needs: the image in any page's current draft, and in any revision of a page that isn't archived. */
-async function assetsInUse(ids: string[]) {
+export async function assetsInUse(ids: string[]) {
   if (!ids.length) return new Set<string>();
   const [revisions, pages] = await Promise.all([
     prisma.campaignPageRevision.findMany({ where: { assetId: { in: ids }, page: { status: { not: "archived" } } }, select: { assetId: true } }),
@@ -139,4 +139,24 @@ export async function discardUnusedAiImages(input: { ownerKey: string; pageId: s
     deleted += 1;
   }
   return { deleted };
+}
+
+export type DeleteImageResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * The owner deletes one AI image they don't want (the X in the editor). Same rules as the delete on submit:
+ * never the chosen image, one used in a saved draft or in a live or pending version, or a published one;
+ * an audit copy is kept.
+ */
+export async function deleteOwnerAiImage(input: { ownerKey: string; assetId: string; chosenAssetId?: string; now?: Date; shrink?: Shrinker }): Promise<DeleteImageResult> {
+  const asset = input.assetId ? await prisma.campaignPageAsset.findUnique({ where: { id: input.assetId } }) : null;
+  if (!asset || asset.ownerKey !== input.ownerKey || asset.deletedAt) return { ok: false, error: "That image is already gone." };
+  if (asset.source !== "ai") return { ok: false, error: "Only AI images can be deleted here." };
+  if (asset.status === "pending") return { ok: false, error: "This image is still being made. Try again in a moment." };
+  if (asset.id === input.chosenAssetId) return { ok: false, error: "This is your chosen image. Choose another one first." };
+  if (asset.publicPath || (await assetsInUse([asset.id])).has(asset.id)) {
+    return { ok: false, error: "This image is used on one of your pages, so it can't be deleted. Choose another image and save first." };
+  }
+  await deleteCampaignAsset(asset, input.now ?? new Date(), input.shrink ?? defaultShrink, "deleted_by_owner");
+  return { ok: true };
 }

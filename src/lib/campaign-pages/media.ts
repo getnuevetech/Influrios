@@ -102,7 +102,7 @@ export async function listOwnerAssets(ownerKey: string, limit = 12) {
     where: { ownerKey, deletedAt: null, status: "ready" },
     orderBy: { createdAt: "desc" },
     take: limit,
-    select: { id: true, source: true, createdAt: true, altText: true },
+    select: { id: true, source: true, createdAt: true, altText: true, publicPath: true },
   });
 }
 
