@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { countryRouteReview, feeRuleReview, type SettingsReview } from "@/app/admin/payment-settings/owner";
+import { feeRuleReview, type SettingsReview } from "@/app/admin/payment-settings/owner";
 
-type ReviewKind = "country-route" | "fee-rule";
+type ReviewKind = "fee-rule";
 
 function buildReview(kind: ReviewKind, data: FormData): SettingsReview {
-  return kind === "country-route" ? countryRouteReview(data) : feeRuleReview(data);
+  void kind;
+  return feeRuleReview(data);
 }
 
 export function ReviewBeforeSave({

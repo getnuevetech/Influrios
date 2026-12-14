@@ -3,20 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
-import { ROUTE_FIELDS_MESSAGE } from "@/lib/canonical-country-route";
-import { prisma } from "@/lib/db";
 import {
   createCorridor,
   deleteCorridorGroup,
   saveCorridorGroup,
   setCorridorActive,
-  updateCorridor,
 } from "@/lib/collab-control-plane";
 import { PAYOUT_METHODS, savePayoutFallbackCurrency } from "@/lib/payout-readiness";
-
-function bool(formData: FormData, key: string) {
-  return String(formData.get(key) ?? "") === "1" || String(formData.get(key) ?? "") === "on";
-}
 
 export async function actionToggleCorridor(formData: FormData) {
   const session = await requireAdminAction("collab_finance.manage");
@@ -40,12 +33,11 @@ export async function actionCreateCorridor(formData: FormData) {
     .map((value) => String(value))
     .filter((value) => (PAYOUT_METHODS as readonly string[]).includes(value));
   try {
-    await createCorridor({
-      countryCode: String(formData.get("countryCode") ?? ""),
-      actor: session.email,
-      collectionProviderCode: String(formData.get("collectionProviderCode") ?? "") || null,
-      payoutMethods: methods,
-    });
+    const countryCode = String(formData.get("countryCode") ?? "").trim().toUpperCase();
+    await createCorridor({ countryCode, actor: session.email, collectionProviderCode: null, payoutMethods: methods });
+    // A blank gateway follows the country's group (or none until it joins one).
+    const { saveCountryGateway } = await import("@/lib/country-gateways");
+    await saveCountryGateway({ countryCode, gatewayCode: String(formData.get("gatewayCode") ?? ""), actor: session.email });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not add that country.";
     redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
@@ -61,6 +53,7 @@ export async function actionSaveCorridorGroup(formData: FormData) {
       id: String(formData.get("id") ?? "") || undefined,
       name: String(formData.get("name") ?? ""),
       countryCodes: formData.getAll("countryCode").map((value) => String(value)),
+      ...(formData.has("gatewayCode") ? { gatewayCode: String(formData.get("gatewayCode") ?? "") } : {}),
       actor: session.email,
     });
   } catch (error) {
@@ -93,41 +86,4 @@ export async function actionSavePayoutFallback(formData: FormData) {
   }
   revalidatePath("/admin/payment-settings");
   redirect("/admin/payment-settings?section=routes&saved=backup");
-}
-
-export async function actionUpdateCorridor(formData: FormData) {
-  const session = await requireAdminAction("collab_finance.manage");
-  const countryCode = String(formData.get("countryCode") ?? "").trim().toUpperCase();
-  const existing = await prisma.countryActivationCorridor.findUnique({ where: { countryCode } });
-  const postedCurrency = String(formData.get("currency") ?? "").trim().toUpperCase();
-  const postedCollection = String(formData.get("collectionProviderCode") ?? "").trim();
-  if (
-    existing &&
-    ((postedCurrency && postedCurrency !== existing.currency) ||
-      (formData.has("collectionProviderCode") && postedCollection !== (existing.collectionProviderCode ?? "")))
-  ) {
-    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(ROUTE_FIELDS_MESSAGE)}`);
-  }
-  const currencyField = formData.get("currency");
-  const methods = formData
-    .getAll("payoutMethod")
-    .map((value) => String(value))
-    .filter((value) => (PAYOUT_METHODS as readonly string[]).includes(value));
-  try {
-    await updateCorridor({
-      countryCode,
-      actor: session.email,
-      currency: currencyField == null ? undefined : String(currencyField),
-      collectionProviderCode: String(formData.get("collectionProviderCode") ?? "") || null,
-      holdingEnabled: bool(formData, "holdingEnabled"),
-      fxEnabled: bool(formData, "fxEnabled"),
-      notes: String(formData.get("notes") ?? ""),
-      payoutMethods: methods,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not update corridor.";
-    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
-  }
-  revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=routes&saved=updated");
 }

@@ -12,14 +12,15 @@ export async function actionSaveCanonicalCountryRoute(formData: FormData) {
   const session = await requireAdminAction("collab_finance.manage");
   const countryCode = String(formData.get("countryCode") ?? "");
   try {
+    const digits = String(formData.get("minorDigits") ?? "").trim();
     await saveCanonicalCountryRoute({
       countryCode,
       actor: session.email,
+      gatewayCode: String(formData.get("gatewayCode") ?? ""),
       currency: String(formData.get("currency") ?? ""),
-      minorDigits: Number(formData.get("minorDigits") ?? ""),
-      collectionProviderCode: String(formData.get("collectionProviderCode") ?? ""),
-      holdingProviderCode: String(formData.get("holdingProviderCode") ?? ""),
-      payoutGatewayCode: String(formData.get("payoutGatewayCode") ?? ""),
+      minorDigits: digits ? Number(digits) : null,
+      payoutMethods: formData.getAll("payoutMethod").map((value) => String(value)),
+      notes: String(formData.get("notes") ?? ""),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the country route.";

@@ -436,9 +436,14 @@ model CountryActivationCorridor {
   countryCode            String   @id
   active                 Boolean  @default(true)
   currency               String   @default("USD")
+  /// The country's gateway. Written into the payout slot too, so one gateway serves the country.
   collectionProviderCode String?
+  /// Where the gateway comes from: country (its own setting) | group (its country group) | blank (none).
+  gatewaySource          String   @default("")
   payoutMethodsJson      Json     @default("[]")
+  /// Not read anywhere; kept so older rows load.
   holdingEnabled         Boolean  @default(true)
+  /// Not read anywhere; kept so older rows load.
   fxEnabled              Boolean  @default(false)
   notes                  String   @default("")
   updatedAt              DateTime @updatedAt
@@ -448,6 +453,8 @@ model CountryActivationCorridor {
 model CorridorCountryGroup {
   id        String                       @id @default(cuid())
   name      String
+  /// Gateway code every member country uses unless it has its own. Blank: none.
+  gatewayCode String                     @default("")
   createdAt DateTime                     @default(now())
   updatedAt DateTime                     @updatedAt
   members   CorridorCountryGroupMember[]
