@@ -148,6 +148,8 @@ describe("plan presentation", () => {
     assert.equal(hidesMarketingChrome("/admin"), true);
     assert.equal(hidesMarketingChrome("/admin/login"), true);
     assert.equal(hidesMarketingChrome("/admin/marketplace"), true);
+    assert.equal(hidesMarketingChrome("/p/ola-s-food-truck"), true, "campaign pages draw their own header and footer");
+    assert.equal(hidesMarketingChrome("/pricing/p"), false);
     assert.equal(hidesMarketingChrome("/login"), false);
     assert.equal(hidesMarketingChrome("/signup"), false);
     assert.equal(hidesMarketingChrome("/claim"), false);

@@ -40,6 +40,7 @@ export type CampaignGoalId = (typeof CAMPAIGN_GOALS)[number]["id"];
 export const CONTENT_LIMITS = {
   name: 80,
   brief: 500,
+  imageIdea: 300,
   headline: 80,
   summary: 280,
   details: 1200,
@@ -55,6 +56,8 @@ export type CampaignContent = {
   template: CampaignTemplateId;
   /** What the owner is promoting, in their words. AI drafts from this (PR 7). */
   brief: string;
+  /** Optional: the image the owner has in mind, in a few lines. Feeds the AI image prompt only. */
+  imageIdea: string;
   headline: string;
   summary: string;
   details: string;
@@ -78,6 +81,7 @@ export const EMPTY_CONTENT: CampaignContent = {
   goal: "sales",
   template: "product",
   brief: "",
+  imageIdea: "",
   headline: "",
   summary: "",
   details: "",
@@ -129,6 +133,7 @@ export function cleanContent(input: unknown): CampaignContent {
     goal: oneOf(raw.goal, CAMPAIGN_GOALS, "sales"),
     template: oneOf(raw.template, CAMPAIGN_TEMPLATES, "product"),
     brief: text(raw.brief, CONTENT_LIMITS.brief, true),
+    imageIdea: text(raw.imageIdea, CONTENT_LIMITS.imageIdea, true),
     headline: text(raw.headline, CONTENT_LIMITS.headline),
     summary: text(raw.summary, CONTENT_LIMITS.summary, true),
     details: text(raw.details, CONTENT_LIMITS.details, true),

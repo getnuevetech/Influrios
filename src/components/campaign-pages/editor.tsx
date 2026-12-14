@@ -14,6 +14,7 @@ import {
   type UploadState,
 } from "@/components/campaign-pages/actions";
 import { CampaignPageView } from "@/components/campaign-pages/page-view";
+import { CampaignPublicLayout } from "@/components/campaign-pages/public-layout";
 import {
   CAMPAIGN_GOALS,
   CAMPAIGN_TEMPLATES,
@@ -32,6 +33,8 @@ type Props = {
   timeZone: string;
   status: string;
   ownerName: string;
+  /** The owner's picture for the page header, as on the public page. Empty shows their initial. */
+  ownerImageUrl?: string;
   initial: CampaignContent;
   recentImages: { id: string; url: string }[];
   retentionDays: number;
@@ -327,6 +330,23 @@ export function CampaignEditor(props: Props) {
               ) : null}
               {imageTab === "ai" && props.ai.imageOn ? (
                 <div className="space-y-3">
+                  <div>
+                    <label htmlFor="cp-image-idea" className={label}>
+                      Describe the image you want (optional)
+                    </label>
+                    <textarea
+                      id="cp-image-idea"
+                      aria-describedby="cp-image-idea-help"
+                      className={`${field} min-h-[4rem]`}
+                      value={content.imageIdea}
+                      maxLength={CONTENT_LIMITS.imageIdea}
+                      onChange={(e) => set("imageIdea", e.target.value)}
+                      placeholder="A red food truck at sunset, people queuing, tacos on the counter."
+                    />
+                    <p id="cp-image-idea-help" className="mt-1 text-xs text-[#8A93A8]">
+                      A few lines on the scene, mood or colours. Used for Make an image and Regenerate. Images never include words, logos or real people.
+                    </p>
+                  </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="h-24 w-36 overflow-hidden rounded-lg bg-[#F7F8FC]">
                       {candidate?.status === "ready" ? (
@@ -489,13 +509,20 @@ export function CampaignEditor(props: Props) {
         {device === "mobile" ? (
           <div className="mx-auto w-full max-w-[19rem] rounded-[2.5rem] border-[10px] border-[#1B1F2E] bg-white shadow-lg">
             <div className="max-h-[34rem] overflow-y-auto rounded-[1.8rem]">
-              <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="mobile" />
+              <CampaignPublicLayout ownerName={props.ownerName} pageName={content.name} ownerImageUrl={props.ownerImageUrl} code={code} preview>
+                <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="mobile" />
+              </CampaignPublicLayout>
             </div>
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-[#E6ECF7]">
-            <div className="origin-top-left scale-[0.5]" style={{ width: "200%" }}>
-              <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="desktop" />
+            {/* Half size: zoom shrinks the layout box too (unlike transform: scale), so no empty space is left under it. */}
+            <div style={{ width: "100%", zoom: 0.5 }}>
+              <CampaignPublicLayout ownerName={props.ownerName} pageName={content.name} ownerImageUrl={props.ownerImageUrl} code={code} preview>
+                <div className="py-6">
+                  <CampaignPageView content={content} ownerName={props.ownerName} imageUrl={imageUrl(content.assetId)} device="desktop" />
+                </div>
+              </CampaignPublicLayout>
             </div>
           </div>
         )}

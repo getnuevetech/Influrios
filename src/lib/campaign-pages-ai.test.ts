@@ -5,7 +5,7 @@ import test from "node:test";
 import { prisma } from "./db";
 import { withCampaignTestLock } from "./campaign-pages/test-lock";
 import { draftCampaignCopy, draftStaysOnOwner, generateCampaignImage, imageEndpointFor, imageRequestBody, mentionsPlatform, parseCampaignCopy, providerErrorText, setAiFailureRecorderForTests } from "./ai-runtime";
-import { allowanceFrom, briefProblem, campaignAiAllowance, imagePromptFor, makeCampaignImage, requestCampaignImage, returnAiUse, takeAiUse } from "./campaign-pages/ai";
+import { allowanceFrom, briefProblem, campaignAiAllowance, imageIdeaProblem, imagePromptFor, makeCampaignImage, requestCampaignImage, returnAiUse, takeAiUse } from "./campaign-pages/ai";
 import { EMPTY_CONTENT } from "./campaign-pages/content";
 import { campaignMediaPath } from "./campaign-pages/media";
 import { saveCampaignPageSettings, saveCampaignPlanRow } from "./campaign-pages/settings";
@@ -56,6 +56,22 @@ test("brief checks and the image prompt", () => {
   assert.match(prompt, /No recognizable real people/);
   assert.match(prompt, /No phones, laptops, apps, websites/);
   assert.doesNotMatch(prompt, /Influrios/);
+});
+
+test("the owner's image description feeds the prompt, under the same rules", () => {
+  const base = { ...EMPTY_CONTENT, name: "Ola's Food Truck", brief: "Our taco truck at the Saturday market" };
+  const plain = imagePromptFor(base);
+  assert.doesNotMatch(plain, /owner describes the image/);
+  const prompt = imagePromptFor({ ...base, imageIdea: 'A red truck at sunset,\n"people" queuing' });
+  assert.match(prompt, /owner describes the image they want .*"A red truck at sunset, 'people' queuing"/);
+  // The rules come after the description so they win.
+  assert.ok(prompt.indexOf("A red truck") < prompt.indexOf("No words, letters, logos"));
+  assert.match(prompt, /Never show or name the website or platform hosting the page/);
+  assert.equal(imageIdeaProblem({ ...base, imageIdea: "" }), null);
+  assert.equal(imageIdeaProblem({ ...base, imageIdea: "Tacos on a wooden counter" }), null);
+  assert.ok(imageIdeaProblem({ ...base, imageIdea: "Our truck with the Influrios logo" }));
+  assert.ok(imageIdeaProblem({ ...base, imageIdea: "a poster saying inflr.me/p/ola" }));
+  assert.equal(imageIdeaProblem({ ...base, brief: "Influrios meetup at the market", imageIdea: "Influrios meetup crowd" }), null, "allowed when the owner's page is about it");
 });
 
 test("copy drafts ask the AI once and refuse made-up facts in the prompt", async () => {
