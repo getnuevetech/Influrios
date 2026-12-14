@@ -7,6 +7,8 @@ import { AdminGatewaysPanel } from "@/app/admin/gateways/gateways-panel";
 import { AccountRolesPanel } from "@/app/admin/payment-settings/account-roles-panel";
 import { AirwallexGoLivePanel } from "@/app/admin/payment-settings/airwallex-go-live-panel";
 import { CountryRoutesPanel } from "@/app/admin/payment-settings/country-routes-panel";
+import { FlowReadinessPanel } from "@/app/admin/payment-settings/flow-readiness-panel";
+import { RouteAuditPanel } from "@/app/admin/payment-settings/route-audit-panel";
 import {
   PAYMENT_SETTINGS_TABS,
   normalizePaymentSettingsSection,
@@ -84,7 +86,12 @@ export default async function PaymentSettingsPage({
         </div>
         <PaymentSettingsNav section={section} allowed={allowed} />
       </div>
-      {section === "providers" ? <AdminGatewaysPanel searchParams={panelParams} /> : null}
+      {section === "providers" ? (
+        <>
+          <AdminGatewaysPanel searchParams={panelParams} />
+          <FlowReadinessPanel />
+        </>
+      ) : null}
       {section === "roles" ? (
         <>
           {typeof params.error === "string" ? (
@@ -117,6 +124,11 @@ export default async function PaymentSettingsPage({
       {section === "routes" ? (
         <>
           <CountryRoutesPanel searchParams={panelParams} canAddCountry={canFinance} />
+          {canFinance ? (
+            <div className="mx-auto max-w-5xl">
+              <RouteAuditPanel />
+            </div>
+          ) : null}
           {canFinance ? <AdminCorridorsPanel searchParams={panelParams} /> : null}
           {canFinance ? <RouteVersionPanel routeId={typeof params.route === "string" ? params.route : undefined} routeTab={typeof params.routeTab === "string" ? params.routeTab : undefined} /> : null}
         </>
