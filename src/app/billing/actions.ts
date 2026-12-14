@@ -716,6 +716,7 @@ export async function actionChangeSubscriptionPrice(formData: FormData) {
     priceId: target.offer.priceId,
     quantity: current.subscription.quantity,
     idempotencyKey: `tier-change:${subscription.externalId}:${target.offer.priceId}`,
+    sku,
   });
   if (!updated.ok) redirect(`${returnTo}?error=${encodeURIComponent(updated.error)}`);
   redirect(`${returnTo}?notice=${encodeURIComponent("Stripe accepted the subscription update. The plan changes when Stripe confirms it. Nothing is marked paid here.")}`);

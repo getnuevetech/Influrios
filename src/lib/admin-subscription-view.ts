@@ -236,6 +236,14 @@ export type CheckoutActivityRow = {
   /** Provider reference exactly as stored. */
   reference: string;
   search: string;
+  /** The gateway that took the payment, as its capitalised family name. */
+  gateway?: string;
+  /** Amount with tax, when known. */
+  amountLabel?: string;
+  /** What the payment was for: checkout, first period, renewal or plan change. */
+  kindLabel?: string;
+  /** An open payment the admin can ask the gateway about now. */
+  canConfirm?: boolean;
 };
 
 export function presentCheckoutSession(input: {
@@ -268,6 +276,61 @@ export function presentCheckoutSession(input: {
     environment: checkoutEnvironment(input),
     reference,
     search,
+    gateway: input.mode === "demo" ? "Demo" : "Stripe",
+    kindLabel: "Checkout",
+  };
+}
+
+/** "stripe_sandbox" → "Stripe": the gateway family, capitalised. */
+export function gatewayLabel(code: string) {
+  const family = code.trim().toLowerCase().split(/[_-]/)[0] ?? "";
+  return family ? family.charAt(0).toUpperCase() + family.slice(1) : "Unknown";
+}
+
+/** A plan payment taken on any gateway other than Stripe checkout (a pay-link period, renewal or plan change). */
+export function presentPlanCharge(input: {
+  id: string;
+  gateway: string;
+  kind: string;
+  status: string;
+  sku: string;
+  amountCents: number;
+  taxCents: number;
+  currency: string;
+  checkoutRef: string;
+  paymentId: string;
+  createdAt: Date;
+  paidAt: Date | null;
+  accountName: string;
+  email: string;
+  planName: string;
+  environment: string;
+  /** The gateway can be asked whether an open page was paid. */
+  confirmable: boolean;
+}): CheckoutActivityRow {
+  const at = (input.paidAt ?? input.createdAt).toISOString();
+  const reference = input.paymentId || input.checkoutRef || input.id;
+  const gateway = gatewayLabel(input.gateway);
+  const kindLabel = input.kind === "change" ? "Plan change" : input.kind === "renewal" ? "Renewal" : "First period";
+  const total = input.amountCents + input.taxCents;
+  const currency = input.currency.toUpperCase();
+  const amountLabel = `$${(total / 100).toFixed(2)}${currency === "USD" ? "" : ` ${currency}`}`;
+  const displayStatus: CheckoutDisplayStatus = input.status === "paid" ? "completed" : input.status === "open" ? "open" : "expired";
+  const account = input.accountName || input.email || "Unknown account";
+  return {
+    id: `charge_${input.id}`,
+    createdAt: at,
+    dateLabel: formatActivityDate(at),
+    account,
+    plan: input.planName,
+    displayStatus,
+    environment: input.environment,
+    reference,
+    search: [account, input.email, input.planName, input.sku, reference, input.id, gateway, kindLabel].join(" ").toLowerCase(),
+    gateway,
+    amountLabel,
+    kindLabel,
+    canConfirm: input.status === "open" && Boolean(input.checkoutRef) && input.confirmable,
   };
 }
 

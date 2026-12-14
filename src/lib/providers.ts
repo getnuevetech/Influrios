@@ -1165,6 +1165,25 @@ export async function subscriptionRouteForCountry(countryCode: string) {
   return { ok: true as const, code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
 }
 
+/** Gateways that can be asked directly whether a plan payment page was paid. */
+export function gatewayConfirmsCharges(gateway: string) {
+  return gateway.trim().toLowerCase().split(/[_-]/)[0] === "airwallex";
+}
+
+/** Ask the charge's gateway whether its page was paid; a paid one is captured and its plan applied. */
+export async function confirmSubscriptionCharge(chargeId: string) {
+  const { prisma } = await import("@/lib/db");
+  const charge = await prisma.subscriptionCharge.findUnique({ where: { id: chargeId }, select: { gateway: true } });
+  if (!charge) return { ok: false as const, result: "unknown_charge" };
+  if (!gatewayConfirmsCharges(charge.gateway)) return { ok: false as const, result: "not_supported" };
+  return (await import("@/lib/providers/airwallex-subscriptions")).confirmAirwallexCharge(chargeId);
+}
+
+/** A member came back from a gateway's payment page: confirm their open plan payments there. */
+export async function confirmSubscriptionChargesFor(userId: string) {
+  return (await import("@/lib/providers/airwallex-subscriptions")).confirmAirwallexChargesFor(userId);
+}
+
 /** Start a subscription in Airwallex's own subscription service (gateway mode). */
 export async function startGatewayModeSubscription(gateway: string, input: Parameters<typeof import("@/lib/providers/airwallex-subscriptions").startAirwallexGatewaySubscription>[0]) {
   if (gateway !== "airwallex") return { ok: false as const, error: "This gateway does not take subscriptions. Nothing was charged." };

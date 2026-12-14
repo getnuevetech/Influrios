@@ -79,6 +79,7 @@ export default async function BusinessBillingPage({ searchParams }: Props) {
       taxKeysByCode={taxInputs.keysByCode}
       countries={corridorCountries().map((country) => ({ code: country.code, name: country.name }))}
       subscriptionStatus={subscription?.status ?? null}
+      subscriptionGateway={subscription?.provider ?? null}
       error={params.error}
       notice={params.notice}
       payout={

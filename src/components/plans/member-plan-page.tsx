@@ -57,6 +57,7 @@ export function MemberPlanPage({
   billingCountry = "",
   taxRules = [],
   taxKeysByCode = {},
+  subscriptionGateway = null,
 }: {
   audience: "creator" | "business";
   eyebrow: string;
@@ -85,7 +86,10 @@ export function MemberPlanPage({
   billingCountry?: string;
   taxRules?: CountryTaxRule[];
   taxKeysByCode?: Record<string, string[]>;
+  /** The gateway of the current subscription (stripe, airwallex, …), or null without one. */
+  subscriptionGateway?: string | null;
 }) {
+  const stripeSubscription = !subscriptionGateway || subscriptionGateway.startsWith("stripe");
   const current = matrix.plans.find((plan) => plan.code === currentCode || plan.sku === subscriptionSku) ?? null;
   const returnTo = audience === "business" ? "/business/billing" : "/billing";
   const active = subscriptionStatus === "active" || subscriptionStatus === "trialing";
@@ -148,7 +152,7 @@ export function MemberPlanPage({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          {portalOn && hasCustomer ? (
+          {portalOn && hasCustomer && stripeSubscription ? (
             <form action={actionOpenPortal}>
               <input type="hidden" name="returnTo" value={returnTo} />
               <button type="submit" className="rounded-full border border-violet px-4 py-2 text-sm font-semibold text-violet">Manage billing</button>
@@ -275,9 +279,13 @@ export function MemberPlanPage({
         <div className="flex items-center justify-between rounded-2xl border border-[#E6ECF7] bg-white px-4 py-3">
           <div>
             <p className="font-semibold">Payment method</p>
-            <p className="text-sm text-muted">Update your card and payment details.</p>
+            <p className="text-sm text-muted">
+              {stripeSubscription
+                ? "Update your card and payment details."
+                : "No card is saved. Each period is paid on a secure payment page; the link is emailed a week before renewal."}
+            </p>
           </div>
-          {portalOn && hasCustomer ? (
+          {portalOn && hasCustomer && stripeSubscription ? (
             <form action={actionOpenPortal}>
               <input type="hidden" name="returnTo" value={returnTo} />
               <button type="submit" className="text-sm font-semibold text-violet">Manage billing</button>
@@ -286,7 +294,7 @@ export function MemberPlanPage({
         </div>
         <div className="rounded-2xl border border-[#E6ECF7] bg-white px-4 py-3">
           <p className="font-semibold">Billing history</p>
-          {history.length === 0 ? <p className="mt-1 text-sm text-muted">No completed checkout on this account yet.</p> : null}
+          {history.length === 0 ? <p className="mt-1 text-sm text-muted">No plan payments on this account yet.</p> : null}
           <ul className="mt-2 space-y-2 text-sm">
             {history.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3">

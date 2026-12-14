@@ -95,6 +95,7 @@ export default async function BillingPage({ searchParams }: Props) {
       portalOn={portalOn}
       hasCustomer={Boolean(identity?.stripeCustomerId)}
       subscriptionStatus={subscription?.status ?? null}
+      subscriptionGateway={subscription?.provider ?? null}
       taxByCode={taxByCode}
       billingCountry={billingCountry}
       taxRules={taxInputs.rules}
