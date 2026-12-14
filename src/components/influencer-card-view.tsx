@@ -71,12 +71,17 @@ export function InfluencerCardView({
       >
         <div className="pointer-events-none absolute -right-8 top-10 h-40 w-40 rounded-full bg-[#7c5cff]/30 blur-2xl" />
         <div className="pointer-events-none absolute -left-10 bottom-16 h-32 w-32 rounded-full bg-[#3d2aff]/30 blur-2xl" />
-        <div className="relative flex items-center justify-center gap-2 text-sm font-semibold tracking-wide">
-          <span aria-hidden className="text-lg leading-none">
-            ∞
-          </span>
-          Influrios
-        </div>
+        {chrome.branding === "minimal" ? null : (
+          <div
+            className="relative flex items-center justify-center gap-2 text-sm font-semibold tracking-wide"
+            data-card-branding={chrome.branding}
+          >
+            <span aria-hidden className="text-lg leading-none">
+              ∞
+            </span>
+            {chrome.branding === "visible" ? "Influrios" : <span className="sr-only">Influrios</span>}
+          </div>
+        )}
         <div className={`relative mx-auto ${compact ? "mt-3 h-[92px] w-[92px]" : "mt-4 h-[112px] w-[112px]"}`}>
           <div
             className="absolute inset-0 rounded-full"
@@ -132,7 +137,7 @@ export function InfluencerCardView({
           <div className={`relative mx-auto flex items-center justify-center rounded-2xl bg-white ${compact ? "mt-3 p-2" : "mt-4 p-3"}`} style={{ width: qrPx + 24 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={qrSrc ?? `/api/qr/${creator.slug}?size=512&logo=1&v=2`}
+              src={qrSrc ?? `/api/qr/${creator.slug}?size=512&logo=${chrome.branding === "minimal" ? 0 : 1}&v=2`}
               alt={`${creator.displayName} Influrios QR code`}
               width={qrPx}
               height={qrPx}

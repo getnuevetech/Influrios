@@ -5,7 +5,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import { requireAuthSecret } from "@/lib/app-secret";
 import { decideCount, normalizePlanCode, planLabel, storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { creatorPlanLadder, entitlementsForPlan } from "@/lib/entitlements-db";
 import { prisma } from "@/lib/db";
 import {
   advanceClaimStage,
@@ -1041,9 +1041,9 @@ export async function addDraftSocial(draftId: string, social: SeedSocial): Promi
   if (!draft) throw new Error("Draft not found");
   const plan = storedCreatorPlan(draft.planTier);
   const limits = await entitlementsForPlan(plan);
-  const decision = secondSocialDecision(draft.socials.length, limits, plan);
+  const decision = secondSocialDecision(draft.socials.length, limits, plan, await creatorPlanLadder());
   if (!decision.ok) {
-    const upgrade = decision.upgradePlanCode ? ` Upgrade to ${decision.upgradePlanCode}.` : "";
+    const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
     throw new Error(
       `card.social_links.max limit ${decision.limit}.${upgrade} This plan includes ${decision.limit} social ${decision.limit === 1 ? "link" : "links"}.`,
     );
@@ -1150,9 +1150,9 @@ export async function updateDraftProfile(
   if (patch.specialties) {
     const plan = storedCreatorPlan(draft.planTier);
     const limits = await entitlementsForPlan(plan);
-    const decision = decideCount(limits, "specialtiesMax", patch.specialties.length, plan);
+    const decision = decideCount(limits, "specialtiesMax", patch.specialties.length, plan, await creatorPlanLadder());
     if (!decision.ok) {
-      const upgrade = decision.upgradePlanCode ? ` Upgrade to ${decision.upgradePlanCode}.` : "";
+      const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
       throw new Error(
         `This card includes ${decision.limit} ${decision.limit === 1 ? "specialty" : "specialties"}.${upgrade}`,
       );

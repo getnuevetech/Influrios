@@ -303,13 +303,38 @@ export function applyFeatureRows(base: EntitlementLimits, rows: FeatureValue[]):
 
 const PLAN_ORDER: PlanCode[] = ["STARTER", "PLUS", "PRO"];
 
+/** One public plan, cheapest first. Upgrade hints read the saved plans, not the launch values. */
+export type PlanLadderStep = { code: string; label: string; limits: EntitlementLimits };
+
+export const LAUNCH_PLAN_LADDER: PlanLadderStep[] = PLAN_ORDER.map((code) => ({
+  code,
+  label: LAUNCH_PLAN_LABELS[code],
+  limits: PLAN_ENTITLEMENTS[code],
+}));
+
+/** The first plan above the current one whose limits pass the check. A plan off the ladder searches all of it. */
+export function upgradeStep(
+  ladder: PlanLadderStep[],
+  current: string,
+  fits: (limits: EntitlementLimits) => boolean,
+): PlanLadderStep | null {
+  const code = normalizePlanCode(current) ?? current;
+  const start = ladder.findIndex((step) => step.code === code);
+  for (let i = start + 1; i < ladder.length; i++) {
+    if (fits(ladder[i].limits)) return ladder[i];
+  }
+  return null;
+}
+
 export type EntitlementDecision =
   | { ok: true }
   | {
       ok: false;
       feature: string;
       limit: number;
-      upgradePlanCode: PlanCode | null;
+      upgradePlanCode: string | null;
+      /** The plan's display name for messages. */
+      upgradePlanLabel: string | null;
     };
 
 export function decideCount(
@@ -317,20 +342,13 @@ export function decideCount(
   field: "specialtiesMax" | "socialLinksMax",
   count: number,
   current: string,
+  ladder: PlanLadderStep[] = LAUNCH_PLAN_LADDER,
 ): EntitlementDecision {
   const limit = limits[field];
   if (count <= limit) return { ok: true };
   const feature = field === "specialtiesMax" ? "card.specialties.max" : "card.social_links.max";
-  const start = isPlanCode(current) ? PLAN_ORDER.indexOf(current) : -1;
-  let upgradePlanCode: PlanCode | null = null;
-  for (let i = start + 1; i < PLAN_ORDER.length; i++) {
-    const code = PLAN_ORDER[i];
-    if (PLAN_ENTITLEMENTS[code][field] >= count) {
-      upgradePlanCode = code;
-      break;
-    }
-  }
-  return { ok: false, feature, limit, upgradePlanCode };
+  const step = upgradeStep(ladder, current, (next) => next[field] >= count);
+  return { ok: false, feature, limit, upgradePlanCode: step?.code ?? null, upgradePlanLabel: step?.label ?? null };
 }
 
 export type CardChromeTier = "starter" | "plus" | "pro";
@@ -344,6 +362,10 @@ export type CardChrome = {
   elevated: boolean;
   gold: boolean;
   ctaLabel: string;
+  /** True when the card button opens the collaboration invitation (Collaboration CTA and contact allowed). */
+  ctaInvite: boolean;
+  /** How much Influrios branding the card carries (Platform branding row). */
+  branding: EntitlementLimits["platformBranding"];
   showShortlink: boolean;
   showQr: boolean;
   dynamicQr: boolean;
@@ -354,11 +376,13 @@ export function cardChrome(entitlements: EntitlementLimits): CardChrome {
   const tier: CardChromeTier =
     entitlements.themes === "full" ? "pro" : entitlements.themes === "limited" ? "plus" : "starter";
   const premium = tier === "pro";
-  let ctaLabel = "Contact →";
-  if (premium && entitlements.collabCta) ctaLabel = "Work With Me →";
-  else if (entitlements.contactInquiry === "full") ctaLabel = "Contact →";
-  else if (entitlements.contactInquiry === "limited") ctaLabel = "Contact →";
+  const contactOpen = entitlements.contactInquiry !== "none";
+  // Collaboration CTA opens the business invitation on the profile; Contact level decides if anyone may reach out.
+  const ctaInvite = contactOpen && entitlements.collabCta;
+  const ctaLabel = ctaInvite ? "Work With Me →" : contactOpen ? "Contact →" : "View profile →";
   return {
+    ctaInvite,
+    branding: entitlements.platformBranding,
     tier,
     premium,
     elevated: tier === "plus" || tier === "pro",
@@ -420,3 +444,15 @@ export function cardShellClasses(chrome: CardChrome) {
   };
 }
 
+
+/** Who may reach the influencer, from the Contact row: invitations need "limited", direct inquiries need "full". */
+export function contactDecision(
+  level: EntitlementLimits["contactInquiry"],
+  kind: "invitation" | "inquiry",
+): { ok: true } | { ok: false; error: string } {
+  if (level === "none") return { ok: false, error: "This influencer is not taking contact on Influrios right now." };
+  if (kind === "inquiry" && level !== "full") {
+    return { ok: false, error: "This influencer takes work through campaign invitations. Invite them to a campaign instead." };
+  }
+  return { ok: true };
+}
