@@ -10,6 +10,7 @@ import { allowMediaUpload } from "@/lib/upload-limits";
 import { saveCampaignUpload } from "@/lib/campaign-pages/media";
 import { archiveCampaignPage, saveCampaignDraft } from "@/lib/campaign-pages/pages";
 import { checkCampaignAccess, endCampaignPage, resolveCampaignOwner } from "@/lib/campaign-pages/store";
+import { campaignRoleAllows } from "@/lib/campaign-pages/capacity";
 import { pauseCampaignPage, resumeCampaignPage, submitForReview } from "@/lib/campaign-pages/publish";
 import { campaignBasePath, type CampaignAudience } from "@/lib/campaign-pages/paths";
 
@@ -213,4 +214,30 @@ export async function actionBuyCampaignPage(formData: FormData) {
   const started = await startExtraPagePurchase({ owner: found.owner, actorUserId: found.session.id, email: found.session.email, returnUrl: `${origin}${base}` });
   if (!started.ok) redirect(`${base}?error=${encodeURIComponent(started.error)}`);
   redirect(started.url);
+}
+
+export async function actionAddCampaignLink(formData: FormData) {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) redirect("/login");
+  const pageId = String(formData.get("pageId") ?? "");
+  const back = `${campaignBasePath(found.audience)}/${pageId}/analytics`;
+  if (!campaignRoleAllows(found.owner.role, "draft")) redirect(`${back}?error=${encodeURIComponent("Your role can't add links.")}`);
+  const { createPlacement } = await import("@/lib/campaign-pages/tracking");
+  const made = await createPlacement({ owner: found.owner, actorUserId: found.session.id, pageId, name: formData.get("name"), source: formData.get("source") });
+  if (!made.ok) redirect(`${back}?error=${encodeURIComponent(made.error)}`);
+  revalidatePath(back);
+  redirect(`${back}?notice=link_added#links`);
+}
+
+export async function actionRemoveCampaignLink(formData: FormData) {
+  const found = await currentOwner(formData.get("audience"));
+  if (!found) redirect("/login");
+  const pageId = String(formData.get("pageId") ?? "");
+  const back = `${campaignBasePath(found.audience)}/${pageId}/analytics`;
+  if (!campaignRoleAllows(found.owner.role, "draft")) redirect(`${back}?error=${encodeURIComponent("Your role can't remove links.")}`);
+  const { archivePlacement } = await import("@/lib/campaign-pages/tracking");
+  const done = await archivePlacement({ owner: found.owner, actorUserId: found.session.id, placementId: String(formData.get("placementId") ?? "") });
+  if (!done.ok) redirect(`${back}?error=${encodeURIComponent(done.error)}`);
+  revalidatePath(back);
+  redirect(`${back}?notice=link_removed#links`);
 }
