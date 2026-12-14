@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { StatusPill } from "@/components/dashboard-ui";
 import { IconPlus, IconSearch } from "@/components/icons";
-import { actionArchiveCampaignPage, actionBuyCampaignPage, actionEndCampaignPage, actionPauseCampaignPage, actionResumeCampaignPage } from "@/components/campaign-pages/actions";
+import { actionAddCampaignLink, actionArchiveCampaignPage, actionBuyCampaignPage, actionRemoveCampaignLink, actionEndCampaignPage, actionPauseCampaignPage, actionResumeCampaignPage } from "@/components/campaign-pages/actions";
 import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
@@ -13,6 +13,7 @@ import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
 import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
 import { extraPageOffer } from "@/lib/campaign-pages/purchase";
+import { campaignAnalytics, campaignShortUrl, listPlacements, MAX_PLACEMENTS, PLACEMENT_SOURCES, sourceLabel, type AnalyticsRow } from "@/lib/campaign-pages/tracking";
 import { campaignUsage, getOwnedCampaignPage, listCampaignPages, listFilter, type ListFilter } from "@/lib/campaign-pages/pages";
 import { campaignBasePath, campaignShortLabel, type CampaignAudience } from "@/lib/campaign-pages/paths";
 import { resolveCampaignOwner, type CampaignOwner } from "@/lib/campaign-pages/store";
@@ -280,6 +281,11 @@ export async function CampaignListScreen({
                         <Link href={`${base}/${row.id}`} className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">
                           {row.status === "draft" ? "Edit" : "Open"}
                         </Link>
+                        {row.status !== "draft" ? (
+                          <Link href={`${base}/${row.id}/analytics`} className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">
+                            Stats
+                          </Link>
+                        ) : null}
                         {canEnd && (row.status === "scheduled" || row.status === "live") ? (
                           <form action={actionPauseCampaignPage}>
                             <input type="hidden" name="audience" value={audience} />
@@ -379,5 +385,202 @@ export async function CampaignEditorScreen({
         canSubmit={campaignRoleAllows(owner.role, "submit") && (!page || ["draft", "scheduled", "live", "paused"].includes(page.status)) && !page?.takenDownAt}
       />
     </div>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="rounded-2xl border border-[#E6ECF7] bg-white px-5 py-4">
+      <p className="text-xs font-bold uppercase tracking-wide text-[#8A93A8]">{label}</p>
+      <p className="mt-1 text-3xl font-extrabold text-indigo">{value}</p>
+      {note ? <p className="mt-1 text-xs text-[#8A93A8]">{note}</p> : null}
+    </div>
+  );
+}
+
+function BreakdownTable({ title, rows, empty, column }: { title: string; rows: AnalyticsRow[]; empty: string; column: string }) {
+  const max = Math.max(1, ...rows.map((row) => row.visits));
+  return (
+    <section className="rounded-2xl border border-[#E6ECF7] bg-white p-5">
+      <h2 className="text-lg font-bold text-indigo">{title}</h2>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-[#8A93A8]">{empty}</p>
+      ) : (
+        <table className="mt-3 w-full text-left text-sm">
+          <thead className="text-xs text-[#8A93A8]">
+            <tr>
+              <th className="py-2 font-semibold">{column}</th>
+              <th className="py-2 text-right font-semibold">Visits</th>
+              <th className="py-2 text-right font-semibold">Clicks</th>
+              <th className="py-2 text-right font-semibold">Click rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key || "direct"} className="border-t border-[#F1F3F9]">
+                <td className="py-2.5 pr-3">
+                  <p className="font-semibold text-indigo">{row.label}</p>
+                  <div className="mt-1 h-1.5 rounded-full bg-[#F1F3F9]">
+                    <div className="h-1.5 rounded-full bg-violet" style={{ width: `${Math.round((row.visits / max) * 100)}%` }} />
+                  </div>
+                </td>
+                <td className="py-2.5 text-right text-indigo">{row.visits}</td>
+                <td className="py-2.5 text-right text-indigo">{row.clicks}</td>
+                <td className="py-2.5 text-right text-indigo">{row.visits ? `${Math.round((row.clicks / row.visits) * 1000) / 10}%` : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+/** One page's visits and button clicks: by day, by source and by shared link, plus the links themselves. */
+export async function CampaignAnalyticsScreen({
+  audience,
+  pageId,
+  searchParams,
+}: {
+  audience: CampaignAudience;
+  pageId: string;
+  searchParams: Record<string, string | string[] | undefined>;
+}) {
+  const settings = await getCampaignPageSettings();
+  if (!settings.enabled) notFound();
+  const base = campaignBasePath(audience);
+  const { owner } = await loadOwner(audience);
+  if (!owner) redirect(base);
+  const page = await getOwnedCampaignPage(owner, pageId);
+  if (!page) notFound();
+  const [stats, links] = await Promise.all([campaignAnalytics(page.id, 30), listPlacements(page.id)]);
+  const canEditLinks = campaignRoleAllows(owner.role, "draft");
+  const notice = typeof searchParams.notice === "string" ? searchParams.notice : "";
+  const error = typeof searchParams.error === "string" ? searchParams.error : "";
+  const peak = Math.max(1, ...stats.series.map((row) => row.visits));
+  const title = page.content.name || page.code;
+
+  return (
+    <Shell
+      title={title}
+      subtitle="Visits and button clicks for the last 30 days. Crawlers and link previews aren't counted, and each person counts once a day."
+      action={
+        <div className="flex gap-2">
+          <Link href={base} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#4E5872] hover:bg-white">
+            Back to list
+          </Link>
+          <Link href={`${base}/${page.id}`} className="rounded-xl border border-[#C9CFE0] bg-white px-4 py-2.5 text-sm font-bold text-indigo hover:bg-[#F7F8FC]">
+            Open page
+          </Link>
+        </div>
+      }
+    >
+      {notice === "link_added" ? <Notice tone="ok">Link added. Share it where you named it so its visits show up here.</Notice> : null}
+      {notice === "link_removed" ? <Notice tone="ok">Link removed from the list. Its visits stay in the report, and the link still opens your page.</Notice> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Stat label="Visits" value={String(stats.range.visits)} note={`${stats.allTime.visits} since the page went live`} />
+        <Stat label="Button clicks" value={String(stats.range.clicks)} note={`${stats.allTime.clicks} since the page went live`} />
+        <Stat label="Click rate" value={stats.range.visits ? `${stats.range.rate}%` : "–"} note="Clicks for every 100 visits" />
+      </div>
+
+      <section className="mt-6 rounded-2xl border border-[#E6ECF7] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-indigo">Visits by day</h2>
+          <p className="text-xs text-[#8A93A8]">
+            <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#C9BDFB] align-middle" /> Visits
+            <span className="ml-3 mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-violet align-middle" /> Button clicks
+          </p>
+        </div>
+        <div className="mt-4 flex h-40 items-end gap-1" role="img" aria-label={`Visits per day for the last 30 days, ${stats.range.visits} in all`}>
+          {stats.series.map((row) => (
+            <div key={row.day} className="relative flex h-full flex-1 items-end" title={`${row.day}: ${row.visits} visits, ${row.clicks} clicks`}>
+              <div className="w-full rounded-t bg-[#C9BDFB]" style={{ height: `${(row.visits / peak) * 100}%` }} />
+              <div className="absolute bottom-0 left-1/4 w-1/2 rounded-t bg-violet" style={{ height: `${(row.clicks / peak) * 100}%` }} />
+            </div>
+          ))}
+        </div>
+        <div className="mt-2 flex justify-between text-xs text-[#8A93A8]">
+          <span>{formatDate(stats.series[0]?.day ?? "")}</span>
+          <span>{formatDate(stats.series[stats.series.length - 1]?.day ?? "")}</span>
+        </div>
+      </section>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <BreakdownTable column="Source" title="Where visitors came from" rows={stats.bySource} empty="No visits yet. Share your page link to see where people come from." />
+        <BreakdownTable column="Link" title="By shared link" rows={stats.byPlacement} empty="No visits yet." />
+      </div>
+
+      <section id="links" className="mt-6 rounded-2xl border border-[#E6ECF7] bg-white p-5">
+        <h2 className="text-lg font-bold text-indigo">Links to share</h2>
+        <p className="mt-1 text-sm text-[#4E5872]">Make one link for each place you share the page, so you can see which one brings visitors.</p>
+        <ul className="mt-4 divide-y divide-[#F1F3F9]">
+          <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div>
+              <p className="font-semibold text-indigo">Main page link</p>
+              <p className="text-sm text-[#4E5872]">
+                {campaignShortLabel(page.code)} <CopyLinkButton text={campaignShortUrl(page.code)} label="Copy main page link" />
+              </p>
+            </div>
+            <a href={`/api/campaign-qr/${page.id}?download=1`} className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">
+              Download QR code
+            </a>
+          </li>
+          {links.map((link) => (
+            <li key={link.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="font-semibold text-indigo">
+                  {link.name} <span className="ml-1 rounded-full bg-[#F1F3F9] px-2 py-0.5 text-xs font-semibold text-[#4E5872]">{sourceLabel(link.source)}</span>
+                </p>
+                <p className="text-sm text-[#4E5872]">
+                  {campaignShortLabel(page.code)}/{link.code} <CopyLinkButton text={campaignShortUrl(page.code, link.code)} label={`Copy link for ${link.name}`} />
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <a href={`/api/campaign-qr/${page.id}?link=${link.id}&download=1`} className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-indigo hover:bg-[#F7F8FC]">
+                  Download QR code
+                </a>
+                {canEditLinks ? (
+                  <form action={actionRemoveCampaignLink}>
+                    <input type="hidden" name="audience" value={audience} />
+                    <input type="hidden" name="pageId" value={page.id} />
+                    <input type="hidden" name="placementId" value={link.id} />
+                    <button className="rounded-lg border border-[#E6ECF7] px-3 py-1.5 text-xs font-bold text-[#B42318] hover:bg-[#FFF5F6]">Remove</button>
+                  </form>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+        {canEditLinks && links.length < MAX_PLACEMENTS ? (
+          <form action={actionAddCampaignLink} className="mt-4 flex flex-wrap items-end gap-3 border-t border-[#F1F3F9] pt-4">
+            <input type="hidden" name="audience" value={audience} />
+            <input type="hidden" name="pageId" value={page.id} />
+            <div className="min-w-[14rem] flex-1">
+              <label htmlFor="cp-link-name" className="mb-1 block text-sm font-bold text-indigo">
+                Where you&apos;ll share it
+              </label>
+              <input id="cp-link-name" name="name" maxLength={60} required placeholder="Instagram bio" className="w-full rounded-xl border border-[#DCE2EF] px-3 py-2.5 text-sm outline-none focus:border-violet" />
+            </div>
+            <div>
+              <label htmlFor="cp-link-source" className="mb-1 block text-sm font-bold text-indigo">
+                Channel
+              </label>
+              <select id="cp-link-source" name="source" defaultValue="instagram" className="rounded-xl border border-[#DCE2EF] px-3 py-2.5 text-sm">
+                {PLACEMENT_SOURCES.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="submit" className="rounded-xl bg-violet px-5 py-2.5 text-sm font-bold text-white hover:opacity-95">
+              Add link
+            </button>
+          </form>
+        ) : null}
+      </section>
+    </Shell>
   );
 }

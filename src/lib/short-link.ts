@@ -498,7 +498,7 @@ async function resolveShortRequestFromStore(
     return {
       kind: "redirect",
       ...redirectCacheFor("destination"),
-      location: `${origin}/p/${parsed.code}`,
+      location: parsed.placement ? `${origin}/p/${parsed.code}?s=${parsed.placement}` : `${origin}/p/${parsed.code}`,
       shortLinkId: "",
       eventType: "campaign_page",
     };
