@@ -8,6 +8,9 @@ const EXACT = new Set([
   "/notifications",
 ]);
 
+/** Growth landing pages that use FocusedLandingLayout instead of the site header and footer. */
+export const FOCUSED_LANDING_PATHS = ["/get-your-card", "/collab-ideas", "/campaign-brief", "/global-collab"] as const;
+
 export function hidesMarketingChrome(pathname: string): boolean {
   if (EXACT.has(pathname)) return true;
   if (pathname.startsWith("/dashboard")) return true;
@@ -31,6 +34,8 @@ export function hidesMarketingChrome(pathname: string): boolean {
   if (pathname.startsWith("/business/intelligence")) return true;
   if (pathname.startsWith("/payments")) return true;
   if (pathname.startsWith("/account")) return true;
+  // Growth landing pages draw a logo header and slim footer (FocusedLandingLayout) so their one action stands out.
+  if (FOCUSED_LANDING_PATHS.some((base) => pathname === base || pathname.startsWith(`${base}/`))) return true;
   // Public Campaign Pages draw their own campaign header and slim footer (CampaignPublicLayout), never the platform menu.
   if (pathname.startsWith("/p/")) return true;
   // Admin draws AdminTopBar + sidebar; avoid stacking the marketing SiteHeader.

@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource react */
 /**
  * Site Influrios wordmark — ∞ mark in brand gradient + product name.
  * Keep in sync with marketing and account chrome.

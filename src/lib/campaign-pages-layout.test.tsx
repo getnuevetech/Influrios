@@ -57,3 +57,17 @@ test("the image description is kept as plain text with a limit", () => {
   assert.equal(cleanContent({ imageIdea: "x".repeat(400) }).imageIdea.length, 300);
   assert.equal(cleanContent({}).imageIdea, "");
 });
+
+test("growth landing pages use the focused layout: logo, no site menu, slim footer", async () => {
+  const { FocusedLandingLayout } = await import("../components/marketing/focused-layout");
+  const html = renderToStaticMarkup(<FocusedLandingLayout><p>Create my Influrios Card</p></FocusedLandingLayout>);
+  assert.match(html, /Influrios/);
+  assert.match(html, /href="\/legal\/privacy-policy"/);
+  assert.match(html, /href="\/legal\/terms-of-service"/);
+  for (const nav of ["Pricing", "Discover", "Categories", "Join Influrios", "Log in"]) assert.doesNotMatch(html, new RegExp(nav));
+  for (const dir of ["get-your-card", "collab-ideas", "campaign-brief", "global-collab"]) {
+    const layout = readFileSync(`src/app/${dir}/layout.tsx`, "utf8");
+    assert.match(layout, /<FocusedLandingLayout>/, `${dir} uses the focused layout`);
+    assert.match(layout, /<TrafficBeacon page=/, `${dir} still counts visits`);
+  }
+});
