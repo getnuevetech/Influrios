@@ -85,7 +85,7 @@ export async function actionSaveDeferredFunding(formData: FormData) {
         crossBorderFundingEnabled: formData.get("crossBorderFundingEnabled") === "on",
         teamFundingEnabled: formData.get("teamFundingEnabled") === "on",
         automaticMilestoneApprovalEnabled: formData.get("automaticMilestoneApprovalEnabled") === "on",
-        automaticProviderSwitchingEnabled: formData.get("automaticProviderSwitchingEnabled") === "on",
+        automaticProviderSwitchingEnabled: gate?.automaticProviderSwitchingEnabled === true,
         allInBudgetEntryEnabled: formData.get("allInBudgetEntryEnabled") === "on",
         automaticReleaseApprovalEnabled: gate?.automaticReleaseApprovalEnabled === true,
         automaticProviderReleaseEnabled: gate?.automaticProviderReleaseEnabled === true,

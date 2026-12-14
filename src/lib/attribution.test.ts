@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
+import { useReadyStripeDefault } from "./test-support/deal-gateway";
 import {
   attributionExpiresAt,
   attributionWindowStart,
@@ -217,6 +218,11 @@ describe("attribution contest workflow", () => {
 });
 
 describe("repeat prefund attribution", () => {
+  let restoreGateway: () => void = () => undefined;
+  before(() => {
+    restoreGateway = useReadyStripeDefault();
+  });
+  after(() => restoreGateway());
   it("does not create a funding when the provider is not ready", async () => {
     const prior = await createPrior("held");
     const sources = await listAttributionSources();

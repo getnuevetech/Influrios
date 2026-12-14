@@ -683,32 +683,52 @@ export async function saveProvider(input: {
   });
 }
 
+/**
+ * Every country's deal gateway: its own or its group's when that gateway holds the deal account chain,
+ * otherwise the default gateway (usingBackup) when the default does. Countries with no gateway are listed
+ * too, so the default covers them.
+ */
 export async function paymentRoutes() {
   await ensureIntegrationCatalog();
-  const { getLaunchGate } = await import("@/lib/launch-gate");
-  const allowSwitch = (await getLaunchGate().catch(() => null))?.automaticProviderSwitchingEnabled === true;
-  const [routes, backup] = await Promise.all([
-    prisma.paymentCountryRoute.findMany({
-      include: { provider: true },
-      orderBy: { countryCode: "asc" },
-    }),
+  const [routes, corridors, backup, facts, blocked] = await Promise.all([
+    prisma.paymentCountryRoute.findMany({ include: { provider: true }, orderBy: { countryCode: "asc" } }),
+    prisma.countryActivationCorridor.findMany({ select: { countryCode: true } }).catch(() => []),
     getDefaultBackupGateway(),
+    import("@/lib/payment-flow-facts").then((mod) => mod.loadGatewayFacts()).catch(() => new Map()),
+    import("@/lib/payment-gateway-resolver").then((mod) => mod.blockedCountryCodes()).catch(() => new Set<string>()),
   ]);
-  return routes.map((route) => {
+  const { chainMissing } = await import("@/lib/payment-flows");
+  const routeBy = new Map(routes.map((route) => [route.countryCode, route]));
+  const codes = [...new Set([...routes.map((row) => row.countryCode), ...corridors.map((row) => row.countryCode)])].sort();
+  const backupReady = Boolean(backup && backup.enabled && backup.hasSecret && chainMissing(facts.get(backup.code), "DEAL").length === 0);
+  return codes.map((countryCode): GatewayReadiness & { providerId?: string | null } => {
+    const route = routeBy.get(countryCode);
     const primary = assessGateway({
-      countryCode: route.countryCode,
-      providerCode: route.provider.code,
-      providerName: route.provider.name,
-      routeActive: route.active,
-      providerEnabled: route.provider.enabled,
-      hasSecret: Boolean(route.provider.secretCipher),
+      countryCode,
+      providerCode: route?.provider.code,
+      providerName: route?.provider.name,
+      routeActive: route?.active,
+      providerEnabled: route?.provider.enabled,
+      hasSecret: Boolean(route?.provider.secretCipher),
     });
-    if (!backup || backup.id === route.providerId) return primary;
+    const chainOk = route ? chainMissing(facts.get(route.provider.code), "DEAL").length === 0 : false;
+    if (primary.ready && (chainOk || facts.size === 0)) return { ...primary, providerId: route?.providerId ?? null };
+    if (!backup || backup.id === route?.providerId || blocked.has(countryCode)) return { ...primary, providerId: route?.providerId ?? null };
+    if (!backupReady) {
+      return { ...primary, providerId: route?.providerId ?? null, backupProviderCode: backup.code, backupProviderName: backup.name, usingBackup: false };
+    }
     return {
-      ...primary,
+      countryCode,
+      providerId: backup.id,
+      providerCode: backup.code,
+      providerName: backup.name,
+      enabled: true,
+      hasSecret: true,
+      ready: true,
+      reason: "ready",
       backupProviderCode: backup.code,
       backupProviderName: backup.name,
-      usingBackup: allowSwitch && !primary.ready && backup.enabled && Boolean(backup.hasSecret),
+      usingBackup: true,
     };
   });
 }
@@ -881,56 +901,28 @@ export async function removePaymentGateway(input: {
   return { removed: true as const, code: impact.providerCode, name: impact.providerName };
 }
 
-/** Prefer the country route when ready; otherwise fall back to the admin default backup gateway. */
+/** The deal gateway for one country: its own or its group's, otherwise the default gateway. */
 export async function resolvePaymentGatewayForCountry(countryCode: string) {
-  const { getLaunchGate } = await import("@/lib/launch-gate");
-  const allowSwitch = (await getLaunchGate().catch(() => null))?.automaticProviderSwitchingEnabled === true;
   const code = countryCode.trim().toUpperCase();
-  const route = await prisma.paymentCountryRoute.findUnique({
-    where: { countryCode: code },
-    include: { provider: true },
-  });
-  const primary = assessGateway({
-    countryCode: code,
-    providerCode: route?.provider.code,
-    providerName: route?.provider.name,
-    routeActive: route?.active,
-    providerEnabled: route?.provider.enabled,
-    hasSecret: Boolean(route?.provider.secretCipher),
-  });
-  if (primary.ready && route) {
-    return {
-      ...primary,
-      providerId: route.providerId,
-      usingBackup: false as const,
-    };
+  const row = (await paymentRoutes()).find((route) => route.countryCode === code);
+  if (row) return { ...row, providerId: row.providerId ?? null, usingBackup: Boolean(row.usingBackup) };
+  const choice = await (await import("@/lib/payment-gateway-resolver")).resolveGatewayFor({ countryCode: code, flow: "DEAL" });
+  if (!choice.ok) {
+    return { ...assessGateway({ countryCode: code }), providerId: null, usingBackup: false as const };
   }
-  const backup = await getDefaultBackupGateway();
-  if (!backup || backup.id === route?.providerId) {
-    return { ...primary, providerId: route?.providerId ?? null, usingBackup: false as const };
-  }
-  const backupReady = allowSwitch && backup.enabled && backup.hasSecret;
-  if (!backupReady) {
-    return {
-      ...primary,
-      providerId: route?.providerId ?? null,
-      backupProviderCode: backup.code,
-      backupProviderName: backup.name,
-      usingBackup: false as const,
-    };
-  }
+  const gateway = await prisma.integrationProvider.findFirst({ where: { kind: "payment", code: choice.code } });
   return {
     countryCode: code,
-    providerId: backup.id,
-    providerCode: backup.code,
-    providerName: backup.name,
+    providerId: gateway?.id ?? null,
+    providerCode: choice.code,
+    providerName: choice.name,
     enabled: true,
     hasSecret: true,
     ready: true,
     reason: "ready" as const,
-    backupProviderCode: backup.code,
-    backupProviderName: backup.name,
-    usingBackup: true as const,
+    backupProviderCode: choice.code,
+    backupProviderName: choice.name,
+    usingBackup: choice.source === "default",
   };
 }
 
@@ -1158,11 +1150,16 @@ export async function subscriptionGatewayOps(gateway: string) {
  * (and any country without a ready gateway that takes subscriptions) keeps the existing Stripe checkout.
  */
 export async function subscriptionRouteForCountry(countryCode: string) {
-  const resolved = await resolvePaymentGatewayForCountry(countryCode).catch(() => null);
-  const code = (resolved?.ready ? resolved.providerCode ?? "" : "").trim().toLowerCase();
-  if (code !== "airwallex") return { code: "stripe" as const, mode: "gateway" as const };
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const choice = await resolveGatewayFor({ countryCode, flow: "SUBSCRIPTION" });
+  if (!choice.ok) {
+    await recordBlockedPayment({ countryCode, flow: "SUBSCRIPTION", error: choice.error });
+    return { ok: false as const, error: choice.error };
+  }
+  const family = choice.code.split(/[_-]/)[0];
+  if (family !== "airwallex") return { ok: true as const, code: "stripe" as const, mode: "gateway" as const };
   const { airwallexSubscriptionMode } = await import("@/lib/providers/airwallex-subscriptions");
-  return { code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
+  return { ok: true as const, code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
 }
 
 /** Start a subscription in Airwallex's own subscription service (gateway mode). */

@@ -77,10 +77,6 @@ function filled(value: FormDataEntryValue | null) {
   return text || "Not configured";
 }
 
-function check(value: string) {
-  return value === "Not configured" ? "Not configured" : "Configured";
-}
-
 /** Review shown before a fee rule save. Signed snapshots stay on the rule they already stored. */
 export function feeRuleReview(data: FormData): SettingsReview {
   const name = filled(data.get("name"));
