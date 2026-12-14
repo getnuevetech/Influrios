@@ -33,6 +33,8 @@ export type DraftState = {
   field?: string;
   pageId?: string;
   savedAt?: string;
+  /** The page is approved: these saved changes are not live and must be sent for review again. */
+  needsReview?: boolean;
   submitted?: "page" | "changes";
   issues?: { field: string; message: string }[];
   action?: "upgrade" | "buy_extra";
@@ -82,7 +84,7 @@ export async function actionSaveCampaignDraft(_prev: DraftState, formData: FormD
     redirect(`${base}?notice=${sent.kind === "page" ? "submitted" : "changes"}`);
   }
   if (!pageId) redirect(`${base}/${result.pageId}?saved=1`);
-  return { ok: true, pageId: result.pageId, savedAt: new Date().toISOString() };
+  return { ok: true, pageId: result.pageId, savedAt: new Date().toISOString(), needsReview: result.needsReview };
 }
 
 export type UploadState = { ok: boolean; error?: string; assetId?: string } | null;

@@ -18,6 +18,7 @@ import {
   type CampaignOwner,
 } from "@/lib/campaign-pages/store";
 import { campaignPagesOn } from "@/lib/campaign-pages/settings";
+import { isApprovedPage, sameCampaignContent } from "@/lib/campaign-pages/pages";
 
 const PUBLIC_DIR = path.join(process.cwd(), "public", "uploads", "campaign");
 
@@ -25,7 +26,10 @@ export type SubmitResult =
   | { ok: true; kind: "page" | "changes" }
   | { ok: false; refusal?: Refusal; issues?: ContentIssue[]; message: string };
 
-async function writeRevisionAndReview(tx: Prisma.TransactionClient, input: { pageId: string; actorUserId: string; content: unknown; assetId: string; now: Date }) {
+async function writeRevisionAndReview(
+  tx: Prisma.TransactionClient,
+  input: { pageId: string; actorUserId: string; content: unknown; assetId: string; timeZone: string; now: Date },
+) {
   const settings = await getCampaignPageSettings();
   const last = await tx.campaignPageRevision.findFirst({ where: { pageId: input.pageId }, orderBy: { number: "desc" }, select: { number: true } });
   const revision = await tx.campaignPageRevision.create({
@@ -34,6 +38,7 @@ async function writeRevisionAndReview(tx: Prisma.TransactionClient, input: { pag
       number: (last?.number ?? 0) + 1,
       content: JSON.parse(JSON.stringify(input.content)) as Prisma.InputJsonValue,
       assetId: input.assetId || null,
+      timeZone: input.timeZone,
       createdByUserId: input.actorUserId,
     },
   });
@@ -85,7 +90,9 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
   } else if (page.creditId) {
     maxRunDays = settings.extraMaxRunDays;
   }
-  const window = campaignWindow({ startDate: content.startDate, endDate: content.endDate, timeZone: page.timeZone, now, maxRunDays });
+  // An approved page's new time zone waits in draftTimeZone; the revision carries it to the approval.
+  const timeZone = page.draftTimeZone ?? page.timeZone;
+  const window = campaignWindow({ startDate: content.startDate, endDate: content.endDate, timeZone, now, maxRunDays });
   if (!window.ok) return { ok: false, issues: [{ field: window.field === "timeZone" ? "startDate" : window.field, message: window.message }], message: window.message };
 
   if (page.status === "draft") {
@@ -95,7 +102,7 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
       pageId: page.id,
       actorUserId: input.actorUserId,
       now,
-      onSubmit: (tx, pageId) => writeRevisionAndReview(tx, { pageId, actorUserId: input.actorUserId, content, assetId: content.assetId, now }),
+      onSubmit: (tx, pageId) => writeRevisionAndReview(tx, { pageId, actorUserId: input.actorUserId, content, assetId: content.assetId, timeZone, now }),
     });
     if (!result.ok) return { ok: false, refusal: result.refusal, message: result.refusal.message };
     await discardUnchosenImages(input.owner.key, page.id, content.assetId, now);
@@ -104,7 +111,11 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
 
   // Changes to a scheduled, live or paused page. Dates may not grow past the slot rules: the window is
   // re-checked above; a later end is allowed only while the owner is within the limit.
-  if (!["scheduled", "live", "paused"].includes(page.status)) return { ok: false, refusal: refusal("not_permitted"), message: refusal("not_permitted").message };
+  if (!isApprovedPage(page)) return { ok: false, refusal: refusal("not_permitted"), message: refusal("not_permitted").message };
+  const live = await prisma.campaignPageRevision.findUnique({ where: { id: page.liveRevisionId! }, select: { content: true } });
+  if (live && sameCampaignContent(live.content, content) && timeZone === page.timeZone) {
+    return { ok: false, message: "Nothing has changed since the page was approved, so there's nothing to send." };
+  }
   const extending = page.endsAt && window.endsAt.getTime() > page.endsAt.getTime();
   if (extending && !page.creditId) {
     const [plan, usage] = await Promise.all([campaignPlanFor(input.owner), slotUsage(prisma, input.owner.key, now)]);
@@ -114,7 +125,7 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
     }
   }
   await prisma.$transaction(async (tx) => {
-    await writeRevisionAndReview(tx, { pageId: page.id, actorUserId: input.actorUserId, content, assetId: content.assetId, now });
+    await writeRevisionAndReview(tx, { pageId: page.id, actorUserId: input.actorUserId, content, assetId: content.assetId, timeZone, now });
     await tx.campaignPage.update({ where: { id: page.id }, data: { lastRejection: Prisma.DbNull } });
     await campaignAudit(tx, { actor: input.actorUserId, action: "submit_changes", pageId: page.id });
   });
@@ -164,14 +175,25 @@ export async function decideReview(input: {
     if (revision?.assetId) await publishAsset(revision.assetId);
     await prisma.$transaction(async (tx) => {
       await tx.campaignPageReview.update({ where: { id: review.id }, data: { outcome: "approved", reviewer: input.reviewer, decidedAt: now, reasons: reasons.length ? reasons : undefined, findings } });
+      // Only an approved revision ever changes what visitors see: its content, its title and its time zone.
+      const timeZone = revision?.timeZone ?? page.timeZone;
       if (revision) {
         await tx.campaignPageRevision.update({ where: { id: revision.id }, data: { approvedAt: now } });
-        await tx.campaignPage.update({ where: { id: page.id }, data: { liveRevisionId: revision.id } });
+        await tx.campaignPage.update({
+          where: { id: page.id },
+          data: {
+            liveRevisionId: revision.id,
+            title: cleanContent(revision.content).name || page.title,
+            timeZone,
+            // A newer time zone the owner saved after sending these changes keeps waiting for its own review.
+            draftTimeZone: page.draftTimeZone && page.draftTimeZone !== timeZone ? page.draftTimeZone : null,
+          },
+        });
       }
       // Approved changes may move the dates of a page that is already up.
       if (page.status !== "in_review" && revision) {
         const c = cleanContent(revision.content);
-        const window = campaignWindow({ startDate: c.startDate, endDate: c.endDate, timeZone: page.timeZone, now: new Date(0) });
+        const window = campaignWindow({ startDate: c.startDate, endDate: c.endDate, timeZone, now: new Date(0) });
         if (window.ok) await tx.campaignPage.update({ where: { id: page.id }, data: { startsAt: window.startsAt, endsAt: window.endsAt } });
         await campaignAudit(tx, { actor: input.reviewer, action: "approve_changes", pageId: page.id, after: { revision: revision.number } });
       }
