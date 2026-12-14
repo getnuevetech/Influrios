@@ -213,7 +213,7 @@ describe("team proposals", () => {
     const home = readFileSync("src/app/business/home/page.tsx", "utf8");
     assert.match(home, /Coordinated proposal/);
     assert.match(home, /\/collaboration\/team\?creators=/);
-    assert.match(home, /Company seats/);
+    assert.doesNotMatch(home, /Company seats/, "business seats are not offered yet");
     assert.equal(home.includes('href="/collaboration/team"\n                    className="flex items-center gap-3'), false);
   });
 
