@@ -33,7 +33,14 @@ export type EntitlementLimits = {
   campaignPagesAiCopyMonthly: number;
   /** AI images per calendar month. 0 means AI images are off. */
   campaignPagesAiImageMonthly: number;
-  /** Price of one extra page, in cents. 0 means extra pages are not for sale on this plan. */
+  /** Apple and Google Wallet pass of the Influencer Card. */
+  walletPass: boolean;
+  /** Suggested collaborations open at once (0 keeps the influencer out of suggestions). */
+  pairingsMax: number;
+  /** Paired collaborations (no business paying) set up or under way at once. */
+  peerCollabsMax: number;
+  /** Applications to business requests and openings per calendar month. */
+  applicationsMonthly: number;
 };
 
 export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
@@ -60,6 +67,10 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
+    walletPass: false,
+    pairingsMax: 1,
+    peerCollabsMax: 1,
+    applicationsMonthly: 5,
   },
   PLUS: {
     specialtiesMax: 3,
@@ -84,6 +95,10 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
+    walletPass: true,
+    pairingsMax: 3,
+    peerCollabsMax: 3,
+    applicationsMonthly: 30,
   },
   PRO: {
     specialtiesMax: 8,
@@ -108,6 +123,10 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
+    walletPass: true,
+    pairingsMax: 5,
+    peerCollabsMax: 10,
+    applicationsMonthly: 100,
   },
 };
 
@@ -135,6 +154,11 @@ export const EMPTY_ENTITLEMENTS: EntitlementLimits = {
   campaignPagesMax: 0,
   campaignPagesAiCopyMonthly: 0,
   campaignPagesAiImageMonthly: 0,
+  // A plan saved before these rows existed keeps the Starter basics until the admin sets them.
+  walletPass: false,
+  pairingsMax: 1,
+  peerCollabsMax: 1,
+  applicationsMonthly: 5,
 };
 
 /** Launch-default fallback when the database catalog is empty or unreachable. */
@@ -195,6 +219,9 @@ const INT_FIELDS = {
   "card.campaign_pages.max": "campaignPagesMax",
   "card.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
   "card.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
+  "collaboration.pairings.max": "pairingsMax",
+  "collaboration.peer.max": "peerCollabsMax",
+  "collaboration.applications.monthly": "applicationsMonthly",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const BOOL_FIELDS = {
@@ -207,6 +234,7 @@ const BOOL_FIELDS = {
   "card.media_kit.enabled": "mediaKit",
   "card.lead_tracking.enabled": "leadTracking",
   "card.campaign_pages.enabled": "campaignPages",
+  "card.wallet_pass.enabled": "walletPass",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const TEXT_FIELDS = {
@@ -241,6 +269,10 @@ export const EDITABLE_FEATURE_KEYS = [
   "card.custom_slug.enabled",
   "card.collaboration.enabled",
   "collaboration.proposals.max",
+  "collaboration.applications.monthly",
+  "collaboration.pairings.max",
+  "collaboration.peer.max",
+  "card.wallet_pass.enabled",
   "card.media_kit.enabled",
   "card.contact.level",
   "card.analytics.level",

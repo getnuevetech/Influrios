@@ -462,6 +462,35 @@ async function assertVerifiedChannels(slug: string, platforms: string[]) {
   );
 }
 
+/** Start of the current calendar month in UTC; applications per month count from here. */
+export function monthStartUtc(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
+/** Applications per month row on the influencer's plan. Throws with the limit when the month is used up. */
+export async function assertApplicationAllowance(fromSlug: string, now = new Date()) {
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const limits = await creatorEntitlementsForSlug(fromSlug).catch(() => null);
+  if (!limits) return;
+  const limit = limits.applicationsMonthly;
+  if (limit <= 0) throw new Error("Applying to requests and openings is not included on your plan. Upgrade from Billing to apply.");
+  const used = await prisma.marketplaceApplication.count({
+    where: { fromSlug, createdAt: { gte: monthStartUtc(now) } },
+  });
+  if (used >= limit) {
+    throw new Error(`You've used ${limit} of ${limit} applications this month. Upgrade from Billing for more, or wait until next month.`);
+  }
+}
+
+/** Applications used this month against the plan's limit, for the Opportunities header. Null without a stored profile. */
+export async function applicationAllowanceFor(fromSlug: string, now = new Date()): Promise<{ used: number; limit: number } | null> {
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const limits = await creatorEntitlementsForSlug(fromSlug).catch(() => null);
+  if (!limits) return null;
+  const used = await prisma.marketplaceApplication.count({ where: { fromSlug, createdAt: { gte: monthStartUtc(now) } } });
+  return { used, limit: limits.applicationsMonthly };
+}
+
 export async function createMarketplaceApplication(input: {
   kind: "business_request" | "creator_opportunity";
   businessRequestId?: string;
@@ -538,6 +567,7 @@ export async function createMarketplaceApplication(input: {
       orderBy: { createdAt: "desc" },
     });
     if (existing) return existing;
+    if (input.fromSlug) await assertApplicationAllowance(input.fromSlug);
   }
   return prisma.$transaction(async (tx) => {
     const row = await tx.marketplaceApplication.create({

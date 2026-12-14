@@ -160,7 +160,14 @@ export async function generatePairings(options?: { notify?: boolean }): Promise<
     if (!OPEN_STATUSES.includes(row.status as PairingStatus)) continue;
     for (const slug of pairingSlugs(row)) openCounts.set(slug, (openCounts.get(slug) ?? 0) + 1);
   }
-  const picked = selectGroups(candidates, { maxPerInfluencer: settings.maxPerInfluencer, openCounts, known });
+  // Suggested collabs row on each influencer's plan: 0 keeps them out, otherwise it caps their open suggestions.
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const planMax = new Map<string, number>();
+  for (const creator of creators) {
+    const limits = await creatorEntitlementsForSlug(creator.slug).catch(() => null);
+    if (limits) planMax.set(creator.slug, limits.pairingsMax);
+  }
+  const picked = selectGroups(candidates, { maxPerInfluencer: settings.maxPerInfluencer, openCounts, known, planMax });
   const { writeOpportunityReport } = await import("@/lib/ai-runtime");
   let created = 0;
   let notified = 0;

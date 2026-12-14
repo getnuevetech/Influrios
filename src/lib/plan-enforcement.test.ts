@@ -127,3 +127,38 @@ test("rows for features that are not built are not offered on any plan", async (
     assert.equal(isBusinessFeatureKey(key), false, key);
   }
 });
+
+test("Wallet pass, applications and paired collaboration rows follow the saved plan", async (t) => {
+  if (!(await dbReady(t))) return;
+  await ensureLaunchEntitlements();
+  const { assertApplicationAllowance, applicationAllowanceFor } = await import("./marketplace-listings");
+  const { peerAllowanceFor } = await import("./peer-collaboration");
+  const { walletPassAllowed } = await import("./wallet");
+  const { selectGroups } = await import("./pairing-groups");
+  const one = await testPlan("APP1", { ...PLAN_ENTITLEMENTS.PRO, applicationsMonthly: 1, walletPass: false, peerCollabsMax: 0 });
+  const user = await prisma.user.create({ data: { email: `pe-app-${stamp}@example.com`.toLowerCase(), role: "CREATOR", planTier: one } });
+  const slug = `pe-app-${stamp}`.toLowerCase();
+  try {
+    await prisma.creator.create({ data: { userId: user.id, slug, displayName: "PE app", planTier: one } });
+    await assertApplicationAllowance(slug);
+    await prisma.marketplaceApplication.create({ data: { kind: "creator_opportunity", fromSlug: slug, fromUserId: user.id } });
+    await assert.rejects(() => assertApplicationAllowance(slug), /1 of 1 applications/);
+    assert.deepEqual(await applicationAllowanceFor(slug), { used: 1, limit: 1 });
+    assert.equal(await walletPassAllowed(slug), false);
+    assert.deepEqual(await peerAllowanceFor(slug), { used: 0, limit: 0 });
+
+    const member = (s: string) => ({ slug: s }) as never;
+    const groups = [
+      { members: [member(slug), member("x")], score: 90 },
+      { members: [member(slug), member("y")], score: 80 },
+    ] as never[];
+    const picked = selectGroups(groups, { maxPerInfluencer: 3, openCounts: new Map(), known: new Set(), planMax: new Map([[slug, 1]]) });
+    assert.equal(picked.length, 1, "the plan row caps open suggestions below the admin setting");
+  } finally {
+    await prisma.marketplaceApplication.deleteMany({ where: { fromSlug: slug } });
+    await prisma.creator.deleteMany({ where: { slug } });
+    await prisma.user.deleteMany({ where: { id: user.id } });
+    await prisma.entitlementPlan.deleteMany({ where: { code: one } });
+    invalidateEntitlementCache();
+  }
+});
