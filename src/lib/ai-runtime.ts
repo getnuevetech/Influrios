@@ -817,8 +817,10 @@ export function imageRequestBody(model: string, prompt: string, endpoint = ""): 
   }
   // Gemini and xAI answer only in base64 when asked, and reject or ignore OpenAI's size and quality values.
   if (host === "generativelanguage.googleapis.com" || host === "api.x.ai") return { model, prompt, response_format: "b64_json", n: 1 };
-  if (id.startsWith("dall-e-3")) return { model, prompt: prompt.slice(0, 4000), size: "1792x1024", quality: "standard", response_format: "b64_json", n: 1 };
-  if (id.startsWith("dall-e-2")) return { model, prompt: prompt.slice(0, 1000), size: "1024x1024", response_format: "b64_json", n: 1 };
+  // OpenAI now refuses response_format ("Unknown parameter") on its image endpoint, so it is never sent there:
+  // GPT Image models answer in base64, and a DALL·E answer that comes back as a link is downloaded.
+  if (id.startsWith("dall-e-3")) return { model, prompt: prompt.slice(0, 4000), size: "1792x1024", quality: "standard", n: 1 };
+  if (id.startsWith("dall-e-2")) return { model, prompt: prompt.slice(0, 1000), size: "1024x1024", n: 1 };
   return { model, prompt, size: "1536x1024", quality: "medium", n: 1 };
 }
 
