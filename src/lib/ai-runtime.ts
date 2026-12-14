@@ -126,6 +126,25 @@ function jsonFromAssistant(raw: string): unknown {
   }
 }
 
+/** "Provider returned 403: <the provider's own message>", so an admin can see why a call failed. Never includes the key. */
+export async function providerErrorText(response: Response): Promise<string> {
+  let detail = "";
+  try {
+    const body = await response.text();
+    try {
+      const json = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown };
+      const message = typeof json.error === "string" ? json.error : json.error?.message ?? json.message;
+      detail = typeof message === "string" ? message : "";
+    } catch {
+      detail = body;
+    }
+  } catch {
+    detail = "";
+  }
+  detail = detail.replace(/\s+/g, " ").replace(/\b(sk|key)-[A-Za-z0-9_-]{6,}/g, "$1-…").trim().slice(0, 240);
+  return detail ? `Provider returned ${response.status}: ${detail}` : `Provider returned ${response.status}`;
+}
+
 async function postChat(input: {
   endpoint: string;
   secret: string;
@@ -184,7 +203,7 @@ async function postChat(input: {
           }),
         };
   const response = await fetchImpl(input.endpoint, { ...init, signal: AbortSignal.timeout(input.timeoutMs ?? 8000) });
-  if (!response.ok) throw new Error(`Provider returned ${response.status}`);
+  if (!response.ok) throw new Error(await providerErrorText(response));
   return response.text();
 }
 
@@ -674,7 +693,7 @@ export async function moderateCampaignPage(
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(route.timeoutMs || 8000),
       });
-      if (!response.ok) throw new Error(`Provider returned ${response.status}`);
+      if (!response.ok) throw new Error(await providerErrorText(response));
       const json = (await response.json()) as { results?: { flagged?: boolean; categories?: Record<string, boolean> }[] };
       const results = json.results ?? [];
       if (!results.length) throw new Error("No moderation result.");
@@ -753,6 +772,17 @@ export function imageEndpointFor(chatEndpoint: string): string | null {
 }
 
 /**
+ * The request for one landscape image. GPT Image models take 1536x1024 at medium quality and always answer
+ * with base64; DALL·E 3 only knows 1792x1024 and standard/hd, and DALL·E 2 has no landscape size at all.
+ */
+export function imageRequestBody(model: string, prompt: string): Record<string, unknown> {
+  const id = model.trim().toLowerCase();
+  if (id.startsWith("dall-e-3")) return { model, prompt: prompt.slice(0, 4000), size: "1792x1024", quality: "standard", response_format: "b64_json", n: 1 };
+  if (id.startsWith("dall-e-2")) return { model, prompt: prompt.slice(0, 1000), size: "1024x1024", response_format: "b64_json", n: 1 };
+  return { model, prompt, size: "1536x1024", quality: "medium", n: 1 };
+}
+
+/**
  * Make one landscape campaign image (medium quality). Primary first, then the secondary; "Regenerate" with
  * secondOption asks the secondary first. Returns the image bytes or a message.
  */
@@ -779,14 +809,22 @@ export async function generateCampaignImage(
       const response = await fetchImpl(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${route.secret}` },
-        body: JSON.stringify({ model: route.model, prompt: input.prompt, size: "1536x1024", quality: "medium", n: 1 }),
+        body: JSON.stringify(imageRequestBody(route.model, input.prompt)),
         signal: AbortSignal.timeout(Math.max(route.timeoutMs || 0, 90_000)),
       });
-      if (!response.ok) throw new Error(`Provider returned ${response.status}`);
-      const json = (await response.json()) as { data?: { b64_json?: string }[] };
-      const b64 = json.data?.[0]?.b64_json;
-      if (!b64) throw new Error("No image in the answer.");
-      const bytes = Buffer.from(b64, "base64");
+      if (!response.ok) throw new Error(await providerErrorText(response));
+      const json = (await response.json()) as { data?: { b64_json?: string; url?: string }[] };
+      const first = json.data?.[0];
+      let bytes: Buffer;
+      if (first?.b64_json) {
+        bytes = Buffer.from(first.b64_json, "base64");
+      } else if (first?.url && first.url.startsWith("https://")) {
+        const download = await fetchImpl(first.url, { signal: AbortSignal.timeout(30_000) });
+        if (!download.ok) throw new Error(`The image link returned ${download.status}`);
+        bytes = Buffer.from(await download.arrayBuffer());
+      } else {
+        throw new Error("No image in the answer.");
+      }
       if (bytes.length < 100) throw new Error("The image was empty.");
       await callLogger({ functionKey: "campaign_page_image", route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
       const mime = bytes[0] === 0x89 ? "image/png" : bytes[0] === 0xff ? "image/jpeg" : "image/webp";
