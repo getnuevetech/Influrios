@@ -162,3 +162,52 @@ test("Wallet pass, applications and paired collaboration rows follow the saved p
     invalidateEntitlementCache();
   }
 });
+
+test("Campaign briefs and published requests follow the business plan", async (t) => {
+  if (!(await dbReady(t))) return;
+  await ensureLaunchEntitlements();
+  const { briefAllowance, createBrief } = await import("./business");
+  const { assertOpeningAllowance, openingAllowanceFor, upsertBusinessRequest } = await import("./marketplace-listings");
+  const { businessLimitsToFeatureRows, BUSINESS_ENTITLEMENTS } = await import("./business-entitlements");
+  const code = `TB_${stamp}`.slice(0, 32);
+  await prisma.entitlementPlan.create({
+    data: {
+      code,
+      name: "Test business",
+      audience: "business",
+      limitsJson: {},
+      featuresJson: {},
+      features: {
+        create: businessLimitsToFeatureRows({ ...BUSINESS_ENTITLEMENTS.BUSINESS_PRO, briefsMax: 1, openingsMonthly: 1 }).map((row) => ({
+          featureKey: row.featureKey,
+          enabled: Boolean(row.enabled),
+          limitInt: row.limitInt ?? null,
+          valueText: row.valueText ?? null,
+        })),
+      },
+    },
+  });
+  invalidateEntitlementCache();
+  const bizUser = await prisma.user.create({ data: { email: `pe-brief-${stamp}@example.com`.toLowerCase(), role: "BUSINESS" } });
+  const ws = await prisma.businessWorkspace.create({ data: { name: `PE brief ${stamp}`, plan: code, industry: "Food", ownerUserId: bizUser.id } });
+  try {
+    const fields = { title: "Launch", goal: "awareness", specialty: "food", budget: "500", budgetCurrency: "USD", location: "Remote", platform: "TIKTOK", summary: "Taste test" };
+    await createBrief(fields as never, ws.id);
+    assert.equal((await briefAllowance(ws.id)).error !== null, true, "one open brief uses the plan's one");
+    await assert.rejects(() => createBrief(fields as never, ws.id), /1 open campaign brief/);
+
+    const request = { brand: "PE", category: "food", budget: "500", location: "Remote", tags: [], summary: "s", lookingFor: "food influencers", status: "published" as const, sortOrder: 0, workspaceId: ws.id };
+    const first = await upsertBusinessRequest(request as never);
+    await upsertBusinessRequest({ ...request, id: first.id } as never);
+    assert.deepEqual(await openingAllowanceFor(ws.id), { used: 1, limit: 1 }, "editing a published request does not use another");
+    await assert.rejects(() => assertOpeningAllowance(ws.id), /1 published request a month/);
+    await assert.rejects(() => upsertBusinessRequest(request as never), /1 published request a month/);
+  } finally {
+    await prisma.marketplaceBusinessRequest.deleteMany({ where: { workspaceId: ws.id } });
+    await prisma.businessBrief.deleteMany({ where: { workspaceId: ws.id } });
+    await prisma.businessWorkspace.delete({ where: { id: ws.id } });
+    await prisma.user.delete({ where: { id: bizUser.id } });
+    await prisma.entitlementPlan.deleteMany({ where: { code } });
+    invalidateEntitlementCache();
+  }
+});

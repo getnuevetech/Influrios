@@ -464,11 +464,28 @@ export async function removeFromShortlist(creatorSlug: string, workspaceId: stri
   return readWorkspace(workspaceId);
 }
 
+/** Briefs in draft or active against the plan's "Campaign briefs at once" row. */
+export async function briefAllowance(workspaceId: string): Promise<{ used: number; limit: number; error: string | null }> {
+  const ws = await readWorkspace(workspaceId);
+  const limits = await businessEntitlementsForPlan(ws.plan);
+  const used = await prisma.businessBrief.count({ where: { workspaceId, status: { in: ["draft", "active"] } } });
+  const limit = limits.briefsMax;
+  const error =
+    used < limit
+      ? null
+      : limit <= 0
+        ? "Campaign briefs are not included on this plan. Upgrade from Billing & Plans."
+        : `This plan allows ${limit} open campaign ${limit === 1 ? "brief" : "briefs"} at once. Close one or upgrade from Billing & Plans.`;
+  return { used, limit, error };
+}
+
 export async function createBrief(
   input: Omit<CampaignBrief, "id" | "createdAt" | "status"> & { status?: CampaignBrief["status"] },
   workspaceId: string,
 ) {
   await readWorkspace(workspaceId);
+  const allowance = await briefAllowance(workspaceId);
+  if (allowance.error) throw new Error(allowance.error);
   const brief = await prisma.businessBrief.create({
     data: {
       workspaceId,

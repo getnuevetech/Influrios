@@ -25,7 +25,10 @@ export type BusinessEntitlements = {
   campaignPagesMax: number;
   campaignPagesAiCopyMonthly: number;
   campaignPagesAiImageMonthly: number;
-  /** Price of one extra page, in cents. 0 means extra pages are not for sale on this plan. */
+  /** Campaign briefs in draft or active at once. */
+  briefsMax: number;
+  /** Requests published to the marketplace per calendar month. */
+  openingsMonthly: number;
 };
 
 export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlements> = {
@@ -45,6 +48,8 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
+    briefsMax: 1,
+    openingsMonthly: 1,
   },
   BUSINESS_PRO: {
     shortlistMax: 100,
@@ -62,6 +67,8 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
+    briefsMax: 20,
+    openingsMonthly: 20,
   },
   AGENCY: {
     shortlistMax: 500,
@@ -79,6 +86,8 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     campaignPagesMax: 0,
     campaignPagesAiCopyMonthly: 0,
     campaignPagesAiImageMonthly: 0,
+    briefsMax: 100,
+    openingsMonthly: 100,
   },
 };
 
@@ -106,6 +115,9 @@ export const EMPTY_BUSINESS_ENTITLEMENTS: BusinessEntitlements = {
   campaignPagesMax: 0,
   campaignPagesAiCopyMonthly: 0,
   campaignPagesAiImageMonthly: 0,
+  // A plan saved before these rows existed keeps the free basics until the admin sets them.
+  briefsMax: 1,
+  openingsMonthly: 1,
 };
 
 const BUSINESS_INT_FIELDS = {
@@ -115,6 +127,8 @@ const BUSINESS_INT_FIELDS = {
   "business.campaign_pages.max": "campaignPagesMax",
   "business.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
   "business.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
+  "business.briefs.max": "briefsMax",
+  "business.openings.monthly": "openingsMonthly",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
 
 const BUSINESS_BOOL_FIELDS = {
@@ -138,6 +152,8 @@ export const UNOFFERED_BUSINESS_FEATURE_KEYS = ["business.team_seats.max", "busi
 export const BUSINESS_FEATURE_KEYS = [
   "business.shortlist.max",
   "business.inquiry.max",
+  "business.briefs.max",
+  "business.openings.monthly",
   "business.advanced_filters",
   "business.fit_insights",
   "business.exports",

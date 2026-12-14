@@ -58,6 +58,8 @@ export const PLAN_FEATURE_META: Record<
   "business.shortlist.max": { label: "Shortlist size", kind: "int" },
   "business.inquiry.max": { label: "Inquiries per month", kind: "int" },
   "business.team_seats.max": { label: "Team seats", kind: "int" },
+  "business.briefs.max": { label: "Campaign briefs at once", kind: "int", hint: "Briefs in draft or active at once. Closed and cancelled briefs do not count." },
+  "business.openings.monthly": { label: "Requests published per month", kind: "int", hint: "Requests published to the marketplace each calendar month. 0 turns publishing off." },
   "business.advanced_filters": { label: "Advanced filters", kind: "bool" },
   "business.fit_insights": { label: "Fit insights", kind: "bool" },
   "business.exports": { label: "Exports", kind: "bool" },

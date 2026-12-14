@@ -244,6 +244,25 @@ export async function listAdminCreatorOpportunities() {
   });
 }
 
+/** "Requests published per month" row on the workspace's plan. Throws with the limit when the month is used up. */
+export async function assertOpeningAllowance(workspaceId: string, now = new Date()) {
+  const allowance = await openingAllowanceFor(workspaceId, now);
+  if (!allowance) return;
+  if (allowance.limit <= 0) throw new Error("Publishing requests is not included on this plan. Upgrade from Billing & Plans.");
+  if (allowance.used >= allowance.limit) {
+    throw new Error(`This plan allows ${allowance.limit} published ${allowance.limit === 1 ? "request" : "requests"} a month. Upgrade from Billing & Plans for more.`);
+  }
+}
+
+export async function openingAllowanceFor(workspaceId: string, now = new Date()): Promise<{ used: number; limit: number } | null> {
+  const ws = await prisma.businessWorkspace.findUnique({ where: { id: workspaceId }, select: { plan: true } });
+  if (!ws) return null;
+  const { businessEntitlementsForPlan } = await import("@/lib/entitlements-db");
+  const limits = await businessEntitlementsForPlan(ws.plan);
+  const used = await prisma.marketplaceBusinessRequest.count({ where: { workspaceId, publishedAt: { gte: monthStartUtc(now) } } });
+  return { used, limit: limits.openingsMonthly };
+}
+
 export async function upsertBusinessRequest(input: {
   id?: string;
   brand: string;
@@ -303,7 +322,18 @@ export async function upsertBusinessRequest(input: {
     ...(input.platforms !== undefined ? { platforms: input.platforms } : {}),
     ...(input.applicationDeadline !== undefined ? { applicationDeadline: input.applicationDeadline } : {}),
   };
+  if (input.status === "published" && workspaceId) {
+    const before = input.id
+      ? await prisma.marketplaceBusinessRequest.findUnique({ where: { id: input.id }, select: { status: true } })
+      : null;
+    if (before?.status !== "published") await assertOpeningAllowance(workspaceId);
+  }
   if (input.id) {
+    if (input.status === "published") {
+      // Republishing an already published request keeps its first publish date, so edits don't use the monthly count.
+      const before = await prisma.marketplaceBusinessRequest.findUnique({ where: { id: input.id }, select: { status: true, publishedAt: true } });
+      if (before?.status === "published" && before.publishedAt) data.publishedAt = before.publishedAt;
+    }
     return prisma.marketplaceBusinessRequest.update({ where: { id: input.id }, data });
   }
   return prisma.marketplaceBusinessRequest.create({ data });
