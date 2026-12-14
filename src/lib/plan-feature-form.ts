@@ -8,9 +8,9 @@ import { PLAN_FEATURE_META, type PlanFeatureValue } from "@/lib/plan-presentatio
  * same rows the old per-feature Save buttons wrote and nothing else.
  */
 
-/** Form field name for one feature. */
-export function planFeatureField(key: string) {
-  return `feature:${key}`;
+/** Form field name for one feature. With a plan code, the field of that plan's cell in the features table. */
+export function planFeatureField(key: string, planCode?: string) {
+  return planCode ? `plan:${planCode}:feature:${key}` : `feature:${key}`;
 }
 
 export type FeatureFormValue = {
@@ -29,13 +29,13 @@ export function featureLimitMax(key: string) {
 }
 
 /** Read and validate every feature of a plan. Errors are keyed by the feature's field name. */
-export function parsePlanFeatureForm(form: FormLike, keys: readonly string[]) {
+export function parsePlanFeatureForm(form: FormLike, keys: readonly string[], planCode?: string) {
   const values: FeatureFormValue[] = [];
   const errors: FieldErrors = {};
   for (const key of keys) {
     const meta = PLAN_FEATURE_META[key];
     if (!meta) continue;
-    const field = planFeatureField(key);
+    const field = planFeatureField(key, planCode);
     const raw = form.get(field);
     if (meta.kind === "bool") {
       values.push({ featureKey: key, enabled: raw === "1" || raw === "on" || raw === "true", limitInt: null, valueText: null });

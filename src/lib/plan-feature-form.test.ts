@@ -87,13 +87,32 @@ describe("plan feature form", () => {
     assert.equal(planFeatureGroup("card.qr.enabled"), "features");
   });
 
-  it("has one Save for the whole plan and no per-feature save", () => {
-    const ui = readFileSync("src/app/admin/plans/plans-features.tsx", "utf8");
+  it("names each table cell by plan and feature, and validates per plan", () => {
+    assert.equal(planFeatureField("card.qr.enabled", "PLUS"), "plan:PLUS:feature:card.qr.enabled");
+    const data = new FormData();
+    data.set(planFeatureField("card.social_links.max", "PLUS"), "4");
+    data.set(planFeatureField("card.social_links.max", "PRO"), "x");
+    data.set(planFeatureField("card.qr.enabled", "PRO"), "1");
+    const plus = parsePlanFeatureForm(data, ["card.social_links.max", "card.qr.enabled"], "PLUS");
+    const pro = parsePlanFeatureForm(data, ["card.social_links.max", "card.qr.enabled"], "PRO");
+    assert.deepEqual(plus.errors, {});
+    assert.equal(plus.values.find((item) => item.featureKey === "card.qr.enabled")?.enabled, false);
+    assert.deepEqual(Object.keys(pro.errors), [planFeatureField("card.social_links.max", "PRO")]);
+    assert.equal(pro.values.find((item) => item.featureKey === "card.qr.enabled")?.enabled, true);
+  });
+
+  it("edits features for every plan in one table with one Save, and keeps the plan dialog to details", () => {
+    const dialog = readFileSync("src/app/admin/plans/plans-features.tsx", "utf8");
+    const table = readFileSync("src/app/admin/plans/plan-feature-table.tsx", "utf8");
     const actions = readFileSync("src/app/admin/plans/actions.ts", "utf8");
-    assert.equal(ui.includes("actionUpdatePlanFeature"), false);
-    assert.equal(actions.includes("actionUpdatePlanFeature"), false);
-    assert.equal((ui.match(/Save plan/g) ?? []).length, 1);
-    assert.match(ui, /type="checkbox"\s+name=\{planFeatureField\(feature\.key\)\}/);
+    for (const source of [dialog, table, actions]) assert.equal(source.includes("actionUpdatePlanFeature"), false);
+    assert.equal((dialog.match(/Save plan/g) ?? []).length, 1);
+    assert.equal(dialog.includes("planFeatureField"), false);
+    assert.match(dialog, /<PlanFeatureTable /);
+    assert.equal((table.match(/Save features/g) ?? []).length, 1);
+    assert.match(table, /type="checkbox"\s+name=\{name\}/);
+    assert.match(table, /planFeatureField\(feature\.key, plan\.code\)/);
+    assert.match(actions, /export async function actionSavePlanFeatures/);
     assert.match(actions, /changedPlanFeatures/);
   });
 });
