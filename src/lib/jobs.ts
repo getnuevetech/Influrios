@@ -239,6 +239,12 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await runMarketingSweep();
     return;
   }
+  if (kind === "campaign_page_review") {
+    if (!data.reviewId) throw new Error("Campaign review job is missing a review id.");
+    const { runCampaignReview } = await import("@/lib/campaign-pages/review");
+    await runCampaignReview(data.reviewId);
+    return;
+  }
   if (kind === "campaign_pages_sweep") {
     // Campaign Pages: scheduled pages go live and pages past their end date end.
     const { sweepCampaignPages } = await import("@/lib/campaign-pages/publish");

@@ -43,7 +43,15 @@ export async function listAdminCampaignPages(input: { filter: AdminFilter; q?: s
         status: effectiveStatus(page, now),
         takenDown: Boolean(page.takenDownAt),
         review: review
-          ? { id: review.id, mode: review.mode, outcome: review.outcome, dueAt: review.dueAt, late: Boolean(review.dueAt && review.dueAt < now), isChange: page.status !== "in_review" }
+          ? {
+              id: review.id,
+              mode: review.mode,
+              outcome: review.outcome,
+              dueAt: review.dueAt,
+              late: Boolean(review.dueAt && review.dueAt < now),
+              isChange: page.status !== "in_review",
+              findings: readFindings(review.findings),
+            }
           : null,
         content,
         assetId: revision?.assetId ?? content.assetId,
@@ -60,4 +68,35 @@ export async function listAdminCampaignPages(input: { filter: AdminFilter; q?: s
 /** An image an admin may look at while reviewing. */
 export async function adminAsset(assetId: string) {
   return prisma.campaignPageAsset.findUnique({ where: { id: assetId } });
+}
+
+export type ReviewFindings = {
+  moderation: string;
+  link: string;
+  ai: string;
+  suggested: string;
+  reasons: string[];
+};
+
+/** Review findings as short lines for the admin list. */
+export function readFindings(value: unknown): ReviewFindings | null {
+  if (!value || typeof value !== "object") return null;
+  const f = value as {
+    moderation?: { status?: string; categories?: string[] };
+    link?: { status?: string; message?: string };
+    ai?: { verdict?: string; reasons?: string[]; categories?: string[]; by?: string } | null;
+    suggested?: string;
+    reasons?: string[];
+  };
+  const moderation =
+    f.moderation?.status === "flagged"
+      ? `Flagged: ${(f.moderation.categories ?? []).join(", ") || "harmful content"}`
+      : f.moderation?.status === "clear"
+        ? "Clear"
+        : "Not checked (no moderation AI set up)";
+  const link = f.link?.status === "ok" ? "Works" : f.link?.message || "Not checked";
+  const ai = f.ai
+    ? `${f.ai.verdict ?? "?"}${f.ai.by ? ` (${f.ai.by} AI)` : ""}${f.ai.categories?.length ? ` · ${f.ai.categories.join(", ")}` : ""}`
+    : "No answer (no review AI set up, or it failed)";
+  return { moderation, link, ai, suggested: f.suggested ?? "", reasons: Array.isArray(f.reasons) ? f.reasons.map(String) : [] };
 }

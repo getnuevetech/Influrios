@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/admin-auth";
 import { adminFilter, listAdminCampaignPages, type AdminFilter } from "@/lib/campaign-pages/admin";
 import { ctaLabelFor } from "@/lib/campaign-pages/content";
 import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { reviewQueueCounts } from "@/lib/campaign-pages/review";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin · Campaign page list" };
@@ -23,7 +24,7 @@ export default async function AdminCampaignPageList({ searchParams }: { searchPa
   const canEdit = hasPermission(session, "marketing.edit");
   const params = await searchParams;
   const filter = adminFilter(params.filter);
-  const [rows, settings] = await Promise.all([listAdminCampaignPages({ filter, q: params.q }), getCampaignPageSettings()]);
+  const [rows, settings, counts] = await Promise.all([listAdminCampaignPages({ filter, q: params.q }), getCampaignPageSettings(), reviewQueueCounts()]);
   const saved: Record<string, string> = {
     approved: "Approved. The page is scheduled or live.",
     rejected: "Sent back to the owner with your reasons.",
@@ -43,6 +44,11 @@ export default async function AdminCampaignPageList({ searchParams }: { searchPa
           waiting past the target are marked late.
         </p>
       </div>
+      {counts.overdue ? (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900">
+          {counts.overdue} of {counts.waiting} page{counts.waiting === 1 ? "" : "s"} waiting for review {counts.overdue === 1 ? "is" : "are"} past the {settings.reviewTargetMinutes}-minute target.
+        </p>
+      ) : null}
       {params.saved && saved[params.saved] ? <p className="text-sm font-semibold text-emerald-700">{saved[params.saved]}</p> : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
 
@@ -101,6 +107,17 @@ export default async function AdminCampaignPageList({ searchParams }: { searchPa
                     {row.review.isChange ? "Changes to a page that is up" : "New page"} · waiting since review due {when(row.review.dueAt, "UTC")} UTC
                     {row.review.late ? " · late" : ""}
                   </p>
+                ) : null}
+                {row.review?.findings ? (
+                  <div className="mt-2 rounded-lg bg-[#F7F8FC] p-3 text-xs text-[#4E5872]">
+                    <p className="font-semibold text-indigo">AI checks{row.review.findings.suggested ? ` · suggests ${row.review.findings.suggested}` : ""}</p>
+                    <p>Moderation: {row.review.findings.moderation}</p>
+                    <p>Button link: {row.review.findings.link}</p>
+                    <p>AI review: {row.review.findings.ai}</p>
+                    {row.review.findings.reasons.length ? <p>Reasons: {row.review.findings.reasons.join(" · ")}</p> : null}
+                  </div>
+                ) : row.review ? (
+                  <p className="text-xs text-muted">AI checks haven&apos;t run yet.</p>
                 ) : null}
               </div>
             </div>
