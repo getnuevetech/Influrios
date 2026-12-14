@@ -149,6 +149,9 @@ test("image requests fit the model, and a link answer is downloaded", async () =
   assert.deepEqual(imageRequestBody("gpt-image-1", "p"), { model: "gpt-image-1", prompt: "p", size: "1536x1024", quality: "medium", n: 1 });
   assert.equal(imageRequestBody("dall-e-3", "p").size, "1792x1024");
   assert.equal(imageRequestBody("dall-e-3", "p").quality, "standard");
+  for (const model of ["gpt-image-1", "gpt-image-1-mini", "dall-e-3", "dall-e-2"]) {
+    assert.equal("response_format" in imageRequestBody(model, "p", "https://api.openai.com/v1/images/generations"), false, `${model}: OpenAI refuses response_format`);
+  }
   assert.deepEqual(imageRequestBody("imagen-4.0-generate-001", "p", "https://generativelanguage.googleapis.com/v1beta/openai/images/generations"), {
     model: "imagen-4.0-generate-001",
     prompt: "p",
