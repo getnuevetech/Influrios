@@ -49,19 +49,6 @@ const STAT_TONES: Record<FooterTone, string> = {
   blue: "bg-[#E7EEFF] text-[#2979FF]",
 };
 
-/** Growth landing pages: a focused bar with the Influrios logo in the centre, on every screen size. */
-export function LandingHeader() {
-  return (
-    <header className="sticky top-0 z-40 border-b border-border/80 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex w-full max-w-[90rem] items-center justify-center px-4 py-3 sm:px-6 lg:px-8 xl:px-10">
-        <Link href="/" className="flex h-10 items-center text-indigo" aria-label="Influrios home">
-          <InfluriosWordmark />
-        </Link>
-      </div>
-    </header>
-  );
-}
-
 export async function SiteHeader() {
   let links: { href: string; label: string }[] = NAV;
   try {

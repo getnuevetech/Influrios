@@ -105,15 +105,3 @@ test("the admin page edits the intro and the save action reads it", () => {
   for (const name of ["intro_headline", "intro_headlineAccent", "intro_subheading", "intro_ctaLabel", "intro_exampleLabel", "intro_step${index}_title", "intro_ex${index}_title"]) assert.ok(admin.includes(name), name);
   assert.match(read("src/app/admin/marketing/actions.ts"), /introFromForm\(page/);
 });
-
-test("the four landing pages show a focused header with the logo centred", async () => {
-  const { usesLandingHeader, hidesMarketingChrome } = await import("@/lib/chrome-routes");
-  for (const page of LANDING_PAGES) {
-    assert.equal(usesLandingHeader(page.path), true, page.path);
-    assert.equal(hidesMarketingChrome(page.path), false, page.path);
-  }
-  for (const path of ["/", "/pricing", "/card", "/get-your-card-x", "/collab-ideas/x"]) assert.equal(usesLandingHeader(path), false, path);
-  const header = read("src/components/site-chrome.tsx");
-  assert.match(header, /export function LandingHeader\(\)[\s\S]*?justify-center[\s\S]*?<InfluriosWordmark \/>/);
-  assert.match(read("src/app/layout.tsx"), /landingHeader=\{<LandingHeader \/>\}/);
-});
