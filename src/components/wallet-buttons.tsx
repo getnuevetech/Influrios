@@ -1,10 +1,22 @@
+import Link from "next/link";
 import { walletAvailability } from "@/lib/wallet/config";
+import { walletPassAllowed } from "@/lib/wallet";
 
 /** "Add to Apple Wallet" / "Add to Google Wallet" for an influencer card. Each shows only when it is set up. */
 export async function WalletButtons({ slug, className = "" }: { slug: string; className?: string }) {
   if (!slug) return null;
   const available = await walletAvailability();
   if (!available.apple && !available.google) return null;
+  if (!(await walletPassAllowed(slug))) {
+    return (
+      <p className={`text-xs text-muted ${className}`} data-plan-locked="wallet-pass">
+        Apple and Google Wallet passes come with plans that include them.{" "}
+        <Link href="/billing" className="font-semibold text-violet hover:underline">
+          See plans
+        </Link>
+      </p>
+    );
+  }
   const button = "inline-flex h-10 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-black px-3 text-[13px] font-semibold text-white hover:bg-[#1f1f1f]";
   return (
     <div className={`grid gap-2 ${className}`}>

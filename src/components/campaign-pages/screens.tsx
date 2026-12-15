@@ -7,7 +7,7 @@ import { actionAddCampaignLink, actionArchiveCampaignPage, actionBuyCampaignPage
 import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreator } from "@/lib/entitlements-db";
 import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
 import { campaignAiAllowance } from "@/lib/campaign-pages/ai";
 import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
@@ -55,9 +55,9 @@ async function ownerIdentity(owner: CampaignOwner, fallback: string) {
     return { name: ws?.name || fallback, imageUrl: "", branding: "visible" as const };
   }
   const creator = owner.creatorUserId
-    ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { displayName: true, avatarUrl: true, planTier: true } })
+    ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { displayName: true, avatarUrl: true, planTier: true, userId: true, locationCountry: true } })
     : null;
-  const branding = creator ? ((await entitlementsForPlan(creator.planTier).catch(() => null))?.platformBranding ?? "visible") : "visible";
+  const branding = creator ? ((await entitlementsForCreator(creator).catch(() => null))?.platformBranding ?? "visible") : "visible";
   return { name: creator?.displayName || fallback, imageUrl: ownerImageFrom(creator?.avatarUrl), branding };
 }
 

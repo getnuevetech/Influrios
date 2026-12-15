@@ -84,6 +84,17 @@ async function countryCodeFor(name: string) {
   return resolveCountry(name)?.code ?? (name.trim().length === 2 ? name.trim().toUpperCase() : "");
 }
 
+/** Paired collaborations this influencer is in that are not completed or cancelled, against the plan row. */
+export async function peerAllowanceFor(slug: string): Promise<{ used: number; limit: number } | null> {
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const limits = await creatorEntitlementsForSlug(slug).catch(() => null);
+  if (!limits) return null;
+  const used = await prisma.peerCollaboration.count({
+    where: { status: { notIn: ["completed", "cancelled"] }, members: { some: { slug } } },
+  });
+  return { used, limit: limits.peerCollabsMax };
+}
+
 /** Set up a paired collaboration from a group where everyone said "interested". */
 export async function startPeerCollaboration(input: {
   userId: string;
@@ -105,6 +116,16 @@ export async function startPeerCollaboration(input: {
   if (!me) return { ok: false as const, error: "Only a member of this group can set it up." };
   const open = await prisma.peerCollaboration.findFirst({ where: { pairingId: input.pairingId, status: { notIn: ["cancelled"] } }, select: { id: true } });
   if (open) return { ok: true as const, id: open.id, existing: true };
+  const allowance = await peerAllowanceFor(me.slug);
+  if (allowance && allowance.used >= allowance.limit) {
+    return {
+      ok: false as const,
+      error:
+        allowance.limit <= 0
+          ? "Paired collaborations are not included on your plan. Upgrade from Billing to set one up."
+          : `Your plan allows ${allowance.limit} paired ${allowance.limit === 1 ? "collaboration" : "collaborations"} at once. Finish one or upgrade from Billing.`,
+    };
+  }
   const proposed = input.proposedSplit?.length ? input.proposedSplit : null;
   if (proposed && !validProposedSplit(proposed, group.members.length)) {
     return { ok: false as const, error: "A split needs a share for every member, each at least 5%, adding up to 100%." };

@@ -4,7 +4,7 @@
  */
 import { getAccountSession } from "@/lib/accounts";
 import { getWorkspace } from "@/lib/business";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { businessEntitlementsForWorkspace } from "@/lib/entitlements-db";
 import { listAgencyMemberships, type AgencySeatRole } from "@/lib/agency-seats";
 import { agencyActionAllowed, agencySeatChoiceRole, type AgencyPermission } from "@/lib/agency-context";
 import { productSwitch } from "@/lib/product-switches";
@@ -121,7 +121,7 @@ export async function resolveAgencyAccess(requestedWorkspaceId?: string | null):
     };
   }
 
-  const entitlements = await businessEntitlementsForPlan(workspace.plan);
+  const entitlements = await businessEntitlementsForWorkspace(workspace);
   if (!entitlements.agencyWorkspace) {
     return { ok: false, error: "agency_plan_required", seatsEnabled: false };
   }

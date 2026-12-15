@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
-import { businessEntitlementsForPlan, entitlementsForPlan } from "@/lib/entitlements-db";
+import { businessEntitlementsForPlan, creatorSubject, entitlementsForPlan, workspaceSubject } from "@/lib/entitlements-db";
 import { storedCreatorPlan } from "@/lib/entitlements";
 import {
   canMove,
@@ -74,10 +74,13 @@ export async function resolveCampaignOwner(input: {
 }
 
 /** What the owner's plan allows right now, with AI and extras zeroed when pages are not on the plan. */
-export async function campaignPlanFor(owner: Pick<CampaignOwner, "type" | "planCode">) {
+export async function campaignPlanFor(owner: Pick<CampaignOwner, "type" | "planCode"> & Partial<Pick<CampaignOwner, "creatorUserId" | "workspaceId">>) {
   let values: CampaignPlanValues;
   if (owner.type === "business") {
-    const limits = await businessEntitlementsForPlan(owner.planCode);
+    const ws = owner.workspaceId
+      ? await prisma.businessWorkspace.findUnique({ where: { id: owner.workspaceId }, select: { ownerUserId: true } }).catch(() => null)
+      : null;
+    const limits = await businessEntitlementsForPlan(owner.planCode, ws ? await workspaceSubject(ws) : null);
     values = {
       enabled: limits.campaignPages,
       max: limits.campaignPagesMax,
@@ -85,7 +88,10 @@ export async function campaignPlanFor(owner: Pick<CampaignOwner, "type" | "planC
       aiImages: limits.campaignPagesAiImageMonthly,
     };
   } else {
-    const limits = await entitlementsForPlan(owner.planCode);
+    const creator = owner.creatorUserId
+      ? await prisma.creator.findUnique({ where: { userId: owner.creatorUserId }, select: { userId: true, locationCountry: true } }).catch(() => null)
+      : null;
+    const limits = await entitlementsForPlan(owner.planCode, creator ? await creatorSubject(creator) : null);
     values = {
       enabled: limits.campaignPages,
       max: limits.campaignPagesMax,

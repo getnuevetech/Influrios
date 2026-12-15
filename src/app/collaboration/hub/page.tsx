@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db";
 import { getDirectoryCreator, indexCreatorsBySlug, getDirectory } from "@/lib/directory";
 import { cardsFromStoredCollaborationMatches } from "@/lib/matching";
 import {
+  applicationAllowanceFor,
   listMarketplaceApplications,
   listPublishedBusinessRequests,
   listPublishedCreatorOpportunities,
@@ -232,6 +233,7 @@ export default async function CollaborationHubPage({ searchParams }: Props) {
   ].slice(0, 12);
   const budgets = [...new Set(requests.map((item) => item.budget.trim()).filter(Boolean))].slice(0, 12);
   const tab = params.type === "campaigns" || params.type === "openings" ? params.type : params.tab;
+  const applicationAllowance = await applicationAllowanceFor(draft.slug).catch(() => null);
 
   return (
     <CreatorOpportunities
@@ -281,6 +283,7 @@ export default async function CollaborationHubPage({ searchParams }: Props) {
         sort: params.sort ?? "",
       }}
       creatorSlug={draft.slug}
+      applicationAllowance={applicationAllowance}
       notice={
         params.error
           ? { kind: "error", text: params.error }

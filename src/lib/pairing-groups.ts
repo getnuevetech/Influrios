@@ -134,14 +134,21 @@ export function buildGroups(creators: readonly GroupMember[], input: { minScore:
  */
 export function selectGroups(
   groups: readonly CandidateGroup[],
-  input: { maxPerInfluencer: number; openCounts: Map<string, number>; known: Set<string> },
+  input: {
+    maxPerInfluencer: number;
+    openCounts: Map<string, number>;
+    known: Set<string>;
+    /** Each influencer's plan row for open suggestions. The lower of this and the admin setting applies. */
+    planMax?: Map<string, number>;
+  },
 ) {
   const counts = new Map(input.openCounts);
   const picked: CandidateGroup[] = [];
+  const cap = (slug: string) => Math.min(input.maxPerInfluencer, input.planMax?.get(slug) ?? input.maxPerInfluencer);
   for (const group of groups) {
     const slugs = group.members.map((member) => member.slug);
     if (input.known.has(groupKey(slugs))) continue;
-    if (slugs.some((slug) => (counts.get(slug) ?? 0) >= input.maxPerInfluencer)) continue;
+    if (slugs.some((slug) => (counts.get(slug) ?? 0) >= cap(slug))) continue;
     for (const slug of slugs) counts.set(slug, (counts.get(slug) ?? 0) + 1);
     picked.push(group);
   }

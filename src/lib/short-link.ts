@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
 import { storedCreatorPlan, type EntitlementLimits } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreator } from "@/lib/entitlements-db";
 import { isShortLinkHost, normalizeShortHost } from "@/lib/short-link-hosts";
 import {
   analyticsRecordsDetail,
@@ -248,7 +248,7 @@ export async function ensureCreatorShortLink(creatorSlug: string) {
   });
   if (!creator || creator.profileState === "RESTRICTED") return null;
   const plan = storedCreatorPlan(creator.planTier);
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creator);
   if (!entitlements.shortlink || entitlements.shortlinkMax < 1) return null;
   const snapshot = entitlementSnapshotForMint(plan, entitlements);
   const current = creator.shortLinks[0];
@@ -793,8 +793,7 @@ async function provisionByPublicSlug(slug: string) {
     take: 3,
   });
   if (creators.length !== 1) return null;
-  const plan = creators[0].planTier || "STARTER";
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creators[0]);
   if (!canMintShortLink(entitlements)) return null;
   return ensureCreatorShortLink(creators[0].slug);
 }
@@ -809,7 +808,7 @@ export async function changeCreatorSlug(creatorSlug: string, nextSlug: string) {
   const creator = await prisma.creator.findUnique({ where: { slug: creatorSlug } });
   if (!creator) return { ok: false as const, error: "Publish your card before changing the short link." };
   const plan = storedCreatorPlan(creator.planTier);
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creator);
   if (!entitlements.customAlias) return { ok: false as const, error: "Custom slugs are not included on this plan." };
   const link = await ensureCreatorShortLink(creatorSlug);
   if (!link) return { ok: false as const, error: "This plan does not include a short link." };
@@ -1150,7 +1149,7 @@ export async function createCampaignLink(input: {
   const link = creator?.shortLinks[0];
   if (!creator || !link) return { ok: false as const, error: "An active short link is required before a campaign link." };
   const plan = storedCreatorPlan(creator.planTier);
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creator);
   const campaignCount = await prisma.campaignLink.count({ where: { creatorId: creator.id, status: { not: "archived" } } });
   if (!canAddCampaignLink({ campaignMax: entitlements.campaignLinksMax, campaignCount })) {
     const max = entitlements.campaignLinksMax;
@@ -1222,7 +1221,7 @@ export async function setCreatorDynamicDestination(creatorSlug: string, destinat
   });
   if (!creator) return { ok: false as const, error: "Publish your card before changing the destination." };
   const plan = storedCreatorPlan(creator.planTier);
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creator);
   const link = creator.shortLinks[0];
   if (!link) return { ok: false as const, error: "This plan does not include a short link." };
   const gate = canChangeDynamicDestination({
@@ -1242,7 +1241,7 @@ export async function rollbackCreatorDynamicDestination(creatorSlug: string) {
   });
   if (!creator) return { ok: false as const, error: "Publish your card before changing the destination." };
   const plan = storedCreatorPlan(creator.planTier);
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creator);
   const link = creator.shortLinks[0];
   if (!link) return { ok: false as const, error: "This plan does not include a short link." };
   const gate = canChangeDynamicDestination({
@@ -1267,7 +1266,7 @@ export async function getCreatorShortLinkAnalytics(
   const link = creator.shortLinks[0];
   if (!link) return { ok: false, error: "This plan does not include a short link." };
   const plan = storedCreatorPlan(creator.planTier);
-  const entitlements = await entitlementsForPlan(plan);
+  const entitlements = await entitlementsForCreator(creator);
   const events = await prisma.shortLinkEvent.findMany({
     where: { shortLinkId: link.id },
     orderBy: { createdAt: "desc" },
@@ -1305,7 +1304,7 @@ async function recordPlanDetailEvent(
   });
   const link = creator?.shortLinks[0];
   if (!creator || !link || link.status !== "active") return { ok: false as const };
-  const entitlements = await entitlementsForPlan(storedCreatorPlan(creator.planTier));
+  const entitlements = await entitlementsForCreator(creator);
   if (!analyticsRecordsDetail(entitlements.analytics, eventType)) return { ok: false as const };
   void recordEvent(link.id, eventType, meta, hints);
   return { ok: true as const };

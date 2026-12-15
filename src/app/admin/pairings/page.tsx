@@ -163,6 +163,9 @@ export default async function AdminPairingsPage({ searchParams }: Props) {
                 defaultValue={settings.maxPerInfluencer}
                 className="mt-1 w-full rounded-xl border border-border px-3 py-2"
               />
+              <span className="mt-1 block text-xs text-muted">
+                The most for anyone. Each plan&apos;s &quot;Suggested collabs open at once&quot; row in Plans can set a lower number, and 0 leaves that plan out.
+              </span>
             </label>
             <div className="sm:col-span-2 lg:col-span-4">
               <button type="submit" className="btn-secondary !py-1.5 text-xs">

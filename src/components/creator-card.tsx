@@ -18,7 +18,7 @@ import {
 } from "@/lib/seed-data";
 import { cardChrome } from "@/lib/entitlements";
 import { InfluencerCardView } from "@/components/influencer-card-view";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 
 const BADGE_STYLES: Record<string, string> = {
   "Top Influencer": "bg-[#2979FF] text-white",
@@ -85,7 +85,7 @@ export async function CreatorCard({
 }: CreatorCardProps) {
   const discover = layout === "discover";
   const features = { ...DEFAULT_FEATURES, ...featureOverrides };
-  const entitlements = await entitlementsForPlan(creator.planTier);
+  const entitlements = await entitlementsForCreatorSlug(creator.slug, creator.planTier);
   const canQr = cardChrome(entitlements).showQr;
   const showQr = features.showQr && canQr;
   const discoverBadge = DISCOVER_BADGES[creator.badge];
@@ -255,7 +255,7 @@ export async function CreatorCard({
 
 /** Approved dark Influrios card used on the landing feature and account previews. */
 export async function CompactInfluencerCard({ creator }: { creator: SeedCreator }) {
-  const entitlements = await entitlementsForPlan(creator.planTier);
+  const entitlements = await entitlementsForCreatorSlug(creator.slug, creator.planTier);
   return <InfluencerCardView creator={creator} entitlements={entitlements} hideCta qrDisplay="large" />;
 }
 

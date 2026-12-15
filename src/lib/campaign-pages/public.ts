@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreator } from "@/lib/entitlements-db";
 import { cleanContent, type CampaignContent } from "@/lib/campaign-pages/content";
 import { effectiveStatus, formatInZone } from "@/lib/campaign-pages/dates";
 import { cleanPageCode } from "@/lib/campaign-pages/capacity";
@@ -32,7 +32,7 @@ export async function loadPublicCampaign(codeInput: string, now = new Date()): P
   if (!code) return { kind: "missing" };
   const page = await prisma.campaignPage.findUnique({
     where: { code },
-    include: { creatorUser: { select: { creator: { select: { displayName: true, avatarUrl: true, planTier: true } }, name: true } }, workspace: { select: { name: true } } },
+    include: { creatorUser: { select: { creator: { select: { displayName: true, avatarUrl: true, planTier: true, userId: true, locationCountry: true } }, name: true } }, workspace: { select: { name: true } } },
   });
   if (!page || !page.liveRevisionId || page.status === "archived") return { kind: "missing" };
   if (!(await campaignPagesOn()) || page.takenDownAt) return { kind: "unavailable" };
@@ -43,9 +43,9 @@ export async function loadPublicCampaign(codeInput: string, now = new Date()): P
   const ownerImageUrl = page.workspace ? "" : ownerImageFrom(page.creatorUser?.creator?.avatarUrl);
   const content = cleanContent(revision.content);
   // Influencer pages follow the plan's Platform branding row; business plans have no such row and keep the footer.
-  const creatorPlan = page.workspace ? null : page.creatorUser?.creator?.planTier;
-  const branding: CampaignBranding = creatorPlan
-    ? ((await entitlementsForPlan(creatorPlan).catch(() => null))?.platformBranding ?? "visible")
+  const ownerCreator = page.workspace ? null : page.creatorUser?.creator;
+  const branding: CampaignBranding = ownerCreator
+    ? ((await entitlementsForCreator(ownerCreator).catch(() => null))?.platformBranding ?? "visible")
     : "visible";
   const status = effectiveStatus(page, now);
   if (status === "scheduled" || (status === "in_review" && page.startsAt && page.startsAt > now)) {

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountSession } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
-import { storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreator } from "@/lib/entitlements-db";
 import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { summarizeShortLinkAnalytics } from "@/lib/short-link-analytics";
 
@@ -38,7 +37,7 @@ export async function GET(
     });
     if (owned) {
       allowed = true;
-      const entitlements = await entitlementsForPlan(storedCreatorPlan(owned.planTier));
+      const entitlements = await entitlementsForCreator(owned);
       level = entitlements.analytics;
     }
   }

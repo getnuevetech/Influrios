@@ -1,12 +1,13 @@
+import Link from "next/link";
 import { businessApplicationLabel, businessInvitationLabel, businessInvitationTask, invitationConversation } from "@/lib/invitation-turn";
 import { redirect } from "next/navigation";
 import { BusinessCollaborations } from "@/components/account/business-collaborations";
 import { actionAcceptBusinessTerms } from "@/app/collaboration/business/actions";
 import { getAccountSession } from "@/lib/accounts";
-import { getWorkspace } from "@/lib/business";
+import { briefAllowance, getWorkspace } from "@/lib/business";
 import { collabOsV1Enabled } from "@/lib/collab-os";
 import { hasCurrentLegalRecord } from "@/lib/legal";
-import { listMarketplaceApplications, listWorkspaceBusinessRequests } from "@/lib/marketplace-listings";
+import { listMarketplaceApplications, listWorkspaceBusinessRequests, openingAllowanceFor } from "@/lib/marketplace-listings";
 import { getDirectory } from "@/lib/directory";
 import { prisma } from "@/lib/db";
 import { formatFollowers, specialtyLabel } from "@/lib/seed-data";
@@ -122,8 +123,28 @@ export default async function BusinessCollaborationPage({ searchParams }: Props)
     blurb: creator.bio.slice(0, 140),
   }));
 
+  const [briefs, openings] = await Promise.all([
+    briefAllowance(workspace.businessId).catch(() => null),
+    openingAllowanceFor(workspace.businessId).catch(() => null),
+  ]);
+
   return (
     <>
+    {briefs || openings ? (
+      <p className="px-6 pt-6 text-xs font-semibold text-muted" data-plan-allowance="business-requests">
+        {briefs ? `${Math.min(briefs.used, briefs.limit)} of ${briefs.limit} open campaign briefs` : null}
+        {briefs && openings ? " · " : null}
+        {openings ? `${Math.min(openings.used, openings.limit)} of ${openings.limit} requests published this month` : null}
+        {(briefs && briefs.used >= briefs.limit) || (openings && openings.used >= openings.limit) ? (
+          <>
+            {" · "}
+            <Link href="/business/billing" className="text-[#6D4AFF]">
+              Upgrade for more
+            </Link>
+          </>
+        ) : null}
+      </p>
+    ) : null}
     {!hub ? (
       <div className="px-6 pt-6">
         <UnavailableNote label="Funding totals" incident={hubResult.incident} href="/collaboration/business" />

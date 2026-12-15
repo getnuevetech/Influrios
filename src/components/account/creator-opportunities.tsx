@@ -66,6 +66,7 @@ export function CreatorOpportunities({
   notice,
   listingsFailed = false,
   loadRef = "",
+  applicationAllowance = null,
 }: {
   requests: RequestCard[];
   openings: OpeningCard[];
@@ -86,6 +87,8 @@ export function CreatorOpportunities({
   };
   creatorSlug: string;
   notice?: { kind: "saved" | "applied" | "error"; text?: string } | null;
+  /** Applications per month on the plan, and how many were sent this month. */
+  applicationAllowance?: { used: number; limit: number } | null;
   listingsFailed?: boolean;
   loadRef?: string;
 }) {
@@ -132,6 +135,20 @@ export function CreatorOpportunities({
         <div>
           <h1 className="font-display text-[2rem] font-bold leading-none text-[#1B1464]">Opportunities</h1>
           <p className="mt-2 text-sm text-[#667085]">Discover campaigns and influencer openings that fit you.</p>
+          {applicationAllowance ? (
+            <p className="mt-1 text-xs font-semibold text-[#667085]" data-plan-allowance="applications">
+              {applicationAllowance.limit <= 0 ? (
+                <>Applying is not included on your plan. <Link href="/billing" className="text-[#6D4AFF]">See plans</Link></>
+              ) : (
+                <>
+                  {Math.min(applicationAllowance.used, applicationAllowance.limit)} of {applicationAllowance.limit} applications used this month
+                  {applicationAllowance.used >= applicationAllowance.limit ? (
+                    <> · <Link href="/billing" className="text-[#6D4AFF]">Upgrade for more</Link></>
+                  ) : null}
+                </>
+              )}
+            </p>
+          ) : null}
         </div>
         <Link href="/dashboard/details" className="inline-flex items-center gap-2 rounded-full border border-[#DDD6FE] bg-white px-4 py-2 text-sm font-semibold text-[#6D4AFF]">
           Matching preferences

@@ -8,7 +8,7 @@ import { DiscoverFilters, DiscoverSort } from "@/components/discover-filters";
 import { DiscoverScrollMemory } from "@/components/discover-scroll";
 import { discoverParamsForPlan, discoverScrollKey } from "@/lib/discovery-access";
 import { getWorkspace } from "@/lib/business";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { businessEntitlementsForWorkspace } from "@/lib/entitlements-db";
 import { IconSearch, SocialIcon } from "@/components/icons";
 import { getAccountSession } from "@/lib/accounts";
 import { getDirectory, recordDirectoryEvent, searchDirectory } from "@/lib/directory";
@@ -94,7 +94,7 @@ async function advancedFiltersFor(account: { id: string; role: string } | null):
   if (account.role !== "BUSINESS" && account.role !== "AGENCY") return false;
   const ws = await getWorkspace(account.id).catch(() => null);
   if (!ws || ws.businessId === "public") return false;
-  return (await businessEntitlementsForPlan(ws.plan).catch(() => null))?.advancedFilters ?? false;
+  return (await businessEntitlementsForWorkspace(ws).catch(() => null))?.advancedFilters ?? false;
 }
 
 export default async function DiscoverPage({ searchParams }: Props) {

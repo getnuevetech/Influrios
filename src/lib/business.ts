@@ -1,6 +1,6 @@
 import { isBusinessPlanCode } from "@/lib/business-entitlements";
 import { EMPTY_ENTITLEMENTS, contactDecision, getEntitlements, isPlanCode, type EntitlementLimits } from "@/lib/entitlements";
-import { businessEntitlementsForPlan, creatorEntitlementsForSlug } from "@/lib/entitlements-db";
+import { businessEntitlementsForWorkspace, creatorEntitlementsForSlug } from "@/lib/entitlements-db";
 import { managedMatchGate } from "@/lib/business-queue";
 import { directoryHasCreator, listDirectoryCreators } from "@/lib/directory";
 import { prisma } from "@/lib/db";
@@ -434,7 +434,7 @@ export async function addToShortlist(
   workspaceId: string,
 ) {
   const ws = await readWorkspace(workspaceId);
-  const limits = await businessEntitlementsForPlan(ws.plan);
+  const limits = await businessEntitlementsForWorkspace(ws);
   if (ws.shortlist.some((item) => item.creatorSlug === creatorSlug)) return { ok: true as const, ws };
   if (ws.shortlist.length >= limits.shortlistMax) {
     return {
@@ -464,11 +464,28 @@ export async function removeFromShortlist(creatorSlug: string, workspaceId: stri
   return readWorkspace(workspaceId);
 }
 
+/** Briefs in draft or active against the plan's "Campaign briefs at once" row. */
+export async function briefAllowance(workspaceId: string): Promise<{ used: number; limit: number; error: string | null }> {
+  const ws = await readWorkspace(workspaceId);
+  const limits = await businessEntitlementsForWorkspace(ws);
+  const used = await prisma.businessBrief.count({ where: { workspaceId, status: { in: ["draft", "active"] } } });
+  const limit = limits.briefsMax;
+  const error =
+    used < limit
+      ? null
+      : limit <= 0
+        ? "Campaign briefs are not included on this plan. Upgrade from Billing & Plans."
+        : `This plan allows ${limit} open campaign ${limit === 1 ? "brief" : "briefs"} at once. Close one or upgrade from Billing & Plans.`;
+  return { used, limit, error };
+}
+
 export async function createBrief(
   input: Omit<CampaignBrief, "id" | "createdAt" | "status"> & { status?: CampaignBrief["status"] },
   workspaceId: string,
 ) {
   await readWorkspace(workspaceId);
+  const allowance = await briefAllowance(workspaceId);
+  if (allowance.error) throw new Error(allowance.error);
   const brief = await prisma.businessBrief.create({
     data: {
       workspaceId,
@@ -668,7 +685,7 @@ export async function sendInquiry(
   workspaceId: string,
 ) {
   const ws = await readWorkspace(workspaceId);
-  const limits = await businessEntitlementsForPlan(ws.plan);
+  const limits = await businessEntitlementsForWorkspace(ws);
   const month = new Date().toISOString().slice(0, 7);
   const sentThisMonth = ws.inquiries.filter((inquiry) => inquiry.createdAt.startsWith(month)).length;
   if (sentThisMonth >= limits.inquiryMaxPerMonth) {
@@ -815,7 +832,7 @@ export async function requestManagedMatch(briefId: string, workspaceId: string) 
   ]);
   const gate = managedMatchGate({
     flagEnabled,
-    planAllows: (await businessEntitlementsForPlan(ws.plan)).managedMatching,
+    planAllows: (await businessEntitlementsForWorkspace(ws)).managedMatching,
     alreadyQueued: queued.includes(briefId),
   });
   if (!gate.ok) return gate;
