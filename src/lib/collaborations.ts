@@ -11,6 +11,9 @@ import {
   type EntitlementLimits,
   type PlanLadderStep,
 } from "@/lib/entitlements";
+import { WORDING_SPECS } from "@/lib/wording/catalog";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const COLLABORATION_STATUSES = ["draft", "sent", "accepted", "declined", "withdrawn"] as const;
 export type CollaborationStatus = (typeof COLLABORATION_STATUSES)[number];
@@ -82,6 +85,8 @@ export function decideProposalAllowance(
 export function proposalDenialMessage(
   decision: Extract<EntitlementDecision, { ok: false }>,
   windowDays: number,
+  /** Admin wording for the limit-reached message (Admin > Plans > Wording, "proposals.full"). */
+  template = WORDING_SPECS["proposals.full"].default,
 ): string {
   const upgrade = decision.upgradePlanLabel
     ? ` Upgrade to ${decision.upgradePlanLabel} to raise ${decision.feature}.`
@@ -89,7 +94,13 @@ export function proposalDenialMessage(
   if (decision.limit <= 0) {
     return `Sending proposals is off for this plan (${decision.feature}).${upgrade}`;
   }
-  return `This profile has used ${decision.limit} of ${decision.limit} proposals in the last ${windowDays} days (${decision.feature}).${upgrade}`;
+  return renderWording(template, { limit: decision.limit, days: windowDays, feature: decision.feature, upgrade });
+}
+
+/** proposalDenialMessage with the admin's saved wording. */
+export async function proposalDenialText(decision: Extract<EntitlementDecision, { ok: false }>, windowDays: number): Promise<string> {
+  const wording = await getWording();
+  return proposalDenialMessage(decision, windowDays, wording["proposals.full"]);
 }
 
 export function commercialChoices(raw: string | null | undefined): string[] {
@@ -232,10 +243,10 @@ export async function createCollaboration(input: {
     }
     if (usage.limits.proposalsMax <= 0) {
       const denied = decideProposalAllowance(usage.limits, input.plan, usage.used, await creatorPlanLadder());
-      if (!denied.ok) return { ok: false, error: proposalDenialMessage(denied, usage.settings.windowDays) };
+      if (!denied.ok) return { ok: false, error: await proposalDenialText(denied, usage.settings.windowDays) };
     }
     if (input.intent === "sent" && !usage.decision.ok) {
-      return { ok: false, error: proposalDenialMessage(usage.decision, usage.settings.windowDays) };
+      return { ok: false, error: await proposalDenialText(usage.decision, usage.settings.windowDays) };
     }
 
     const row = await prisma.collaboration.create({
@@ -307,7 +318,7 @@ export async function advanceCollaboration(input: {
       const plan = input.plan ?? storedCreatorPlan(creator?.planTier);
       const usage = await proposalUsage(row.initiatorSlug, plan);
       if (!usage.decision.ok) {
-        return { ok: false, error: proposalDenialMessage(usage.decision, usage.settings.windowDays) };
+        return { ok: false, error: await proposalDenialText(usage.decision, usage.settings.windowDays) };
       }
     }
 

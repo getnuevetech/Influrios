@@ -4178,6 +4178,15 @@ model MarketingTrackedLink {
 }
 
 /// Campaign Pages: one row, edited in Admin > Marketing > Campaign pages. Plan limits and prices live on the plans.
+/// Admin wording for member-facing sentences that show admin-set numbers (src/lib/wording/catalog.ts).
+/// Only changed wording is stored; a missing key uses the default.
+model WordingText {
+  key       String   @id
+  text      String
+  updatedBy String   @default("")
+  updatedAt DateTime @updatedAt
+}
+
 model CampaignPageSettings {
   id                  String   @id @default("default")
   /// Master switch for every account. Off hides the feature and refuses every action; no data is deleted.
@@ -4197,6 +4206,9 @@ model CampaignPageSettings {
   imageRetentionDays  Int      @default(30)
   /// Hosts a page's button may never link to, one per entry (for example "bad.example").
   blockedHosts        String[] @default([])
+  /// Admin wording for messages that show the numbers above, by key (see src/lib/campaign-pages/messages.ts).
+  /// Only changed wording is stored; a missing key uses the default.
+  messages            Json     @default("{}")
   updatedBy           String   @default("")
   updatedAt           DateTime @updatedAt
 }

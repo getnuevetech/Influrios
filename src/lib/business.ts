@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { getManagedPromotionEnabled } from "@/lib/managed-matching";
 import { samePlace } from "@/lib/place-names";
 import { specialtyLabel, type SeedCreator } from "@/lib/seed-data";
+import { wordingText } from "@/lib/wording/store";
 
 export type ShortlistItem = {
   creatorSlug: string;
@@ -439,7 +440,7 @@ export async function addToShortlist(
   if (ws.shortlist.length >= limits.shortlistMax) {
     return {
       ok: false as const,
-      error: `Shortlist limit reached (${limits.shortlistMax}). Upgrade Business Pro for larger lists.`,
+      error: await wordingText("business.shortlist.full", { limit: limits.shortlistMax }),
       ws,
     };
   }
@@ -475,7 +476,7 @@ export async function briefAllowance(workspaceId: string): Promise<{ used: numbe
       ? null
       : limit <= 0
         ? "Campaign briefs are not included on this plan. Upgrade from Billing & Plans."
-        : `This plan allows ${limit} open campaign ${limit === 1 ? "brief" : "briefs"} at once. Close one or upgrade from Billing & Plans.`;
+        : await wordingText("business.briefs.full", { limit });
   return { used, limit, error };
 }
 
@@ -691,7 +692,7 @@ export async function sendInquiry(
   if (sentThisMonth >= limits.inquiryMaxPerMonth) {
     return {
       ok: false as const,
-      error: `Monthly inquiry limit reached (${limits.inquiryMaxPerMonth}). Upgrade for higher limits.`,
+      error: await wordingText("business.inquiries.full", { limit: limits.inquiryMaxPerMonth }),
     };
   }
   const creatorLimits = await creatorEntitlementsForSlug(input.creatorSlug).catch(() => null);

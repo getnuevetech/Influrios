@@ -22,7 +22,9 @@ import {
   recommendedPlanCode,
   type ComparisonRow,
   type PlanFeatureValue,
+  type PlanLineWording,
 } from "@/lib/plan-presentation";
+import { planLineWording } from "@/lib/wording/store";
 
 export type PlanColumn = {
   code: string;
@@ -85,6 +87,7 @@ function decorate(
   audience: "creator" | "business",
   allPlans: Omit<PlanColumn, "highlights" | "recommended">[],
   campaignPages = false,
+  wording?: PlanLineWording,
 ): PlanMatrix {
   const plans = allPlans
     .filter((plan) => !HIDDEN_PLAN_CODES.has(plan.code))
@@ -94,7 +97,7 @@ function decorate(
   const columns: PlanColumn[] = plans.map((plan) => ({
     ...plan,
     recommended: plan.code === recommended,
-        highlights: cardHighlights(plans, plans.indexOf(plan), keys, 3),
+    highlights: cardHighlights(plans, plans.indexOf(plan), keys, 3, wording),
   }));
   return {
     plans: columns,
@@ -103,7 +106,7 @@ function decorate(
   };
 }
 
-function launchDefaults(audience: "creator" | "business"): PlanMatrix {
+function launchDefaults(audience: "creator" | "business", wording?: PlanLineWording): PlanMatrix {
   if (audience === "creator") {
     const catalog = new Map(BILLING_CATALOG.filter((plan) => plan.audience === "creator").map((plan) => [plan.creatorPlan, plan]));
     const plans = (["STARTER", "PLUS", "PRO"] as PlanCode[]).map((code) => {
@@ -121,7 +124,7 @@ function launchDefaults(audience: "creator" | "business"): PlanMatrix {
         features: asFeatures(limitsToFeatureRows(PLAN_ENTITLEMENTS[code])),
       };
     });
-    return { ...decorate("creator", plans), source: "launch-defaults" };
+    return { ...decorate("creator", plans, false, wording), source: "launch-defaults" };
   }
   const catalog = new Map(BILLING_CATALOG.filter((plan) => plan.audience === "business").map((plan) => [plan.businessPlan, plan]));
   const plans = (["BUSINESS_FREE", "BUSINESS_PRO", "AGENCY"] as BusinessPlanCode[]).map((code) => {
@@ -141,10 +144,11 @@ function launchDefaults(audience: "creator" | "business"): PlanMatrix {
       features: asFeatures(businessLimitsToFeatureRows(BUSINESS_ENTITLEMENTS[code])),
     };
   });
-  return { ...decorate("business", plans), source: "launch-defaults" };
+  return { ...decorate("business", plans, false, wording), source: "launch-defaults" };
 }
 
 export async function loadPlanMatrix(audience: "creator" | "business"): Promise<PlanMatrix> {
+  const wording = await planLineWording().catch(() => undefined);
   try {
     const campaignPages = await campaignPagesOn().catch(() => false);
     const saved = await prisma.entitlementPlan.findMany({
@@ -152,7 +156,7 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
       include: { features: true },
       orderBy: [{ sortOrder: "asc" }, { amountCents: "asc" }, { code: "asc" }],
     });
-    if (!saved.length) return launchDefaults(audience);
+    if (!saved.length) return launchDefaults(audience, wording);
     return decorate(
       audience,
       saved.map((plan) => ({
@@ -167,9 +171,10 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
         features: asFeatures(plan.features),
       })),
       campaignPages,
+      wording,
     );
   } catch (error) {
     console.error("plan matrix", error);
-    return launchDefaults(audience);
+    return launchDefaults(audience, wording);
   }
 }

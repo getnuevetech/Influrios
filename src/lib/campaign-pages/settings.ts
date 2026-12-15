@@ -7,12 +7,42 @@ import {
   type CampaignPageSettingsValues,
   type CampaignPlanValues,
 } from "@/lib/campaign-pages/rules";
+import { parseCampaignMessages, storedCampaignMessages, type CampaignMessages } from "@/lib/campaign-pages/messages";
 
 /** The admin settings. A missing table or row reads as the defaults, so the feature stays off. */
 export async function getCampaignPageSettings(): Promise<CampaignPageSettingsValues & { updatedBy: string; updatedAt: Date | null }> {
   const row = await prisma.campaignPageSettings.findUnique({ where: { id: "default" } }).catch(() => null);
   if (!row) return { ...CAMPAIGN_PAGE_DEFAULTS, updatedBy: "", updatedAt: null };
   return { ...parseCampaignSettings(row as unknown as Record<string, unknown>), updatedBy: row.updatedBy, updatedAt: row.updatedAt };
+}
+
+/** The admin wording for messages that show admin numbers. Anything not set reads as the default wording. */
+export async function getCampaignPageMessages(): Promise<CampaignMessages> {
+  const row = await prisma.campaignPageSettings.findUnique({ where: { id: "default" }, select: { messages: true } }).catch(() => null);
+  return parseCampaignMessages(row?.messages);
+}
+
+/** Save the wording. Only wording that differs from the default is stored. */
+export async function saveCampaignPageMessages(messages: CampaignMessages, actor: string) {
+  const before = await prisma.campaignPageSettings.findUnique({ where: { id: "default" }, select: { messages: true } }).catch(() => null);
+  const stored = storedCampaignMessages(messages);
+  await prisma.campaignPageSettings.upsert({
+    where: { id: "default" },
+    create: { id: "default", messages: stored, updatedBy: actor },
+    update: { messages: stored, updatedBy: actor },
+  });
+  await prisma.auditLog
+    .create({
+      data: {
+        actor,
+        action: "campaign_pages.messages",
+        objectType: "CampaignPageSettings",
+        objectId: "default",
+        before: before ? JSON.parse(JSON.stringify(before.messages ?? {})) : undefined,
+        after: JSON.parse(JSON.stringify(stored)),
+      },
+    })
+    .catch(() => undefined);
 }
 
 /** The master switch. Every Campaign Pages action and listing checks this first. */

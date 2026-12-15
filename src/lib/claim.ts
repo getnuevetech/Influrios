@@ -31,6 +31,7 @@ import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 import { applyTouch } from "@/lib/acquisition";
 import { facetList } from "@/lib/discovery-facets";
 import { storedProfileNote } from "@/lib/profile-notes";
+import { wordingText } from "@/lib/wording/store";
 
 export type ClaimStage = "draft" | "claimed" | "verified" | "published";
 
@@ -1045,7 +1046,7 @@ export async function addDraftSocial(draftId: string, social: SeedSocial): Promi
   if (!decision.ok) {
     const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
     throw new Error(
-      `card.social_links.max limit ${decision.limit}.${upgrade} This plan includes ${decision.limit} social ${decision.limit === 1 ? "link" : "links"}.`,
+      await wordingText("card.social.full", { limit: decision.limit, upgrade }),
     );
   }
   draft.socials.push(social);
@@ -1154,7 +1155,7 @@ export async function updateDraftProfile(
     if (!decision.ok) {
       const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
       throw new Error(
-        `This card includes ${decision.limit} ${decision.limit === 1 ? "specialty" : "specialties"}.${upgrade}`,
+        await wordingText("card.specialties.full", { limit: decision.limit, upgrade }),
       );
     }
   }

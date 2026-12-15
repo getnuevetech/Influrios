@@ -88,7 +88,8 @@ export function CreatorOpportunities({
   creatorSlug: string;
   notice?: { kind: "saved" | "applied" | "error"; text?: string } | null;
   /** Applications per month on the plan, and how many were sent this month. */
-  applicationAllowance?: { used: number; limit: number } | null;
+  /** text: the admin's "applications used" wording, already filled in. */
+  applicationAllowance?: { used: number; limit: number; text?: string } | null;
   listingsFailed?: boolean;
   loadRef?: string;
 }) {
@@ -141,7 +142,7 @@ export function CreatorOpportunities({
                 <>Applying is not included on your plan. <Link href="/billing" className="text-[#6D4AFF]">See plans</Link></>
               ) : (
                 <>
-                  {Math.min(applicationAllowance.used, applicationAllowance.limit)} of {applicationAllowance.limit} applications used this month
+                  {applicationAllowance.text ?? `${Math.min(applicationAllowance.used, applicationAllowance.limit)} of ${applicationAllowance.limit}`}
                   {applicationAllowance.used >= applicationAllowance.limit ? (
                     <> · <Link href="/billing" className="text-[#6D4AFF]">Upgrade for more</Link></>
                   ) : null}

@@ -7,7 +7,7 @@ export function SubscriptionsShell({
   showBilling,
   children,
 }: {
-  active: "plans" | "overrides" | "billing";
+  active: "plans" | "overrides" | "wording" | "billing";
   showPlans: boolean;
   showBilling: boolean;
   children: ReactNode;
@@ -15,6 +15,7 @@ export function SubscriptionsShell({
   const tabs = [
     showPlans ? { href: "/admin/plans", id: "plans" as const, label: "Plans & features" } : null,
     showPlans ? { href: "/admin/plans/overrides", id: "overrides" as const, label: "Feature overrides" } : null,
+    showPlans ? { href: "/admin/plans/wording", id: "wording" as const, label: "Wording" } : null,
     showBilling ? { href: "/admin/billing", id: "billing" as const, label: "Billing activity" } : null,
   ].filter((tab) => tab != null);
 

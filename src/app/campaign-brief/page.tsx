@@ -31,6 +31,8 @@ import {
   actionSendBriefCode,
   actionSendBriefReturnCode,
 } from "./actions";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 
@@ -682,7 +684,7 @@ async function FitView({ draft, params }: { draft: Draft; params: Params }) {
 
 /** Step 3 (approved design): notes, email verification, Submit request, then Request received for review. */
 async function RequestView({ draft, params, saved }: { draft: Draft; params: Params; saved: boolean }) {
-  const settings = await getIntakeSettings();
+  const [settings, wording] = await Promise.all([getIntakeSettings(), getWording()]);
   const account = await currentMarketingAccount();
   const brief = briefFor(draft);
   const review = saved && account ? await reviewRequestFor(draft.id, account.id) : null;
@@ -809,7 +811,7 @@ async function RequestView({ draft, params, saved }: { draft: Draft; params: Par
                   <rect x="3" y="5" width="18" height="14" rx="2" />
                   <path d="M3 7l9 6 9-6" />
                 </svg>
-                Verify your email before submitting. We keep your brief for {settings.temporaryDays} days.
+                {renderWording(wording["marketing.briefKept"], { days: settings.temporaryDays })}
               </p>
               <button type="submit" className={`${AMBER} text-lg`}>
                 Email me a verification code

@@ -25,6 +25,7 @@ import {
   type CampaignContent,
 } from "@/lib/campaign-pages/content";
 import type { CampaignAudience } from "@/lib/campaign-pages/paths";
+import { renderCampaignMessage, type CampaignMessages } from "@/lib/campaign-pages/messages";
 
 type Props = {
   audience: CampaignAudience;
@@ -51,6 +52,8 @@ type Props = {
   lastRejection?: string[];
   justSaved?: boolean;
   reviewTargetMinutes: number;
+  /** Admin wording (Admin > Marketing > Campaign pages); the numbers are filled in here. */
+  messages: CampaignMessages;
   submitError?: string;
   canSubmit: boolean;
   ai: { copyLeft: number; imageLeft: number; copyOn: boolean; imageOn: boolean };
@@ -286,7 +289,7 @@ export function CampaignEditor(props: Props) {
                     </button>
                   ) : null}
                   <span className="text-xs text-[#8A93A8]">
-                    {props.ai.copyOn ? `${copyLeft} AI drafts` : "AI drafts off"} · {props.ai.imageOn ? `${imageLeft} AI images` : "AI images off"} left this month
+                    {renderCampaignMessage(props.messages.aiLeft, { drafts: props.ai.copyOn ? copyLeft : 0, images: props.ai.imageOn ? imageLeft : 0 })}
                   </span>
                 </div>
               ) : null}
@@ -358,7 +361,7 @@ export function CampaignEditor(props: Props) {
 
         <fieldset disabled={readOnly} className={card}>
           <h2 className="mb-1 text-xl font-extrabold text-indigo">Campaign image</h2>
-          <p className="mb-4 text-xs text-[#8A93A8]">AI images you don&apos;t choose are deleted when you send the page for review. Other unused images are deleted after {props.retentionDays} days. Images are private until your page is approved.</p>
+          <p className="mb-4 text-xs text-[#8A93A8]">{renderCampaignMessage(props.messages.imageRetention, { days: props.retentionDays })}</p>
           <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
             <div className="overflow-hidden rounded-xl border border-[#E6ECF7] bg-[#F7F8FC]">
               {content.assetId ? (
@@ -524,7 +527,7 @@ export function CampaignEditor(props: Props) {
             ) : null}
             {saveState?.action === "buy_extra" ? (
               <Link href={props.basePath} className="font-semibold text-violet underline">
-                Buy an extra page (your draft is saved)
+                {renderCampaignMessage(props.messages.editorBuyLink, {})}
               </Link>
             ) : saveState?.action === "upgrade" ? (
               <a href={props.audience === "business" ? "/business/plans" : "/billing"} className="font-semibold text-violet underline">
@@ -542,7 +545,7 @@ export function CampaignEditor(props: Props) {
             ) : null}
             {props.canSubmit ? (
               <p className="text-xs text-[#8A93A8]">
-                {props.approved ? "Changes are" : "Pages are"} reviewed before they go public, usually within {props.reviewTargetMinutes} minutes.
+                {renderCampaignMessage(props.approved ? props.messages.reviewHintChanges : props.messages.reviewHintNew, { minutes: props.reviewTargetMinutes })}
               </p>
             ) : null}
           </div>

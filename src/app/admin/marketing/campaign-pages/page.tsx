@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { actionMarkCampaignCreditRefunded, actionSaveCampaignPlan, actionSaveCampaignSettings } from "@/app/admin/marketing/campaign-pages/actions";
+import { actionMarkCampaignCreditRefunded, actionSaveCampaignMessages, actionSaveCampaignPlan, actionSaveCampaignSettings } from "@/app/admin/marketing/campaign-pages/actions";
 import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
 import { CAMPAIGN_SETTING_LIMITS, centsToDollarsInput, effectiveCampaignPlan } from "@/lib/campaign-pages/rules";
-import { getCampaignPageSettings, listCampaignPlanRows } from "@/lib/campaign-pages/settings";
+import { getCampaignPageMessages, getCampaignPageSettings, listCampaignPlanRows } from "@/lib/campaign-pages/settings";
+import { CAMPAIGN_MESSAGE_DEFAULTS, CAMPAIGN_MESSAGE_KEYS, CAMPAIGN_MESSAGE_SPECS, renderCampaignMessage } from "@/lib/campaign-pages/messages";
 import { recentCampaignCredits } from "@/lib/campaign-pages/purchase";
 import { reviewQueueCounts } from "@/lib/campaign-pages/review";
 import { centsLabel } from "@/lib/plan-presentation";
@@ -24,8 +25,9 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
   // Marking a bought page refunded is a billing record.
   const canRefund = hasPermission(session, "billing.edit");
   const params = await searchParams;
-  const [settings, plans, credits, queue] = await Promise.all([
+  const [settings, messages, plans, credits, queue] = await Promise.all([
     getCampaignPageSettings(),
+    getCampaignPageMessages(),
     listCampaignPlanRows().catch(() => []),
     recentCampaignCredits().catch(() => []),
     reviewQueueCounts().catch(() => ({ waiting: 0, overdue: 0 })),
@@ -177,6 +179,50 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
         </section>
 
         {canManage ? <button type="submit" className="btn-primary">Save settings</button> : null}
+      </form>
+
+      <form id="wording" action={actionSaveCampaignMessages} className="card-surface space-y-4 p-5">
+        <div>
+          <h2 className="font-display text-lg font-bold text-indigo">Wording members see</h2>
+          <p className="mt-1 text-sm text-muted">
+            Every Campaign Pages message that shows a number set here or on a plan. The numbers always come from the live
+            settings; you choose the sentence. Placeholders: <code>{"{price}"}</code> is replaced by its value.{" "}
+            <code>{"{drafts|# AI draft|# AI drafts}"}</code> uses the first form for 1 and the second otherwise, with # as the
+            number. Text in <code>[square brackets]</code> is left out when a number in it is 0. Leave a field blank to go back
+            to the default wording.
+          </p>
+          {params.saved === "wording" ? <p className="mt-2 text-sm font-semibold text-emerald-700">Wording saved.</p> : null}
+        </div>
+        {CAMPAIGN_MESSAGE_KEYS.map((key) => {
+          const spec = CAMPAIGN_MESSAGE_SPECS[key];
+          const sample = {
+            used: 4,
+            max: 4,
+            credits: 2,
+            price: settings.extraPriceCents ? centsLabel(settings.extraPriceCents) : "$1",
+            days: key === "imageRetention" ? settings.imageRetentionDays : settings.extraMaxRunDays,
+            drafts: settings.extraAiCopy,
+            images: settings.extraAiImages,
+            minutes: settings.reviewTargetMinutes,
+          };
+          const long = spec.max > 200;
+          return (
+            <label key={key} className="block text-sm font-semibold text-indigo">
+              {spec.label}
+              <span className="ml-2 text-xs font-normal text-muted">
+                {spec.where}
+                {spec.placeholders.length ? ` · ${spec.placeholders.map((p) => `{${p}}`).join(" ")}` : ""}
+              </span>
+              {long ? (
+                <textarea name={`msg_${key}`} rows={3} maxLength={spec.max} defaultValue={messages[key]} placeholder={CAMPAIGN_MESSAGE_DEFAULTS[key]} disabled={!canManage} className={field} />
+              ) : (
+                <input name={`msg_${key}`} maxLength={spec.max} defaultValue={messages[key]} placeholder={CAMPAIGN_MESSAGE_DEFAULTS[key]} disabled={!canManage} className={field} />
+              )}
+              <span className="mt-1 block text-xs font-normal text-muted">Shows now as: {renderCampaignMessage(messages[key], sample)}</span>
+            </label>
+          );
+        })}
+        {canManage ? <button type="submit" className="btn-primary">Save wording</button> : null}
       </form>
 
       <section id="plans" className="card-surface p-5">

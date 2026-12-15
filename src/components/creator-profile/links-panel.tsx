@@ -13,6 +13,8 @@ import {
 import type { CreatorProfileBundle } from "@/lib/creator-profile-data";
 import { slugChangeWarning } from "@/lib/short-link";
 import { referralRewardLabel } from "@/lib/referrals";
+import { WORDING_SPECS } from "@/lib/wording/catalog";
+import { renderWording } from "@/lib/wording/render";
 
 type LinksPanelProps = {
   draft: Pick<CreatorProfileBundle["draft"], "id" | "slug">;
@@ -25,6 +27,8 @@ type LinksPanelProps = {
   pendingSchedules: CreatorProfileBundle["pendingSchedules"];
   campaignLinks: CreatorProfileBundle["campaignLinks"];
   campaignMax: number;
+  /** Admin wording (Admin > Plans > Wording) for the campaign link lines. Missing uses the defaults. */
+  campaignWording?: { about: string; full: string };
   campaignRoom: boolean;
   linkAnalytics: CreatorProfileBundle["linkAnalytics"];
   confirmSlug?: string;
@@ -41,6 +45,7 @@ export function LinksManagementPanel({
   pendingSchedules,
   campaignLinks,
   campaignMax,
+  campaignWording = { about: WORDING_SPECS["card.campaignLinks.about"].default, full: WORDING_SPECS["card.campaignLinks.full"].default },
   campaignRoom,
   linkAnalytics,
   confirmSlug,
@@ -223,7 +228,7 @@ export function LinksManagementPanel({
                     <div>
                       <p className="font-semibold text-indigo">Campaign links</p>
                       <p className="mt-1 text-xs text-muted">
-                        A campaign link is https://{shortHost}/your-code and keeps its own destination. Visits are counted on this short link. This plan allows {campaignMax} campaign {campaignMax === 1 ? "link" : "links"}. That number is a plan feature, separate from the profile short link.
+                        {renderWording(campaignWording.about, { host: shortHost, limit: campaignMax })}
                       </p>
                     </div>
                     {campaignLinks.length ? (
@@ -269,7 +274,7 @@ export function LinksManagementPanel({
                     ) : (
                       <p className="text-xs text-muted">
                         {campaignLinks.length
-                          ? `All ${campaignMax} campaign ${campaignMax === 1 ? "link" : "links"} on this plan are in use.`
+                          ? renderWording(campaignWording.full, { limit: campaignMax })
                           : "This plan’s campaign-link count is 0. An admin can raise it without changing the short link."}
                       </p>
                     )}

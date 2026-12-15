@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { parseExtraPrice, parsePlanTableRow } from "@/lib/campaign-pages/rules";
-import { saveCampaignPageSettings, saveCampaignPlanRow } from "@/lib/campaign-pages/settings";
+import { saveCampaignPageMessages, saveCampaignPageSettings, saveCampaignPlanRow } from "@/lib/campaign-pages/settings";
+import { CAMPAIGN_MESSAGE_KEYS, checkCampaignMessages } from "@/lib/campaign-pages/messages";
 
 const PATH = "/admin/marketing/campaign-pages";
 
@@ -37,6 +38,23 @@ export async function actionSaveCampaignSettings(formData: FormData) {
   }
   revalidatePath("/pricing");
   redirect(`${PATH}?saved=settings`);
+}
+
+export async function actionSaveCampaignMessages(formData: FormData) {
+  const session = await requireAdminAction("campaign_pages.manage");
+  const input: Record<string, unknown> = {};
+  for (const key of CAMPAIGN_MESSAGE_KEYS) input[key] = text(formData, `msg_${key}`);
+  const checked = checkCampaignMessages(input);
+  if (!checked.ok) redirect(`${PATH}?error=${encodeURIComponent(`${checked.error} Nothing changed.`)}#wording`);
+  try {
+    await saveCampaignPageMessages(checked.messages, session.email);
+  } catch (error) {
+    console.error("campaign messages", error);
+    redirect(`${PATH}?error=${encodeURIComponent("The wording could not be saved. Nothing changed.")}#wording`);
+  }
+  revalidatePath("/creator/campaign-pages");
+  revalidatePath("/business/campaign-pages");
+  redirect(`${PATH}?saved=wording#wording`);
 }
 
 export async function actionSaveCampaignPlan(formData: FormData) {
