@@ -4197,6 +4197,9 @@ model CampaignPageSettings {
   imageRetentionDays  Int      @default(30)
   /// Hosts a page's button may never link to, one per entry (for example "bad.example").
   blockedHosts        String[] @default([])
+  /// Admin wording for messages that show the numbers above, by key (see src/lib/campaign-pages/messages.ts).
+  /// Only changed wording is stored; a missing key uses the default.
+  messages            Json     @default("{}")
   updatedBy           String   @default("")
   updatedAt           DateTime @updatedAt
 }

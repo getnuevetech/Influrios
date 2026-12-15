@@ -8,7 +8,8 @@ import { campaignRoleAllows, canMove, decideSlot, refusal, statusAfterApproval, 
 import { cleanContent, contentIssuesForSubmit, type ContentIssue } from "@/lib/campaign-pages/content";
 import { campaignWindow, effectiveStatus } from "@/lib/campaign-pages/dates";
 import { campaignMediaPath, ownedAsset } from "@/lib/campaign-pages/media";
-import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { getCampaignPageMessages, getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { renderCampaignMessage } from "@/lib/campaign-pages/messages";
 import {
   campaignAudit,
   campaignPlanFor,
@@ -92,7 +93,8 @@ export async function submitForReview(input: { owner: CampaignOwner; pageId: str
   }
   // An approved page's new time zone waits in draftTimeZone; the revision carries it to the approval.
   const timeZone = page.draftTimeZone ?? page.timeZone;
-  const window = campaignWindow({ startDate: content.startDate, endDate: content.endDate, timeZone, now, maxRunDays });
+  const maxRunMessage = maxRunDays ? renderCampaignMessage((await getCampaignPageMessages()).extraRunTooLong, { days: maxRunDays }) : undefined;
+  const window = campaignWindow({ startDate: content.startDate, endDate: content.endDate, timeZone, now, maxRunDays, maxRunMessage });
   if (!window.ok) return { ok: false, issues: [{ field: window.field === "timeZone" ? "startDate" : window.field, message: window.message }], message: window.message };
 
   if (page.status === "draft") {

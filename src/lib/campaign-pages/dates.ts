@@ -63,6 +63,8 @@ export function campaignWindow(input: {
   timeZone: string;
   now: Date;
   maxRunDays?: number;
+  /** The admin's wording for a run that is too long, already filled in. */
+  maxRunMessage?: string;
 }): WindowResult {
   if (!input.startDate) return { ok: false, field: "startDate", message: "Choose a start date." };
   if (!input.endDate) return { ok: false, field: "endDate", message: "Choose an end date." };
@@ -72,7 +74,7 @@ export function campaignWindow(input: {
   if (!startsAt || !endsAt) return { ok: false, field: "timeZone", message: "Choose a time zone from the list." };
   if (endsAt.getTime() <= input.now.getTime()) return { ok: false, field: "endDate", message: "The end date has already passed." };
   if (input.maxRunDays && endsAt.getTime() - Math.max(startsAt.getTime(), input.now.getTime()) > input.maxRunDays * 86_400_000 + 3_600_000) {
-    return { ok: false, field: "endDate", message: `An extra page can run for up to ${input.maxRunDays} days.` };
+    return { ok: false, field: "endDate", message: input.maxRunMessage || `An extra page can run for up to ${input.maxRunDays} days.` };
   }
   const days = (endsAt.getTime() - startsAt.getTime()) / 86_400_000;
   if (days > 366) return { ok: false, field: "endDate", message: "A campaign can run for up to a year." };

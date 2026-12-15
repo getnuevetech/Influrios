@@ -8,7 +8,8 @@ import { CopyLinkButton } from "@/components/campaign-pages/copy-link";
 import { CampaignEditor } from "@/components/campaign-pages/editor";
 import { getAccountSession } from "@/lib/accounts";
 import { entitlementsForCreator } from "@/lib/entitlements-db";
-import { getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { getCampaignPageMessages, getCampaignPageSettings } from "@/lib/campaign-pages/settings";
+import { renderCampaignMessage } from "@/lib/campaign-pages/messages";
 import { campaignAiAllowance } from "@/lib/campaign-pages/ai";
 import { campaignRoleAllows, refusal } from "@/lib/campaign-pages/capacity";
 import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
@@ -135,7 +136,7 @@ export async function CampaignListScreen({
   const filter = listFilter(searchParams.status);
   const q = typeof searchParams.q === "string" ? searchParams.q : "";
   const rows = await listCampaignPages(owner, { filter, q });
-  const offer = await extraPageOffer(owner);
+  const [offer, messages] = await Promise.all([extraPageOffer(owner), getCampaignPageMessages()]);
   const atLimit = usage.used >= usage.max;
   const canEnd = campaignRoleAllows(owner.role, "end");
   const notice = typeof searchParams.notice === "string" ? searchParams.notice : "";
@@ -158,7 +159,7 @@ export async function CampaignListScreen({
             <IconPlus size={16} /> Create campaign page
           </Link>
           <p className="mt-2 text-sm font-semibold text-indigo">
-            {usage.used} of {usage.max} live or scheduled
+            {renderCampaignMessage(messages.usageLine, { used: usage.used, max: usage.max })}
             {usage.extraInUse ? ` · ${usage.extraInUse} extra` : ""}
           </p>
           <p className="text-xs text-[#8A93A8]">{planNote}</p>
@@ -167,7 +168,7 @@ export async function CampaignListScreen({
     >
       {notice === "archived" ? <Notice tone="ok">Page archived.</Notice> : null}
       {notice === "ended" ? <Notice tone="ok">Page ended. Its slot is free again.</Notice> : null}
-      {notice === "submitted" ? <Notice tone="ok">Sent for review. It usually takes about {settings.reviewTargetMinutes} minutes; the page goes up on its start date once approved.</Notice> : null}
+      {notice === "submitted" ? <Notice tone="ok">{renderCampaignMessage(messages.submittedNotice, { minutes: settings.reviewTargetMinutes })}</Notice> : null}
       {notice === "changes" ? <Notice tone="ok">Changes sent for approval. Visitors keep seeing the approved version until the changes are approved.</Notice> : null}
       {notice === "paused" ? <Notice tone="ok">Page paused. Visitors see that the campaign is paused.</Notice> : null}
       {notice === "resumed" ? <Notice tone="ok">Page resumed.</Notice> : null}
@@ -177,26 +178,20 @@ export async function CampaignListScreen({
       {error ? <Notice tone="error">{error}</Notice> : null}
       {usage.creditsAvailable > 0 ? (
         <Notice tone="info">
-          <span className="font-semibold text-indigo">
-            {usage.creditsAvailable === 1 ? "1 extra page" : `${usage.creditsAvailable} extra pages`} ready to use.
-          </span>{" "}
-          It&apos;s used when you schedule a page after your plan&apos;s {usage.max} {usage.max === 1 ? "page is" : "pages are"} taken.
+          <span className="text-indigo">{renderCampaignMessage(messages.creditsReady, { credits: usage.creditsAvailable, max: usage.max })}</span>
         </Notice>
       ) : offer && atLimit ? (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E0D7FF] bg-[#F8F5FF] px-5 py-4">
           <div className="text-sm text-[#4E5872]">
-            <p className="font-bold text-indigo">
-              {usage.max === 1 ? "You're using the campaign page on your plan." : `You're using all ${usage.max} campaign pages on your plan.`}
-            </p>
+            <p className="font-bold text-indigo">{renderCampaignMessage(messages.offerHeading, { max: usage.max })}</p>
             <p className="mt-1">
-              Add one more page for {offer.priceLabel}. It can run up to {offer.maxRunDays} days
-              {offer.aiCopy || offer.aiImages ? ` and comes with ${offer.aiCopy} AI drafts and ${offer.aiImages} AI images` : ""}. If review turns it down, you keep the page to use again.
+              {renderCampaignMessage(messages.offerBody, { price: offer.priceLabel, days: offer.maxRunDays, drafts: offer.aiCopy, images: offer.aiImages })}
             </p>
           </div>
           <form action={actionBuyCampaignPage}>
             <input type="hidden" name="audience" value={audience} />
             <button type="submit" className="rounded-xl bg-violet px-5 py-3 text-sm font-bold text-white shadow-sm hover:opacity-95">
-              Buy an extra page · {offer.priceLabel}
+              {renderCampaignMessage(messages.offerButton, { price: offer.priceLabel })}
             </button>
           </form>
         </div>
@@ -396,6 +391,7 @@ export async function CampaignEditorScreen({
         lastRejection={rejection}
         justSaved={searchParams.saved === "1"}
         reviewTargetMinutes={settings.reviewTargetMinutes}
+        messages={await getCampaignPageMessages()}
         submitError={typeof searchParams.submit_error === "string" ? searchParams.submit_error : undefined}
         ai={{ copyLeft: ai.copy.left, imageLeft: ai.image.left, copyOn: ai.copy.planLimit + ai.copy.extraLeft > 0, imageOn: ai.image.planLimit + ai.image.extraLeft > 0 }}
         canSubmit={campaignRoleAllows(owner.role, "submit") && (!page || ["draft", "scheduled", "live", "paused"].includes(page.status)) && !page?.takenDownAt}
