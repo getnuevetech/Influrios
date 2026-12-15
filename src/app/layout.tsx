@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { ChromeFrame } from "@/components/chrome-frame";
-import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { LandingHeader, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import "./globals.css";
 
 // Shipped files, not next/font/google. The image build must not call
@@ -52,7 +52,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className={`${plusJakarta.variable} ${sora.variable} ${caveat.variable} antialiased`}>
-        <ChromeFrame header={<SiteHeader />} footer={<SiteFooter />}>
+        <ChromeFrame header={<SiteHeader />} landingHeader={<LandingHeader />} footer={<SiteFooter />}>
           {children}
         </ChromeFrame>
       </body>

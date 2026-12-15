@@ -35,3 +35,10 @@ export function hidesMarketingChrome(pathname: string): boolean {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return true;
   return false;
 }
+
+/** The four growth landing pages show a focused header: the Influrios logo centred, nothing else. */
+const LANDING_PAGES = new Set(["/get-your-card", "/collab-ideas", "/campaign-brief", "/global-collab"]);
+
+export function usesLandingHeader(pathname: string): boolean {
+  return LANDING_PAGES.has(pathname.replace(/\/+$/, "") || "/");
+}
