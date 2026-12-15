@@ -1,12 +1,13 @@
 import { PeerCollaborationPanel } from "@/app/admin/payment-settings/peer-collaboration-panel";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AdminCorridorsPanel } from "@/app/admin/corridors/corridors-panel";
 import { AdminFeesPanel } from "@/app/admin/fees/fees-panel";
 import { AdminGatewaysPanel } from "@/app/admin/gateways/gateways-panel";
 import { AccountRolesPanel } from "@/app/admin/payment-settings/account-roles-panel";
 import { AirwallexGoLivePanel } from "@/app/admin/payment-settings/airwallex-go-live-panel";
 import { CountryRoutesPanel } from "@/app/admin/payment-settings/country-routes-panel";
+import { FlowReadinessPanel } from "@/app/admin/payment-settings/flow-readiness-panel";
+import { RouteAuditPanel } from "@/app/admin/payment-settings/route-audit-panel";
 import {
   PAYMENT_SETTINGS_TABS,
   normalizePaymentSettingsSection,
@@ -15,7 +16,6 @@ import {
   type PaymentSettingsSection,
 } from "@/app/admin/payment-settings/owner";
 import { PaymentSwitchesPanel } from "@/app/admin/payment-switches/switches-panel";
-import { RouteVersionPanel } from "@/app/admin/payment-settings/route-version-panel";
 import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-panel";
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
@@ -84,7 +84,12 @@ export default async function PaymentSettingsPage({
         </div>
         <PaymentSettingsNav section={section} allowed={allowed} />
       </div>
-      {section === "providers" ? <AdminGatewaysPanel searchParams={panelParams} /> : null}
+      {section === "providers" ? (
+        <>
+          <AdminGatewaysPanel searchParams={panelParams} />
+          <FlowReadinessPanel />
+        </>
+      ) : null}
       {section === "roles" ? (
         <>
           {typeof params.error === "string" ? (
@@ -117,8 +122,11 @@ export default async function PaymentSettingsPage({
       {section === "routes" ? (
         <>
           <CountryRoutesPanel searchParams={panelParams} canAddCountry={canFinance} />
-          {canFinance ? <AdminCorridorsPanel searchParams={panelParams} /> : null}
-          {canFinance ? <RouteVersionPanel routeId={typeof params.route === "string" ? params.route : undefined} routeTab={typeof params.routeTab === "string" ? params.routeTab : undefined} /> : null}
+          {canFinance ? (
+            <div className="mx-auto max-w-5xl">
+              <RouteAuditPanel />
+            </div>
+          ) : null}
         </>
       ) : null}
       {section === "fees" ? (

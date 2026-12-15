@@ -25,6 +25,22 @@ export type EntitlementLimits = {
   campaignLinksMax: number;
   /** Mint an inflr.me/n/{token} URL the creator writes onto a physical tag. */
   nfc: boolean;
+  /** Campaign Pages: public promotional pages. A missing row or a limit of 0 means no new pages. */
+  campaignPages: boolean;
+  /** Pages that may be in review, scheduled or live at once. */
+  campaignPagesMax: number;
+  /** AI copy drafts per calendar month. 0 means AI copy is off. */
+  campaignPagesAiCopyMonthly: number;
+  /** AI images per calendar month. 0 means AI images are off. */
+  campaignPagesAiImageMonthly: number;
+  /** Apple and Google Wallet pass of the Influencer Card. */
+  walletPass: boolean;
+  /** Suggested collaborations open at once (0 keeps the influencer out of suggestions). */
+  pairingsMax: number;
+  /** Paired collaborations (no business paying) set up or under way at once. */
+  peerCollabsMax: number;
+  /** Applications to business requests and openings per calendar month. */
+  applicationsMonthly: number;
 };
 
 export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
@@ -47,6 +63,14 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     proposalsMax: 0,
     campaignLinksMax: 0,
     nfc: false,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    walletPass: false,
+    pairingsMax: 1,
+    peerCollabsMax: 1,
+    applicationsMonthly: 5,
   },
   PLUS: {
     specialtiesMax: 3,
@@ -67,6 +91,14 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     proposalsMax: 8,
     campaignLinksMax: 0,
     nfc: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    walletPass: true,
+    pairingsMax: 3,
+    peerCollabsMax: 3,
+    applicationsMonthly: 30,
   },
   PRO: {
     specialtiesMax: 8,
@@ -87,6 +119,14 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     proposalsMax: 30,
     campaignLinksMax: 0,
     nfc: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    walletPass: true,
+    pairingsMax: 5,
+    peerCollabsMax: 10,
+    applicationsMonthly: 100,
   },
 };
 
@@ -110,6 +150,15 @@ export const EMPTY_ENTITLEMENTS: EntitlementLimits = {
   proposalsMax: 0,
   campaignLinksMax: 0,
   nfc: false,
+  campaignPages: false,
+  campaignPagesMax: 0,
+  campaignPagesAiCopyMonthly: 0,
+  campaignPagesAiImageMonthly: 0,
+  // A plan saved before these rows existed keeps the Starter basics until the admin sets them.
+  walletPass: false,
+  pairingsMax: 1,
+  peerCollabsMax: 1,
+  applicationsMonthly: 5,
 };
 
 /** Launch-default fallback when the database catalog is empty or unreachable. */
@@ -167,6 +216,12 @@ const INT_FIELDS = {
   "card.shortlink.max": "shortlinkMax",
   "card.campaign_links.max": "campaignLinksMax",
   "collaboration.proposals.max": "proposalsMax",
+  "card.campaign_pages.max": "campaignPagesMax",
+  "card.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
+  "card.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
+  "collaboration.pairings.max": "pairingsMax",
+  "collaboration.peer.max": "peerCollabsMax",
+  "collaboration.applications.monthly": "applicationsMonthly",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const BOOL_FIELDS = {
@@ -178,6 +233,8 @@ const BOOL_FIELDS = {
   "card.collaboration.enabled": "collabCta",
   "card.media_kit.enabled": "mediaKit",
   "card.lead_tracking.enabled": "leadTracking",
+  "card.campaign_pages.enabled": "campaignPages",
+  "card.wallet_pass.enabled": "walletPass",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const TEXT_FIELDS = {
@@ -194,10 +251,15 @@ const TEXT_ALLOWED: Record<keyof typeof TEXT_FIELDS, readonly string[]> = {
   "card.platform_branding": ["visible", "reduced", "minimal"],
 };
 
+/**
+ * Rows kept in the catalog but not offered on any plan: the feature is not built yet (portfolio, lead tracking).
+ * Saved values stay in the database and do nothing; the plan table, pricing pages and saves leave them out.
+ */
+export const UNOFFERED_FEATURE_KEYS = ["card.portfolio_items.max", "card.lead_tracking.enabled"] as const;
+
 export const EDITABLE_FEATURE_KEYS = [
   "card.social_links.max",
   "card.specialties.max",
-  "card.portfolio_items.max",
   "card.qr.enabled",
   "card.qr.dynamic",
   "card.shortlink.enabled",
@@ -207,12 +269,19 @@ export const EDITABLE_FEATURE_KEYS = [
   "card.custom_slug.enabled",
   "card.collaboration.enabled",
   "collaboration.proposals.max",
+  "collaboration.applications.monthly",
+  "collaboration.pairings.max",
+  "collaboration.peer.max",
+  "card.wallet_pass.enabled",
   "card.media_kit.enabled",
-  "card.lead_tracking.enabled",
   "card.contact.level",
   "card.analytics.level",
   "card.custom_theme.level",
   "card.platform_branding",
+  "card.campaign_pages.enabled",
+  "card.campaign_pages.max",
+  "card.campaign_pages.ai_copy.monthly",
+  "card.campaign_pages.ai_image.monthly",
 ] as const;
 
 export type EditableFeatureKey = (typeof EDITABLE_FEATURE_KEYS)[number];
@@ -270,13 +339,38 @@ export function applyFeatureRows(base: EntitlementLimits, rows: FeatureValue[]):
 
 const PLAN_ORDER: PlanCode[] = ["STARTER", "PLUS", "PRO"];
 
+/** One public plan, cheapest first. Upgrade hints read the saved plans, not the launch values. */
+export type PlanLadderStep = { code: string; label: string; limits: EntitlementLimits };
+
+export const LAUNCH_PLAN_LADDER: PlanLadderStep[] = PLAN_ORDER.map((code) => ({
+  code,
+  label: LAUNCH_PLAN_LABELS[code],
+  limits: PLAN_ENTITLEMENTS[code],
+}));
+
+/** The first plan above the current one whose limits pass the check. A plan off the ladder searches all of it. */
+export function upgradeStep(
+  ladder: PlanLadderStep[],
+  current: string,
+  fits: (limits: EntitlementLimits) => boolean,
+): PlanLadderStep | null {
+  const code = normalizePlanCode(current) ?? current;
+  const start = ladder.findIndex((step) => step.code === code);
+  for (let i = start + 1; i < ladder.length; i++) {
+    if (fits(ladder[i].limits)) return ladder[i];
+  }
+  return null;
+}
+
 export type EntitlementDecision =
   | { ok: true }
   | {
       ok: false;
       feature: string;
       limit: number;
-      upgradePlanCode: PlanCode | null;
+      upgradePlanCode: string | null;
+      /** The plan's display name for messages. */
+      upgradePlanLabel: string | null;
     };
 
 export function decideCount(
@@ -284,20 +378,13 @@ export function decideCount(
   field: "specialtiesMax" | "socialLinksMax",
   count: number,
   current: string,
+  ladder: PlanLadderStep[] = LAUNCH_PLAN_LADDER,
 ): EntitlementDecision {
   const limit = limits[field];
   if (count <= limit) return { ok: true };
   const feature = field === "specialtiesMax" ? "card.specialties.max" : "card.social_links.max";
-  const start = isPlanCode(current) ? PLAN_ORDER.indexOf(current) : -1;
-  let upgradePlanCode: PlanCode | null = null;
-  for (let i = start + 1; i < PLAN_ORDER.length; i++) {
-    const code = PLAN_ORDER[i];
-    if (PLAN_ENTITLEMENTS[code][field] >= count) {
-      upgradePlanCode = code;
-      break;
-    }
-  }
-  return { ok: false, feature, limit, upgradePlanCode };
+  const step = upgradeStep(ladder, current, (next) => next[field] >= count);
+  return { ok: false, feature, limit, upgradePlanCode: step?.code ?? null, upgradePlanLabel: step?.label ?? null };
 }
 
 export type CardChromeTier = "starter" | "plus" | "pro";
@@ -311,6 +398,10 @@ export type CardChrome = {
   elevated: boolean;
   gold: boolean;
   ctaLabel: string;
+  /** True when the card button opens the collaboration invitation (Collaboration CTA and contact allowed). */
+  ctaInvite: boolean;
+  /** How much Influrios branding the card carries (Platform branding row). */
+  branding: EntitlementLimits["platformBranding"];
   showShortlink: boolean;
   showQr: boolean;
   dynamicQr: boolean;
@@ -321,11 +412,13 @@ export function cardChrome(entitlements: EntitlementLimits): CardChrome {
   const tier: CardChromeTier =
     entitlements.themes === "full" ? "pro" : entitlements.themes === "limited" ? "plus" : "starter";
   const premium = tier === "pro";
-  let ctaLabel = "Contact →";
-  if (premium && entitlements.collabCta) ctaLabel = "Work With Me →";
-  else if (entitlements.contactInquiry === "full") ctaLabel = "Contact →";
-  else if (entitlements.contactInquiry === "limited") ctaLabel = "Contact →";
+  const contactOpen = entitlements.contactInquiry !== "none";
+  // Collaboration CTA opens the business invitation on the profile; Contact level decides if anyone may reach out.
+  const ctaInvite = contactOpen && entitlements.collabCta;
+  const ctaLabel = ctaInvite ? "Work With Me →" : contactOpen ? "Contact →" : "View profile →";
   return {
+    ctaInvite,
+    branding: entitlements.platformBranding,
     tier,
     premium,
     elevated: tier === "plus" || tier === "pro",
@@ -387,3 +480,15 @@ export function cardShellClasses(chrome: CardChrome) {
   };
 }
 
+
+/** Who may reach the influencer, from the Contact row: invitations need "limited", direct inquiries need "full". */
+export function contactDecision(
+  level: EntitlementLimits["contactInquiry"],
+  kind: "invitation" | "inquiry",
+): { ok: true } | { ok: false; error: string } {
+  if (level === "none") return { ok: false, error: "This influencer is not taking contact on Influrios right now." };
+  if (kind === "inquiry" && level !== "full") {
+    return { ok: false, error: "This influencer takes work through campaign invitations. Invite them to a campaign instead." };
+  }
+  return { ok: true };
+}

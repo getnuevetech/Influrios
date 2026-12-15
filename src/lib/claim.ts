@@ -5,7 +5,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import { requireAuthSecret } from "@/lib/app-secret";
 import { decideCount, normalizePlanCode, planLabel, storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { creatorPlanLadder, entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import { prisma } from "@/lib/db";
 import {
   advanceClaimStage,
@@ -31,6 +31,7 @@ import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 import { applyTouch } from "@/lib/acquisition";
 import { facetList } from "@/lib/discovery-facets";
 import { storedProfileNote } from "@/lib/profile-notes";
+import { wordingText } from "@/lib/wording/store";
 
 export type ClaimStage = "draft" | "claimed" | "verified" | "published";
 
@@ -556,12 +557,14 @@ async function writeDraft(draft: ClaimDraft, userId?: string | null) {
 }
 
 async function slugTaken(slug: string, exceptId?: string) {
-  const [session, creator] = await Promise.all([
+  const [session, creator, campaign] = await Promise.all([
     prisma.onboardingSession.findUnique({ where: { draftSlug: slug }, select: { id: true } }),
     prisma.creator.findUnique({ where: { slug }, select: { id: true } }),
+    // Card campaign links share inflr.me/{name} with Card names.
+    prisma.campaignLink.findUnique({ where: { code: slug }, select: { id: true } }),
   ]);
   if (session && session.id !== exceptId) return true;
-  if (creator) return true;
+  if (creator || campaign) return true;
   return false;
 }
 
@@ -1038,12 +1041,12 @@ export async function addDraftSocial(draftId: string, social: SeedSocial): Promi
   const draft = await getDraft(draftId);
   if (!draft) throw new Error("Draft not found");
   const plan = storedCreatorPlan(draft.planTier);
-  const limits = await entitlementsForPlan(plan);
-  const decision = secondSocialDecision(draft.socials.length, limits, plan);
+  const limits = await entitlementsForCreatorSlug(draft.slug, plan);
+  const decision = secondSocialDecision(draft.socials.length, limits, plan, await creatorPlanLadder());
   if (!decision.ok) {
-    const upgrade = decision.upgradePlanCode ? ` Upgrade to ${decision.upgradePlanCode}.` : "";
+    const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
     throw new Error(
-      `card.social_links.max limit ${decision.limit}.${upgrade} This plan includes ${decision.limit} social ${decision.limit === 1 ? "link" : "links"}.`,
+      await wordingText("card.social.full", { limit: decision.limit, upgrade }),
     );
   }
   draft.socials.push(social);
@@ -1147,12 +1150,12 @@ export async function updateDraftProfile(
   const countryReview = await heldCountryReview(draft, patch);
   if (patch.specialties) {
     const plan = storedCreatorPlan(draft.planTier);
-    const limits = await entitlementsForPlan(plan);
-    const decision = decideCount(limits, "specialtiesMax", patch.specialties.length, plan);
+    const limits = await entitlementsForCreatorSlug(draft.slug, plan);
+    const decision = decideCount(limits, "specialtiesMax", patch.specialties.length, plan, await creatorPlanLadder());
     if (!decision.ok) {
-      const upgrade = decision.upgradePlanCode ? ` Upgrade to ${decision.upgradePlanCode}.` : "";
+      const upgrade = decision.upgradePlanLabel ? ` Upgrade to ${decision.upgradePlanLabel}.` : "";
       throw new Error(
-        `This card includes ${decision.limit} ${decision.limit === 1 ? "specialty" : "specialties"}.${upgrade}`,
+        await wordingText("card.specialties.full", { limit: decision.limit, upgrade }),
       );
     }
   }

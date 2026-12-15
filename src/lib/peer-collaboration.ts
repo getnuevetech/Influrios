@@ -23,6 +23,7 @@ import {
   type PeerCollaborationSettings,
   type PeerFeeLine,
 } from "@/lib/peer-collaboration-pricing";
+import { wordingText } from "@/lib/wording/store";
 
 export const PEER_SETTINGS_KEY = "peer.collaboration";
 /** Paired collaborations are valued and charged in one currency for every member. */
@@ -84,6 +85,17 @@ async function countryCodeFor(name: string) {
   return resolveCountry(name)?.code ?? (name.trim().length === 2 ? name.trim().toUpperCase() : "");
 }
 
+/** Paired collaborations this influencer is in that are not completed or cancelled, against the plan row. */
+export async function peerAllowanceFor(slug: string): Promise<{ used: number; limit: number } | null> {
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const limits = await creatorEntitlementsForSlug(slug).catch(() => null);
+  if (!limits) return null;
+  const used = await prisma.peerCollaboration.count({
+    where: { status: { notIn: ["completed", "cancelled"] }, members: { some: { slug } } },
+  });
+  return { used, limit: limits.peerCollabsMax };
+}
+
 /** Set up a paired collaboration from a group where everyone said "interested". */
 export async function startPeerCollaboration(input: {
   userId: string;
@@ -105,6 +117,16 @@ export async function startPeerCollaboration(input: {
   if (!me) return { ok: false as const, error: "Only a member of this group can set it up." };
   const open = await prisma.peerCollaboration.findFirst({ where: { pairingId: input.pairingId, status: { notIn: ["cancelled"] } }, select: { id: true } });
   if (open) return { ok: true as const, id: open.id, existing: true };
+  const allowance = await peerAllowanceFor(me.slug);
+  if (allowance && allowance.used >= allowance.limit) {
+    return {
+      ok: false as const,
+      error:
+        allowance.limit <= 0
+          ? "Paired collaborations are not included on your plan. Upgrade from Billing to set one up."
+          : await wordingText("peer.full", { limit: allowance.limit }),
+    };
+  }
   const proposed = input.proposedSplit?.length ? input.proposedSplit : null;
   if (proposed && !validProposedSplit(proposed, group.members.length)) {
     return { ok: false as const, error: "A split needs a share for every member, each at least 5%, adding up to 100%." };
@@ -364,13 +386,13 @@ export async function signAndPay(input: { userId: string; email: string; id: str
     await maybeStart(row.id);
     return { ok: true as const, paid: true };
   }
-  const opened = await openPeerCheckout({ peerId: row.id, memberId: member.id, amountCents: total, title: row.title, email: input.email, userId: input.userId });
+  const opened = await openPeerCheckout({ peerId: row.id, memberId: member.id, amountCents: total, title: row.title, email: input.email, userId: input.userId, countryCode: row.jurisdiction });
   if (!opened.ok) return opened;
   await prisma.peerCollaborationMember.update({ where: { id: member.id }, data: { gateway: opened.gateway, paymentRef: opened.reference } });
   return { ok: true as const, paid: false, url: opened.url };
 }
 
-async function openPeerCheckout(input: { peerId: string; memberId: string; amountCents: number; title: string; email: string; userId: string }) {
+async function openPeerCheckout(input: { peerId: string; memberId: string; amountCents: number; title: string; email: string; userId: string; countryCode?: string | null }) {
   const back = `${appOrigin()}/collaboration/peer/${input.peerId}`;
   const { openOneOffFeeCheckout } = await import("@/lib/providers");
   return openOneOffFeeCheckout({
@@ -382,6 +404,7 @@ async function openPeerCheckout(input: { peerId: string; memberId: string; amoun
     successUrl: `${back}?paid=1`,
     backUrl: back,
     metadata: { purpose: "peer_collaboration_fee", peerId: input.peerId, memberId: input.memberId, userId: input.userId },
+    countryCode: input.countryCode,
   });
 }
 

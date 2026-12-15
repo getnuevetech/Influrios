@@ -1,12 +1,13 @@
 import { isBusinessPlanCode } from "@/lib/business-entitlements";
-import { EMPTY_ENTITLEMENTS, getEntitlements, isPlanCode, type EntitlementLimits } from "@/lib/entitlements";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { EMPTY_ENTITLEMENTS, contactDecision, getEntitlements, isPlanCode, type EntitlementLimits } from "@/lib/entitlements";
+import { businessEntitlementsForWorkspace, creatorEntitlementsForSlug } from "@/lib/entitlements-db";
 import { managedMatchGate } from "@/lib/business-queue";
 import { directoryHasCreator, listDirectoryCreators } from "@/lib/directory";
 import { prisma } from "@/lib/db";
 import { getManagedPromotionEnabled } from "@/lib/managed-matching";
 import { samePlace } from "@/lib/place-names";
 import { specialtyLabel, type SeedCreator } from "@/lib/seed-data";
+import { wordingText } from "@/lib/wording/store";
 
 export type ShortlistItem = {
   creatorSlug: string;
@@ -434,12 +435,12 @@ export async function addToShortlist(
   workspaceId: string,
 ) {
   const ws = await readWorkspace(workspaceId);
-  const limits = await businessEntitlementsForPlan(ws.plan);
+  const limits = await businessEntitlementsForWorkspace(ws);
   if (ws.shortlist.some((item) => item.creatorSlug === creatorSlug)) return { ok: true as const, ws };
   if (ws.shortlist.length >= limits.shortlistMax) {
     return {
       ok: false as const,
-      error: `Shortlist limit reached (${limits.shortlistMax}). Upgrade Business Pro for larger lists.`,
+      error: await wordingText("business.shortlist.full", { limit: limits.shortlistMax }),
       ws,
     };
   }
@@ -464,11 +465,28 @@ export async function removeFromShortlist(creatorSlug: string, workspaceId: stri
   return readWorkspace(workspaceId);
 }
 
+/** Briefs in draft or active against the plan's "Campaign briefs at once" row. */
+export async function briefAllowance(workspaceId: string): Promise<{ used: number; limit: number; error: string | null }> {
+  const ws = await readWorkspace(workspaceId);
+  const limits = await businessEntitlementsForWorkspace(ws);
+  const used = await prisma.businessBrief.count({ where: { workspaceId, status: { in: ["draft", "active"] } } });
+  const limit = limits.briefsMax;
+  const error =
+    used < limit
+      ? null
+      : limit <= 0
+        ? "Campaign briefs are not included on this plan. Upgrade from Billing & Plans."
+        : await wordingText("business.briefs.full", { limit });
+  return { used, limit, error };
+}
+
 export async function createBrief(
   input: Omit<CampaignBrief, "id" | "createdAt" | "status"> & { status?: CampaignBrief["status"] },
   workspaceId: string,
 ) {
   await readWorkspace(workspaceId);
+  const allowance = await briefAllowance(workspaceId);
+  if (allowance.error) throw new Error(allowance.error);
   const brief = await prisma.businessBrief.create({
     data: {
       workspaceId,
@@ -668,14 +686,19 @@ export async function sendInquiry(
   workspaceId: string,
 ) {
   const ws = await readWorkspace(workspaceId);
-  const limits = await businessEntitlementsForPlan(ws.plan);
+  const limits = await businessEntitlementsForWorkspace(ws);
   const month = new Date().toISOString().slice(0, 7);
   const sentThisMonth = ws.inquiries.filter((inquiry) => inquiry.createdAt.startsWith(month)).length;
   if (sentThisMonth >= limits.inquiryMaxPerMonth) {
     return {
       ok: false as const,
-      error: `Monthly inquiry limit reached (${limits.inquiryMaxPerMonth}). Upgrade for higher limits.`,
+      error: await wordingText("business.inquiries.full", { limit: limits.inquiryMaxPerMonth }),
     };
+  }
+  const creatorLimits = await creatorEntitlementsForSlug(input.creatorSlug).catch(() => null);
+  if (creatorLimits) {
+    const contact = contactDecision(creatorLimits.contactInquiry, "inquiry");
+    if (!contact.ok) return { ok: false as const, error: contact.error };
   }
   const message = input.message.trim();
   if (!message) {
@@ -810,7 +833,7 @@ export async function requestManagedMatch(briefId: string, workspaceId: string) 
   ]);
   const gate = managedMatchGate({
     flagEnabled,
-    planAllows: (await businessEntitlementsForPlan(ws.plan)).managedMatching,
+    planAllows: (await businessEntitlementsForWorkspace(ws)).managedMatching,
     alreadyQueued: queued.includes(briefId),
   });
   if (!gate.ok) return gate;
@@ -843,13 +866,14 @@ function geographyFits(creator: { locationCity: string; locationCountry: string 
   );
 }
 
-/** Open creators score from lead tracking and collaboration features. A closed creator stays at the closed score. */
+/** Open creators score from the Collaboration CTA row. A closed creator stays at the closed score. */
 export function commercialReadinessFromEntitlements(
   openToCollab: boolean,
   limits: Pick<EntitlementLimits, "leadTracking" | "collabCta">,
 ): number {
+  // Lead tracking is not offered on any plan yet, so it no longer lifts a profile in business search.
+  void limits.leadTracking;
   if (!openToCollab) return 30;
-  if (limits.leadTracking) return 95;
   if (limits.collabCta) return 88;
   return 74;
 }

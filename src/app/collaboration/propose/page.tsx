@@ -6,15 +6,17 @@ import { getAccountSession } from "@/lib/accounts";
 import {
   commercialChoices,
   createCollaboration,
-  proposalDenialMessage,
+  proposalDenialText,
   proposalUsage,
 } from "@/lib/collaborations";
 import { storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import { scoreCreatorPair } from "@/lib/matching";
 import { getDirectoryCreator } from "@/lib/directory";
 import { consumeGuestQuota } from "@/lib/guest-usage";
 import { publicStoredImage, specialtyLabel } from "@/lib/seed-data";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -42,7 +44,7 @@ async function submitProposal(formData: FormData) {
   const plan = initiator ? storedCreatorPlan(initiator.planTier) : "STARTER";
   const viewerPlan = viewer ? storedCreatorPlan(viewer.planTier) : plan;
   if (viewer && viewer.slug !== initiator?.slug) {
-    const viewerLimits = await entitlementsForPlan(viewerPlan);
+    const viewerLimits = await entitlementsForCreatorSlug(viewer.slug, viewerPlan);
     if (viewerLimits.proposalsMax <= 0) {
       redirect(`${returnTo}&error=${encodeURIComponent("Sending proposals is off for this plan. Upgrade your plan to send more.")}`);
     }
@@ -118,6 +120,7 @@ export default async function ProposeCollaborationPage({ searchParams }: Props) 
   const plan = storedCreatorPlan(initiator.planTier);
   const viewerPlan = storedCreatorPlan(from.planTier);
 
+  const wording = await getWording();
   let usage: Awaited<ReturnType<typeof proposalUsage>> | null = null;
   let dbError = false;
   try {
@@ -127,11 +130,11 @@ export default async function ProposeCollaborationPage({ searchParams }: Props) 
     dbError = true;
   }
 
-  const viewerBlocked = viewerPlan !== plan ? (await entitlementsForPlan(viewerPlan)).proposalsMax <= 0 : false;
+  const viewerBlocked = viewerPlan !== plan ? (await entitlementsForCreatorSlug(from.slug, viewerPlan)).proposalsMax <= 0 : false;
   if (viewerBlocked || (usage && usage.limits.proposalsMax <= 0)) {
     const denied =
       usage && !usage.decision.ok
-        ? proposalDenialMessage(usage.decision, usage.settings.windowDays)
+        ? await proposalDenialText(usage.decision, usage.settings.windowDays)
         : "Sending proposals is off for this plan. Upgrade your plan to send more.";
     const blockedName = viewerBlocked ? from.displayName : initiator.displayName;
     const blockedPlan = viewerBlocked ? viewerPlan : plan;
@@ -217,7 +220,7 @@ export default async function ProposeCollaborationPage({ searchParams }: Props) 
       ) : null}
       {usage && !usage.decision.ok ? (
         <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
-          {proposalDenialMessage(usage.decision, usage.settings.windowDays)} You can still save a draft.
+          {await proposalDenialText(usage.decision, usage.settings.windowDays)} You can still save a draft.
         </p>
       ) : null}
       {dbError ? (
@@ -227,8 +230,7 @@ export default async function ProposeCollaborationPage({ searchParams }: Props) 
       ) : null}
       {usage ? (
         <p className="mt-4 text-sm text-muted">
-          {usage.remaining} of {usage.limits.proposalsMax} proposals left in the last {usage.settings.windowDays} days
-          for {initiator.displayName}.
+          {renderWording(wording["proposals.usage"], { left: usage.remaining, limit: usage.limits.proposalsMax, days: usage.settings.windowDays, name: initiator.displayName })}
         </p>
       ) : null}
 

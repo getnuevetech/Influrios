@@ -30,6 +30,8 @@ export function PublicProfileLayout(props: {
   isBusiness: boolean;
   loggedIn: boolean;
   inviteOpen: boolean;
+  /** False when the influencer's plan has Contact set to none: no invitation buttons or dialog. */
+  contactOpen?: boolean;
   cardOpen: boolean;
   requestsForInvite: { id: string; title: string }[];
   existingInviteStatus?: string | null;
@@ -108,6 +110,10 @@ export function PublicProfileLayout(props: {
                   <Link href="/creator/profile" className="inline-flex h-11 items-center rounded-full bg-[#6D4AFF] px-5 text-sm font-bold text-white">
                     Edit profile
                   </Link>
+                ) : props.contactOpen === false ? (
+                  <span className="inline-flex h-11 items-center rounded-full bg-[#F2F4F8] px-5 text-sm font-semibold text-[#667085]">
+                    Not taking invitations right now
+                  </span>
                 ) : props.loggedIn && props.isBusiness ? (
                   <Link
                     href={`${closeProfile}?invite=1`}
@@ -262,6 +268,8 @@ export function PublicProfileLayout(props: {
         <div className="mx-auto flex max-w-lg gap-2">
           {props.isOwner ? (
             <Link href="/creator/profile" className="flex-1 rounded-full bg-[#6D4AFF] py-3 text-center text-sm font-bold text-white">Edit profile</Link>
+          ) : props.contactOpen === false ? (
+            <span className="flex-1 rounded-full bg-[#F2F4F8] py-3 text-center text-sm font-semibold text-[#667085]">Not taking invitations</span>
           ) : (
             <Link
               href={props.loggedIn && props.isBusiness ? `${closeProfile}?invite=1` : `/login?next=${encodeURIComponent(`${closeProfile}?invite=1`)}`}
@@ -277,7 +285,7 @@ export function PublicProfileLayout(props: {
         </div>
       </div>
 
-      {props.inviteOpen && props.isBusiness && !props.isOwner ? (
+      {props.inviteOpen && props.isBusiness && !props.isOwner && props.contactOpen !== false ? (
         <AccountDialog title={`Invite ${firstName} to collaborate`} closeHref={closeProfile}>
           {props.existingInviteStatus ? (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">

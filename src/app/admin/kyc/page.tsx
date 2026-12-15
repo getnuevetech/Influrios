@@ -39,6 +39,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
   const session = await requireAdminPage("kyc");
   const canManage = hasPermission(session, "kyc.review");
   const canOverrideSanctions = hasPermission(session, "kyc.sanctions_override");
+  const canOpenDocuments = hasPermission(session, "kyc.documents");
   const params = await searchParams;
   const [routes, requirements, submissions, creators, countryReviews] = await Promise.all([
     kycRoutesByCountry().catch(() => new Map()),
@@ -118,7 +119,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved ({params.saved}).</p> : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
 
-      <BusinessVerificationPanel canReview={canManage} canOverrideSanctions={canOverrideSanctions} />
+      <BusinessVerificationPanel canReview={canManage} canOverrideSanctions={canOverrideSanctions} canOpenDocuments={canOpenDocuments} />
 
       <AdminCollapse
         title="KYC by country"
@@ -448,6 +449,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                       documents={submission.documents.filter((document) => !document.purgedAt && document.storagePath)}
                       openedByMe={openedByMe}
                       canReview={canOverrideSanctions}
+                      canOpenDocuments={canOpenDocuments}
                       me={session.email}
                     />
                     {submission.documents.length > 0 ? (
@@ -456,10 +458,12 @@ export default async function AdminKycPage({ searchParams }: Props) {
                           <li key={document.id}>
                             {document.purgedAt ? (
                               <span className="text-muted">{document.label} · deleted {document.purgedAt.toISOString().slice(0, 10)} after retention</span>
-                            ) : (
+                            ) : canOpenDocuments ? (
                               <a href={`/admin/kyc/file/${document.id}`} target="_blank" rel="noopener" className="font-semibold text-violet hover:underline">
                                 {document.label}
                               </a>
+                            ) : (
+                              <span className="text-indigo">{document.label}</span>
                             )}
                             {document.expiresAt ? (
                               <span className={document.expiresAt <= now ? " font-semibold text-amber-800" : " text-muted"}>
@@ -640,6 +644,7 @@ function SanctionsReviewPanel({
   documents,
   openedByMe,
   canReview,
+  canOpenDocuments,
   me,
 }: {
   submissionId: string;
@@ -648,6 +653,7 @@ function SanctionsReviewPanel({
   documents: { id: string; label: string; createdAt: Date }[];
   openedByMe: (document: { id: string; createdAt: Date }) => boolean;
   canReview: boolean;
+  canOpenDocuments: boolean;
   me: string;
 }) {
   if (!state && reviews.length === 0) return null;
@@ -727,9 +733,13 @@ function SanctionsReviewPanel({
                 <ul className="mt-1 space-y-0.5">
                   {documents.map((document) => (
                     <li key={document.id}>
-                      <a href={`/admin/kyc/file/${document.id}`} target="_blank" rel="noopener" className="font-semibold text-violet hover:underline">
-                        {document.label}
-                      </a>{" "}
+                      {canOpenDocuments ? (
+                        <a href={`/admin/kyc/file/${document.id}`} target="_blank" rel="noopener" className="font-semibold text-violet hover:underline">
+                          {document.label}
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-indigo">{document.label} (needs Open KYC documents)</span>
+                      )}{" "}
                       {openedByMe(document) ? <span className="text-emerald-700">· opened</span> : <span className="text-amber-800">· not opened yet</span>}
                     </li>
                   ))}

@@ -16,11 +16,16 @@ const TABS = new Set(["account", "security", "notifications", "verification", "c
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; saved?: string; error?: string; country?: string }>;
+  searchParams: Promise<{ tab?: string; saved?: string; error?: string; country?: string; paid?: string }>;
 }) {
   const session = await getAccountSession();
   if (!session) redirect("/login?next=/account");
   const params = await searchParams;
+  if (params.paid) {
+    // Back from a gateway's payment page: confirm the payment with the gateway now instead of waiting for its webhook.
+    const { confirmSubscriptionChargesFor } = await import("@/lib/providers");
+    await confirmSubscriptionChargesFor(session.id).catch(() => []);
+  }
   const audience = accountAudience(session);
   const [user, creator, prefs] = await Promise.all([
     prisma.user.findUnique({

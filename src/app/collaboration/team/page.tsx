@@ -165,6 +165,7 @@ export default async function TeamProposalPage({ searchParams }: Props) {
                     teamMemberReadiness({
                       creatorSlug: member.creatorSlug,
                       businessName: ws.name,
+                      jurisdictionCode: jurisdiction?.code,
                       jurisdictionProtectedPayments: Boolean(jurisdiction?.protectedPaymentsEnabled),
                       marketplaceProviderReady: Boolean(provider?.ready),
                     }),

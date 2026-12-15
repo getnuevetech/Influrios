@@ -5,6 +5,8 @@ import { getAccountSession } from "@/lib/accounts";
 import { getCreatorSessionDraft } from "@/lib/claim";
 import { displayBio, mediaKitPhotos } from "@/lib/creator-home";
 import { prisma } from "@/lib/db";
+import { creatorEntitlementsForUser } from "@/lib/entitlements-db";
+import { PlanLockedPanel } from "@/components/plan-locked";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Media kit" };
@@ -12,6 +14,19 @@ export const metadata = { title: "Media kit" };
 export default async function CreatorMediaKitPage() {
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/creator/media-kit");
+  const plan = await creatorEntitlementsForUser(account.id);
+  if (plan && !plan.limits.mediaKit) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <h1 className="font-display text-3xl font-bold">Media Kit</h1>
+        <PlanLockedPanel
+          title="Your plan does not include the media kit"
+          body="The media kit and its PDF download come with plans that include Media kit. Upgrade to share a one-page kit with brands."
+          href="/billing"
+        />
+      </div>
+    );
+  }
 
   const [creator, draft] = await Promise.all([
     prisma.creator

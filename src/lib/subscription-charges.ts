@@ -97,6 +97,9 @@ export async function startPayLinkSubscription(input: {
 }) {
   const ops = await opsFor(input.gateway);
   const now = new Date();
+  // Only the page for the plan chosen last can be paid: an earlier unpaid page (e.g. for another plan) is
+  // closed. A payment that still lands on a closed page is kept for a refund and changes no plan.
+  await prisma.subscriptionCharge.updateMany({ where: { userId: input.userId, kind: "first", status: "open" }, data: { status: "cancelled" } });
   const charge = await prisma.subscriptionCharge.create({
     data: {
       userId: input.userId,
@@ -171,6 +174,115 @@ async function applyBusinessPlan(sku: string, userId: string) {
   await setBusinessPlan(businessPlan, workspace.businessId);
 }
 
+type ChargeRow = NonNullable<Awaited<ReturnType<typeof prisma.subscriptionCharge.findUnique>>>;
+
+/** The plan side of a paid charge: start the plan, move its period on, or switch it to another plan. */
+async function applyPaidCharge(charge: ChargeRow, paidAt: Date) {
+  const { applyPlanOnce } = await import("@/lib/webhook-idempotency");
+  // One plan event per charge, whichever confirmation (webhook or return page) gets here first.
+  const eventId = `charge_${charge.id}`;
+  if (charge.kind === "first") {
+    const baseCents = charge.baseCents || charge.amountCents;
+    const periodEnd = addInterval(paidAt, charge.billingInterval === "year" ? "year" : "month");
+    const externalId = `paylink_${charge.id}`;
+    await applyPlanOnce({
+      provider: charge.gateway,
+      eventId,
+      eventType: "subscription.active",
+      sku: charge.sku,
+      userId: charge.userId,
+      creatorSlug: charge.creatorSlug || null,
+      externalId,
+      billingInterval: charge.billingInterval === "year" ? "year" : "month",
+      currentPeriodStart: paidAt,
+      currentPeriodEnd: periodEnd,
+      cancelAtPeriodEnd: false,
+    });
+    const state = await prisma.subscriptionState.update({
+      where: { provider_externalId: { provider: charge.gateway, externalId } },
+      data: {
+        billingMode: "pay_link",
+        amountCents: baseCents,
+        taxCents: renewalTaxCents({ chargedCents: charge.amountCents, taxCents: charge.taxCents, baseCents }),
+        currency: charge.currency,
+      },
+    });
+    await prisma.subscriptionCharge.update({
+      where: { id: charge.id },
+      data: { subscriptionId: state.id, periodStart: paidAt, periodEnd },
+    });
+    return;
+  }
+  const state = charge.subscriptionId ? await prisma.subscriptionState.findUnique({ where: { id: charge.subscriptionId } }) : null;
+  if (!state) throw new Error("The subscription for this charge is missing.");
+  if (charge.kind === "change") {
+    // An upgrade paid now: the new plan starts today with a fresh period; the unused part of the old one was credited.
+    const interval = charge.billingInterval === "year" ? "year" : "month";
+    const periodEnd = addInterval(paidAt, interval);
+    const baseCents = charge.baseCents || charge.amountCents;
+    await applyPlanOnce({
+      provider: state.provider,
+      eventId,
+      eventType: "subscription.active",
+      sku: charge.sku,
+      userId: state.userId,
+      creatorSlug: state.creatorSlug,
+      externalId: state.externalId,
+      billingInterval: interval,
+      currentPeriodStart: paidAt,
+      currentPeriodEnd: periodEnd,
+      cancelAtPeriodEnd: false,
+    });
+    await prisma.subscriptionState.update({
+      where: { id: state.id },
+      data: {
+        sku: charge.sku,
+        billingInterval: interval,
+        amountCents: baseCents,
+        taxCents: renewalTaxCents({ chargedCents: charge.amountCents, taxCents: charge.taxCents, baseCents }),
+        pendingInterval: "",
+        pendingPriceId: "",
+        pendingEffectiveAt: null,
+      },
+    });
+    // The old plan's renewal link no longer applies.
+    await prisma.subscriptionCharge.updateMany({ where: { subscriptionId: state.id, kind: "renewal", status: "open" }, data: { status: "cancelled" } });
+    await prisma.subscriptionCharge.update({ where: { id: charge.id }, data: { periodStart: paidAt, periodEnd } });
+    return;
+  }
+  const switching = Boolean(charge.sku && charge.sku !== state.sku) || charge.billingInterval !== state.billingInterval;
+  await applyPlanOnce({
+    provider: state.provider,
+    eventId,
+    eventType: switching ? "subscription.active" : "subscription.renewed",
+    sku: charge.sku || state.sku,
+    userId: state.userId,
+    creatorSlug: state.creatorSlug,
+    externalId: state.externalId,
+    billingInterval: charge.billingInterval === "year" ? "year" : "month",
+    currentPeriodStart: charge.periodStart,
+    currentPeriodEnd: charge.periodEnd,
+  });
+  if (switching) {
+    // A change scheduled for this renewal (a downgrade or a switch to annual) takes effect with it.
+    await prisma.subscriptionState.update({
+      where: { id: state.id },
+      data: {
+        sku: charge.sku,
+        billingInterval: charge.billingInterval === "year" ? "year" : "month",
+        amountCents: charge.baseCents || charge.amountCents,
+        taxCents: charge.taxCents,
+        pendingInterval: "",
+        pendingPriceId: "",
+        pendingEffectiveAt: null,
+      },
+    });
+  }
+  await prisma.accountNotice
+    .updateMany({ where: { userId: charge.userId, kind: "subscription_renewal", sourceId: charge.id }, data: { readAt: new Date() } })
+    .catch(() => undefined);
+}
+
 /**
  * The gateway reported a charge paid. Checked against the charge (amount with tax, currency), then the
  * plan starts or its period moves on, and the money is split to Subscription and Tax.
@@ -198,56 +310,18 @@ export async function chargePaid(input: { chargeId: string; eventId: string; pay
     return { ok: true as const, result: "paid_after_close" };
   }
   const paidAt = input.paidAt ?? new Date();
-  const { applyPlanOnce } = await import("@/lib/webhook-idempotency");
-  if (charge.kind === "first") {
-    const baseCents = charge.baseCents || charge.amountCents;
-    const periodEnd = addInterval(paidAt, charge.billingInterval === "year" ? "year" : "month");
-    const externalId = `paylink_${charge.id}`;
-    await applyPlanOnce({
-      provider: charge.gateway,
-      eventId: input.eventId,
-      eventType: "subscription.active",
-      sku: charge.sku,
-      userId: charge.userId,
-      creatorSlug: charge.creatorSlug || null,
-      externalId,
-      billingInterval: charge.billingInterval === "year" ? "year" : "month",
-      currentPeriodStart: paidAt,
-      currentPeriodEnd: periodEnd,
-      cancelAtPeriodEnd: false,
-    });
-    const state = await prisma.subscriptionState.update({
-      where: { provider_externalId: { provider: charge.gateway, externalId } },
-      data: {
-        billingMode: "pay_link",
-        amountCents: baseCents,
-        taxCents: renewalTaxCents({ chargedCents: charge.amountCents, taxCents: charge.taxCents, baseCents }),
-        currency: charge.currency,
-      },
-    });
-    await prisma.subscriptionCharge.update({
-      where: { id: charge.id },
-      data: { status: "paid", paymentId: input.paymentId, paidAt, subscriptionId: state.id, periodStart: paidAt, periodEnd },
-    });
-  } else {
-    const state = charge.subscriptionId ? await prisma.subscriptionState.findUnique({ where: { id: charge.subscriptionId } }) : null;
-    if (!state) return { ok: false as const, result: "unknown_subscription" };
-    await applyPlanOnce({
-      provider: state.provider,
-      eventId: input.eventId,
-      eventType: "subscription.renewed",
-      sku: state.sku,
-      userId: state.userId,
-      creatorSlug: state.creatorSlug,
-      externalId: state.externalId,
-      billingInterval: state.billingInterval === "year" ? "year" : "month",
-      currentPeriodStart: charge.periodStart,
-      currentPeriodEnd: charge.periodEnd,
-    });
-    await prisma.subscriptionCharge.update({ where: { id: charge.id }, data: { status: "paid", paymentId: input.paymentId, paidAt } });
-    await prisma.accountNotice
-      .updateMany({ where: { userId: charge.userId, kind: "subscription_renewal", sourceId: charge.id }, data: { readAt: new Date() } })
-      .catch(() => undefined);
+  // Claim the charge first: the webhook and the return-page confirmation can arrive together.
+  const claimed = await prisma.subscriptionCharge.updateMany({
+    where: { id: charge.id, status: "open" },
+    data: { status: "paid", paymentId: input.paymentId, paidAt },
+  });
+  if (claimed.count === 0) return { ok: true as const, result: "duplicate" };
+  try {
+    await applyPaidCharge(charge, paidAt);
+  } catch (error) {
+    // Nothing applied: reopen so the webhook retry or the hourly confirmation applies it.
+    await prisma.subscriptionCharge.update({ where: { id: charge.id }, data: { status: "open", paidAt: null } }).catch(() => undefined);
+    throw error;
   }
   await applyBusinessPlan(charge.sku, charge.userId).catch(() => undefined);
   if (charge.discountCode) {
@@ -255,7 +329,18 @@ export async function chargePaid(input: { chargeId: string; eventId: string; pay
     await consumeDiscountReservation({ idempotencyKey: `subscription:${charge.id}`, settlementId: input.paymentId || charge.id, providerConfirmed: true }).catch(() => null);
   }
   await splitCharge(charge.id).catch(() => undefined);
-  return { ok: true as const, result: charge.kind === "first" ? "started" : "renewed" };
+  const settled = await prisma.subscriptionCharge.findUnique({ where: { id: charge.id }, select: { periodStart: true, periodEnd: true } });
+  const { sendPlanReceipt } = await import("@/lib/plan-receipts");
+  await sendPlanReceipt({
+    userId: charge.userId,
+    sku: charge.sku,
+    reference: input.paymentId || charge.id,
+    totalCents: charge.amountCents + charge.taxCents,
+    currency: charge.currency,
+    periodStart: settled?.periodStart ?? charge.periodStart,
+    periodEnd: settled?.periodEnd ?? charge.periodEnd,
+  }).catch(() => undefined);
+  return { ok: true as const, result: charge.kind === "first" ? "started" : charge.kind === "change" ? "changed" : "renewed" };
 }
 
 /** Subscription and Tax transfers for one paid charge, with the tax details on the movement. */
@@ -330,7 +415,6 @@ export async function runPayLinkRenewals(now = new Date()) {
   let ended = 0;
   for (const state of rows) {
     const end = state.currentPeriodEnd!;
-    const interval: BillingInterval = state.billingInterval === "year" ? "year" : "month";
     const lapse = async (reason: string) => {
       await applyPlanOnce({
         provider: state.provider,
@@ -370,27 +454,30 @@ export async function runPayLinkRenewals(now = new Date()) {
     const existing = await prisma.subscriptionCharge.findUnique({
       where: { subscriptionId_kind_periodStart: { subscriptionId: state.id, kind: "renewal", periodStart: end } },
     });
+    const next = existing ? null : await renewalTerms(state);
     const charge =
       existing ??
-      (await prisma.subscriptionCharge
-        .create({
-          data: {
-            subscriptionId: state.id,
-            userId: state.userId,
-            creatorSlug: state.creatorSlug ?? "",
-            gateway: state.provider,
-            kind: "renewal",
-            sku: state.sku,
-            billingInterval: interval,
-            amountCents: state.amountCents,
-            taxCents: state.taxCents,
-            baseCents: state.amountCents,
-            currency: state.currency,
-            periodStart: end,
-            periodEnd: addInterval(end, interval),
-          },
-        })
-        .catch(() => null));
+      (next
+        ? await prisma.subscriptionCharge
+            .create({
+              data: {
+                subscriptionId: state.id,
+                userId: state.userId,
+                creatorSlug: state.creatorSlug ?? "",
+                gateway: state.provider,
+                kind: "renewal",
+                sku: next.sku,
+                billingInterval: next.interval,
+                amountCents: next.amountCents,
+                taxCents: next.taxCents,
+                baseCents: next.amountCents,
+                currency: state.currency,
+                periodStart: end,
+                periodEnd: addInterval(end, next.interval),
+              },
+            })
+            .catch(() => null)
+        : null);
     if (!charge || charge.status !== "open") continue;
     if (!existing) opened += 1;
     await remind({
@@ -403,6 +490,157 @@ export async function runPayLinkRenewals(now = new Date()) {
     });
   }
   return { checked: rows.length, opened, ended };
+}
+
+/** A pay-link change waiting for the next renewal: the plan code is kept in pendingPriceId with a "plan:" prefix. */
+export const PAY_LINK_PENDING_PREFIX = "plan:";
+
+export function pendingPayLinkPlan(state: { pendingPriceId: string; pendingInterval: string }) {
+  if (!state.pendingPriceId.startsWith(PAY_LINK_PENDING_PREFIX)) return null;
+  const sku = state.pendingPriceId.slice(PAY_LINK_PENDING_PREFIX.length);
+  if (!sku) return null;
+  return { sku, interval: (state.pendingInterval === "year" ? "year" : "month") as BillingInterval };
+}
+
+/** Tax for a new price at the same rate the subscriber already pays. */
+export function sameRateTaxCents(input: { currentAmountCents: number; currentTaxCents: number; nextAmountCents: number }) {
+  if (input.currentAmountCents <= 0 || input.currentTaxCents <= 0) return 0;
+  return Math.round((input.currentTaxCents * input.nextAmountCents) / input.currentAmountCents);
+}
+
+/** What the next renewal charges: the current plan, or the plan scheduled for this renewal. */
+async function renewalTerms(state: { sku: string; billingInterval: string; amountCents: number; taxCents: number; pendingPriceId: string; pendingInterval: string }) {
+  const current = { sku: state.sku, interval: (state.billingInterval === "year" ? "year" : "month") as BillingInterval, amountCents: state.amountCents, taxCents: state.taxCents };
+  const pending = pendingPayLinkPlan(state);
+  if (!pending) return current;
+  const { recurringOfferFor } = await import("@/lib/billing");
+  const offer = await recurringOfferFor(pending.sku, pending.interval).catch(() => null);
+  if (!offer?.ok) return current;
+  return {
+    sku: pending.sku,
+    interval: pending.interval,
+    amountCents: offer.offer.amountCents,
+    taxCents: sameRateTaxCents({ currentAmountCents: state.amountCents, currentTaxCents: state.taxCents, nextAmountCents: offer.offer.amountCents }),
+  };
+}
+
+/**
+ * Proration for a pay-link plan change. The unused part of the paid period is credited against the new
+ * plan's full price, and the new plan starts today with a fresh period. When the credit covers the new
+ * price (a downgrade), nothing is charged now and the change waits for the next renewal instead.
+ */
+export function payLinkChangeQuote(input: {
+  paidCents: number;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  targetCents: number;
+  now: Date;
+}) {
+  let creditCents = 0;
+  if (input.periodStart && input.periodEnd && input.paidCents > 0) {
+    const total = input.periodEnd.getTime() - input.periodStart.getTime();
+    const left = input.periodEnd.getTime() - input.now.getTime();
+    if (total > 0 && left > 0) creditCents = Math.min(input.paidCents, Math.round((input.paidCents * left) / total));
+  }
+  const dueCents = input.targetCents - creditCents;
+  if (dueCents <= 0) return { kind: "at_renewal" as const, creditCents, dueCents: 0 };
+  return { kind: "now" as const, creditCents, dueCents };
+}
+
+/**
+ * Upgrade a pay-link subscription now: a "change" charge for the new price less the unused credit, on the
+ * subscription's own gateway. The plan switches only when the gateway reports the payment.
+ */
+export async function startPayLinkChange(input: {
+  subscriptionId: string;
+  email: string;
+  sku: string;
+  interval: BillingInterval;
+  /** The new plan's price per period before tax. */
+  baseCents: number;
+  /** Due now before tax: the new price less the credit. */
+  amountCents: number;
+  taxCents: number;
+}) {
+  const state = await prisma.subscriptionState.findUnique({ where: { id: input.subscriptionId } });
+  if (!state?.userId) return { ok: false as const, error: "Resolve the subscription reference before changing it. Nothing was changed." };
+  const ops = await opsFor(state.provider);
+  const now = new Date();
+  // One open change at a time: an earlier unpaid change page is closed.
+  await prisma.subscriptionCharge.updateMany({ where: { subscriptionId: state.id, kind: "change", status: "open" }, data: { status: "cancelled" } });
+  const charge = await prisma.subscriptionCharge.create({
+    data: {
+      subscriptionId: state.id,
+      userId: state.userId,
+      creatorSlug: state.creatorSlug ?? "",
+      gateway: state.provider,
+      kind: "change",
+      sku: input.sku,
+      billingInterval: input.interval,
+      amountCents: input.amountCents,
+      taxCents: input.taxCents,
+      baseCents: input.baseCents,
+      currency: state.currency || "USD",
+      periodStart: now,
+      periodEnd: addInterval(now, input.interval),
+    },
+  });
+  const opened = await ops.openChargePage({
+    id: charge.id,
+    checkoutRef: "",
+    totalCents: input.amountCents + input.taxCents,
+    currency: charge.currency,
+    title: `Influrios ${await planName(input.sku)} (${input.interval === "year" ? "yearly" : "monthly"}), change from ${await planName(state.sku)}`,
+    email: input.email,
+  });
+  if (!opened.ok) {
+    await prisma.subscriptionCharge.update({ where: { id: charge.id }, data: { status: "cancelled" } });
+    return opened;
+  }
+  await prisma.subscriptionCharge.update({ where: { id: charge.id }, data: { checkoutRef: opened.ref, url: opened.url } });
+  return { ok: true as const, chargeId: charge.id, url: opened.url };
+}
+
+/** Schedule a pay-link change for the next renewal (a downgrade, or the same plan switching to annual). */
+export async function schedulePayLinkChange(input: { subscriptionId: string; sku: string; interval: BillingInterval }) {
+  const state = await prisma.subscriptionState.findUnique({ where: { id: input.subscriptionId } });
+  if (!state?.currentPeriodEnd) return { ok: false as const, error: "Resolve the subscription reference before changing it. Nothing was changed." };
+  await prisma.subscriptionState.update({
+    where: { id: state.id },
+    data: { pendingPriceId: `${PAY_LINK_PENDING_PREFIX}${input.sku}`, pendingInterval: input.interval, pendingEffectiveAt: state.currentPeriodEnd },
+  });
+  await refreshOpenRenewal(state.id);
+  return { ok: true as const, effectiveAt: state.currentPeriodEnd };
+}
+
+/** Clear a scheduled pay-link change; the renewal goes back to the current plan. */
+export async function clearPayLinkChange(subscriptionId: string) {
+  await prisma.subscriptionState.update({ where: { id: subscriptionId }, data: { pendingPriceId: "", pendingInterval: "", pendingEffectiveAt: null } });
+  await refreshOpenRenewal(subscriptionId);
+}
+
+/** A renewal link already sent is re-priced to the plan that will renew; its old payment page is dropped. */
+async function refreshOpenRenewal(subscriptionId: string) {
+  const state = await prisma.subscriptionState.findUnique({ where: { id: subscriptionId } });
+  if (!state?.currentPeriodEnd) return;
+  const open = await prisma.subscriptionCharge.findUnique({
+    where: { subscriptionId_kind_periodStart: { subscriptionId: state.id, kind: "renewal", periodStart: state.currentPeriodEnd } },
+  });
+  if (!open || open.status !== "open") return;
+  const next = await renewalTerms(state);
+  await prisma.subscriptionCharge.update({
+    where: { id: open.id },
+    data: {
+      sku: next.sku,
+      billingInterval: next.interval,
+      amountCents: next.amountCents,
+      taxCents: next.taxCents,
+      baseCents: next.amountCents,
+      periodEnd: addInterval(state.currentPeriodEnd, next.interval),
+      checkoutRef: "",
+      url: "",
+    },
+  });
 }
 
 /** Pay-link renewal on or off. Off: no further link is sent and the plan ends at the period end. */

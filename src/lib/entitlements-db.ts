@@ -11,8 +11,10 @@ import {
   isEditableFeatureKey,
   isPlanCode,
   limitsToFeatureRows,
+  LAUNCH_PLAN_LADDER,
   normalizePlanCode,
   type EntitlementLimits,
+  type PlanLadderStep,
   type FeatureValue,
 } from "@/lib/entitlements";
 import {
@@ -101,6 +103,12 @@ const LAUNCH_PLAN_META: Record<string, {
     description: "Team seats, managed matching, and an agency workspace.",
   },
 };
+
+/** Plan overrides apply first, then country, then account, so the most specific one wins. */
+export function byOverridePrecedence<T extends { subjectId: string | null; countryCode: string | null }>(rows: T[]): T[] {
+  const rank = (row: T) => (row.subjectId ? 2 : row.countryCode ? 1 : 0);
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
 
 export function invalidateEntitlementCache() {
   catalogCache = null;
@@ -236,8 +244,8 @@ export async function getEffectiveEntitlements(input: {
       if (!row.planCode && !row.countryCode && !row.subjectId) return false;
       return true;
     });
-    if (overrides.length) limits = applyFeatureRows(limits, overrides);
-    limits.campaignLinksMax = campaignLinksMaxFromRows([...rows, ...overrides]);
+    if (overrides.length) limits = applyFeatureRows(limits, byOverridePrecedence(overrides));
+    limits.campaignLinksMax = campaignLinksMaxFromRows([...rows, ...byOverridePrecedence(overrides)]);
     return limits;
   } catch (error) {
     console.error("entitlements: using launch defaults", error);
@@ -245,11 +253,85 @@ export async function getEffectiveEntitlements(input: {
   }
 }
 
-export async function entitlementsForPlan(plan: string): Promise<EntitlementLimits> {
-  return getEffectiveEntitlements({ plan });
+/** Who the limits are for, so account and country overrides apply. Leave it out for plan-wide limits. */
+export type EntitlementSubject = { userId?: string | null; countryCode?: string | null };
+
+export async function entitlementsForPlan(plan: string, subject?: EntitlementSubject | null): Promise<EntitlementLimits> {
+  return getEffectiveEntitlements({ plan, subjectId: subject?.userId ?? null, countryCode: subject?.countryCode ?? null });
 }
 
-export async function businessEntitlementsForPlan(plan: string): Promise<BusinessEntitlements> {
+/** An influencer's subject: the owning account and the ISO code of the profile country. */
+export async function creatorSubject(creator: { userId?: string | null; locationCountry?: string | null }): Promise<EntitlementSubject> {
+  const { resolveCountry } = await import("@/lib/countries");
+  return { userId: creator.userId ?? null, countryCode: resolveCountry(creator.locationCountry)?.code ?? null };
+}
+
+/** Limits for a stored influencer record, with its account and country overrides. */
+export async function entitlementsForCreator(creator: {
+  planTier: string | null;
+  userId?: string | null;
+  locationCountry?: string | null;
+}): Promise<EntitlementLimits> {
+  return entitlementsForPlan(normalizePlanCode(creator.planTier ?? "") ?? "STARTER", await creatorSubject(creator));
+}
+
+/** Limits for an influencer by slug with overrides; a slug with no stored profile (samples) uses the plan alone. */
+export async function entitlementsForCreatorSlug(slug: string, plan: string): Promise<EntitlementLimits> {
+  return (await creatorEntitlementsForSlug(slug).catch(() => null)) ?? entitlementsForPlan(plan);
+}
+
+/** A business workspace's subject: the owner account and the verified funding country. */
+export async function workspaceSubject(ws: { ownerUserId?: string | null }): Promise<EntitlementSubject> {
+  if (!ws.ownerUserId) return {};
+  const profile = await prisma.businessProfile
+    .findUnique({ where: { userId: ws.ownerUserId }, select: { verifiedCountryCode: true } })
+    .catch(() => null);
+  return { userId: ws.ownerUserId, countryCode: profile?.verifiedCountryCode ?? null };
+}
+
+/** Limits for a business workspace, with the owner's account and country overrides. */
+export async function businessEntitlementsForWorkspace(ws: { plan: string; ownerUserId?: string | null }): Promise<BusinessEntitlements> {
+  return businessEntitlementsForPlan(ws.plan, await workspaceSubject(ws));
+}
+
+/** Public influencer plans, cheapest first, with saved limits. Upgrade hints use this, not the launch values. */
+export async function creatorPlanLadder(): Promise<PlanLadderStep[]> {
+  try {
+    const plans = await prisma.entitlementPlan.findMany({
+      where: { audience: "creator", active: true, publicListing: true },
+      orderBy: [{ sortOrder: "asc" }, { amountCents: "asc" }, { code: "asc" }],
+      select: { code: true, name: true },
+    });
+    if (!plans.length) return LAUNCH_PLAN_LADDER;
+    return Promise.all(
+      plans.map(async (plan) => ({ code: plan.code, label: plan.name || plan.code, limits: await entitlementsForPlan(plan.code) })),
+    );
+  } catch (error) {
+    rethrowIfNextDynamicError(error);
+    return LAUNCH_PLAN_LADDER;
+  }
+}
+
+/** The signed-in influencer's plan limits. Null when the account has no influencer profile. */
+export async function creatorEntitlementsForUser(userId: string): Promise<{ plan: string; limits: EntitlementLimits } | null> {
+  const creator = await prisma.creator
+    .findUnique({ where: { userId }, select: { planTier: true, userId: true, locationCountry: true } })
+    .catch(() => null);
+  if (!creator) return null;
+  const plan = normalizePlanCode(creator.planTier ?? "") ?? "STARTER";
+  return { plan, limits: await entitlementsForCreator(creator) };
+}
+
+/** Plan limits for a published influencer, by card slug. Null when the slug is unknown. */
+export async function creatorEntitlementsForSlug(slug: string): Promise<EntitlementLimits | null> {
+  const creator = await prisma.creator
+    .findUnique({ where: { slug }, select: { planTier: true, userId: true, locationCountry: true } })
+    .catch(() => null);
+  if (!creator) return null;
+  return entitlementsForCreator(creator);
+}
+
+export async function businessEntitlementsForPlan(plan: string, subject?: EntitlementSubject | null): Promise<BusinessEntitlements> {
   await optIntoRequest();
   const code = normalizePlanCode(plan) ?? "BUSINESS_FREE";
   try {
@@ -263,11 +345,12 @@ export async function businessEntitlementsForPlan(plan: string): Promise<Busines
     let limits = rows.length ? applyBusinessFeatureRows(base, rows) : base;
     const overrides = catalog.overrides.filter((row) => {
       if (row.planCode && row.planCode !== code) return false;
-      if (row.subjectId) return false;
+      if (row.countryCode && row.countryCode !== (subject?.countryCode ?? null)) return false;
+      if (row.subjectId && row.subjectId !== (subject?.userId ?? null)) return false;
       if (!row.planCode && !row.countryCode && !row.subjectId) return false;
-      return !row.countryCode;
+      return true;
     });
-    if (overrides.length) limits = applyBusinessFeatureRows(limits, overrides);
+    if (overrides.length) limits = applyBusinessFeatureRows(limits, byOverridePrecedence(overrides));
     return limits;
   } catch (error) {
     console.error("business entitlements: using launch defaults", error);
@@ -321,8 +404,9 @@ export async function updatePlanFeature(input: {
   if (!isEditableFeatureKey(input.featureKey) && !isBusinessFeatureKey(input.featureKey)) {
     throw new Error("Unknown feature");
   }
-  if (input.limitInt != null && (!Number.isFinite(input.limitInt) || input.limitInt < 0 || input.limitInt > PLAN_LIMIT_MAX)) {
-    throw new Error(`Limit must be between 0 and ${PLAN_LIMIT_MAX}`);
+  const limitMax = PLAN_LIMIT_MAX;
+  if (input.limitInt != null && (!Number.isFinite(input.limitInt) || input.limitInt < 0 || input.limitInt > limitMax)) {
+    throw new Error(`Limit must be between 0 and ${limitMax}`);
   }
   input = { ...input, planCode };
 
@@ -597,7 +681,6 @@ function highlightFor(featureKey: string, enabled: boolean, limitInt: number | n
   }
   if (featureKey === "business.shortlist.max" && (limitInt ?? 0) > 0) return `Shortlist of ${limitInt}`;
   if (featureKey === "business.inquiry.max" && (limitInt ?? 0) > 0) return `${limitInt} inquiries / month`;
-  if (featureKey === "business.team_seats.max" && (limitInt ?? 0) > 0) return `${limitInt} team seats`;
   if (featureKey === "business.intelligence" && enabled) return "Intelligence";
   if (featureKey === "business.agency_workspace" && enabled) return "Agency workspace";
   return null;

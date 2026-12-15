@@ -239,6 +239,24 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await runMarketingSweep();
     return;
   }
+  if (kind === "campaign_page_image") {
+    if (!data.assetId) throw new Error("Campaign image job is missing an asset id.");
+    const { makeCampaignImage } = await import("@/lib/campaign-pages/ai");
+    await makeCampaignImage({ assetId: data.assetId, secondOption: data.secondOption === "1", month: data.month ?? "", creditId: data.creditId || null });
+    return;
+  }
+  if (kind === "campaign_page_review") {
+    if (!data.reviewId) throw new Error("Campaign review job is missing a review id.");
+    const { runCampaignReview } = await import("@/lib/campaign-pages/review");
+    await runCampaignReview(data.reviewId);
+    return;
+  }
+  if (kind === "campaign_pages_sweep") {
+    // Campaign Pages: scheduled pages go live and pages past their end date end.
+    const { sweepCampaignPages } = await import("@/lib/campaign-pages/publish");
+    await sweepCampaignPages();
+    return;
+  }
   if (kind === "collab_notification") {
     if (!data.to || !data.subject || !data.text) {
       throw new Error("Collaboration notification job is missing a recipient or copy.");
@@ -378,9 +396,26 @@ export async function processJobNow(id: string) {
   return finishQueuedJob(id);
 }
 
-export async function processDueJobs(limit = 8) {
+/** Kinds safe to run again when a run was cut off (a restart or deploy mid-run leaves the row "running"). */
+const RECLAIMABLE_KINDS = [...SWEEP_JOB_KINDS, "campaign_page_review", "campaign_page_image"];
+const STALE_RUNNING_MS = 20 * 60_000;
+
+/**
+ * Put back in the queue jobs whose run was cut off. Without this a sweep row stuck in "running" blocks that
+ * sweep for good (enqueueDueSweeps skips a kind with an open row) and a review job never runs.
+ */
+export async function requeueStaleJobs(now = new Date()) {
+  const stale = await prisma.job.updateMany({
+    where: { kind: { in: RECLAIMABLE_KINDS }, status: "running", updatedAt: { lt: new Date(now.getTime() - STALE_RUNNING_MS) } },
+    data: { status: "queued", lastError: "Run was cut off (server restart?); queued again." },
+  });
+  return stale.count;
+}
+
+export async function processDueJobs(limit = 8, kinds?: readonly string[]) {
+  await requeueStaleJobs().catch((error) => console.error("requeue stale jobs", error));
   const due = await prisma.job.findMany({
-    where: { status: "queued", runAfter: { lte: new Date() } },
+    where: { status: "queued", runAfter: { lte: new Date() }, ...(kinds?.length ? { kind: { in: [...kinds] } } : {}) },
     orderBy: { createdAt: "asc" },
     take: limit,
   });

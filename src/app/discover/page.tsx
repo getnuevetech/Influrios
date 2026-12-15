@@ -6,7 +6,9 @@ import { consumeGuestQuota } from "@/lib/guest-usage";
 import { CreatorCard } from "@/components/creator-card";
 import { DiscoverFilters, DiscoverSort } from "@/components/discover-filters";
 import { DiscoverScrollMemory } from "@/components/discover-scroll";
-import { discoverScrollKey } from "@/lib/discovery-access";
+import { discoverParamsForPlan, discoverScrollKey } from "@/lib/discovery-access";
+import { getWorkspace } from "@/lib/business";
+import { businessEntitlementsForWorkspace } from "@/lib/entitlements-db";
 import { IconSearch, SocialIcon } from "@/components/icons";
 import { getAccountSession } from "@/lib/accounts";
 import { getDirectory, recordDirectoryEvent, searchDirectory } from "@/lib/directory";
@@ -85,8 +87,20 @@ function discoverReturnPath(params: Record<string, string | string[] | undefined
   return query ? `/discover?${query}` : "/discover";
 }
 
+/** Advanced filters belong to business plans that include them (Admin > Plans). Admins keep them for support. */
+async function advancedFiltersFor(account: { id: string; role: string } | null): Promise<boolean> {
+  if (!account) return false;
+  if (account.role === "ADMIN") return true;
+  if (account.role !== "BUSINESS" && account.role !== "AGENCY") return false;
+  const ws = await getWorkspace(account.id).catch(() => null);
+  if (!ws || ws.businessId === "public") return false;
+  return (await businessEntitlementsForWorkspace(ws).catch(() => null))?.advancedFilters ?? false;
+}
+
 export default async function DiscoverPage({ searchParams }: Props) {
-  const params = await searchParams;
+  const account = await getAccountSession().catch(() => null);
+  const advancedAllowed = await advancedFiltersFor(account);
+  const params = discoverParamsForPlan(await searchParams, advancedAllowed);
   const [directory, livePages, facetCatalog] = await Promise.all([
     getDirectory(),
     publicPagesUseLive().catch(() => false),
@@ -178,7 +192,6 @@ export default async function DiscoverPage({ searchParams }: Props) {
   if (livePages && searchGate.decision === "hard") {
     redirect(`/login?next=${encodeURIComponent(returnTo)}&gate=search`);
   }
-  const account = await getAccountSession().catch(() => null);
   const profileSlug = first(params.profile);
   const profile = profileSlug ? roster.find((creator) => creator.slug === profileSlug) ?? null : null;
   const closeProfile = returnTo;
@@ -234,6 +247,18 @@ export default async function DiscoverPage({ searchParams }: Props) {
         </form>
         <details className="mt-4 rounded-2xl border border-[#E4E9F5] bg-white p-4">
           <summary className="cursor-pointer text-sm font-semibold text-indigo">More filters</summary>
+          {!advancedAllowed ? (
+            <div className="mt-4 rounded-xl bg-[#F4F7FF] p-4 text-sm text-[#4E5872]" data-plan-locked="advanced-filters">
+              <p className="font-semibold text-indigo">Advanced filters come with business plans that include them.</p>
+              <p className="mt-1">Followers, engagement, language, city, content style, rates and verified-only filters.</p>
+              <Link
+                href={account && (account.role === "BUSINESS" || account.role === "AGENCY") ? "/business/billing" : "/business"}
+                className="mt-3 inline-flex font-semibold text-[#6D4AFF]"
+              >
+                {account && (account.role === "BUSINESS" || account.role === "AGENCY") ? "Upgrade your plan →" : "See business plans →"}
+              </Link>
+            </div>
+          ) : (
           <div className="mt-4">
             <DiscoverFilters
               categories={categoryOptions}
@@ -262,6 +287,7 @@ export default async function DiscoverPage({ searchParams }: Props) {
               }}
             />
           </div>
+          )}
         </details>
         <div className="mt-4 flex items-center justify-between gap-3">
           <p className="text-sm text-indigo">

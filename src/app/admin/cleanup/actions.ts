@@ -6,7 +6,7 @@ import { requireAdminAction } from "@/app/admin/guard";
 import { applyCleanup } from "@/lib/test-data-cleanup";
 
 export async function actionApplyCleanup(formData: FormData) {
-  const session = await requireAdminAction("accounts.edit");
+  const session = await requireAdminAction("accounts.cleanup");
   const ids = (key: string) => formData.getAll(key).map(String).filter(Boolean);
   const result = await applyCleanup(
     { listings: ids("listing"), accounts: ids("account"), shortLinks: ids("shortLink"), optIns: ids("optIn") },

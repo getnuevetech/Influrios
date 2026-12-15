@@ -1,16 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import {
-  actionCreatePlan,
-  actionDeletePlan,
-  actionUpdatePlanFeature,
-  actionUpdatePlanMeta,
-} from "@/app/admin/plans/actions";
+import { actionCreatePlan, actionDeletePlan, actionSavePlan } from "@/app/admin/plans/actions";
 import { AnnualPlanPrices } from "@/app/admin/plans/annual-plan-prices";
 import { SubscriptionsDialog } from "@/app/admin/subscriptions/dialog";
 import { IconPlus } from "@/components/icons";
+import { PlanFeatureTable } from "@/app/admin/plans/plan-feature-table";
 
 const fieldClass = "mt-1 w-full rounded-xl border border-[#E4EBFF] px-3 py-2 text-sm font-normal text-indigo";
 
@@ -173,39 +169,11 @@ export function PlansFeatures({
 
       <AnnualPlanPrices plans={plans} />
 
-      <h2 className="mt-8 font-display text-lg font-bold text-indigo">Compare features</h2>
-      <div className="mt-3 overflow-x-auto rounded-2xl border border-[#E4EBFF] bg-white">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead>
-            <tr className="bg-[#F3EEFF] text-xs font-semibold text-indigo">
-              <th className="px-4 py-3">Feature</th>
-              {plans.map((plan) => (
-                <th key={plan.code} className="px-4 py-3">
-                  {plan.name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {plans.length === 0 ? (
-              <tr>
-                <td className="px-4 py-6 text-muted">No plans to compare.</td>
-              </tr>
-            ) : (
-              (plans[0]?.features ?? []).map((feature) => (
-                <tr key={feature.key} className="border-t border-[#F0F3FA]">
-                  <td className="px-4 py-3 font-semibold text-indigo">{feature.label}</td>
-                  {plans.map((plan) => (
-                    <td key={plan.code} className="px-4 py-3 text-indigo">
-                      {plan.features.find((item) => item.key === feature.key)?.display ?? "—"}
-                    </td>
-                  ))}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <h2 className="mt-8 font-display text-lg font-bold text-indigo">Plan features</h2>
+      {canEdit ? (
+        <p className="mt-1 text-sm text-muted">Tick a feature to include it in a plan. Set limits to 0 for none. One Save applies every change.</p>
+      ) : null}
+      <PlanFeatureTable key={`${audience}-${plans.map((plan) => plan.code).join(",")}`} plans={plans} audience={audience} country={country} canEdit={canEdit} />
 
       {creating ? (
         <SubscriptionsDialog title="Create plan" onClose={() => setCreating(false)} wide>
@@ -255,93 +223,113 @@ export function PlansFeatures({
 
       {editingPlan ? (
         <SubscriptionsDialog title={`Edit ${editingPlan.name}`} onClose={() => setEditing(null)} wide>
-          <form action={actionUpdatePlanMeta} className="grid gap-3 sm:grid-cols-2">
-            <ReturnFields audience={audience} country={country} />
-            <input type="hidden" name="code" value={editingPlan.code} />
-            {editingPlan.code === "STARTER" ? <input type="hidden" name="active" value="1" /> : null}
-            <label className="text-sm font-semibold text-indigo">
-              Name
-              <input name="name" defaultValue={editingPlan.name} className={fieldClass} />
-            </label>
-            <label className="text-sm font-semibold text-indigo">
-              Description
-              <input name="description" defaultValue={editingPlan.description} className={fieldClass} />
-            </label>
-            <PlanPriceFields
-              monthlyDollars={editingPlan.monthlyDollars}
-              annualDollars={editingPlan.annualDollars}
-              priceLabel={editingPlan.priceLabel}
-              stripePriceId={editingPlan.stripePriceId}
-              annualStripePriceId={editingPlan.annualStripePriceId}
-            />
-            <div className="flex flex-wrap items-center gap-4 text-sm font-semibold text-indigo sm:col-span-2">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" name="publicListing" value="1" defaultChecked={editingPlan.publicListing} />
-                Public
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  name="active"
-                  value="1"
-                  defaultChecked={editingPlan.active}
-                  disabled={editingPlan.code === "STARTER"}
-                />
-                Active
-              </label>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
-              <button type="submit" className="btn-primary !py-2 text-sm">
-                Save plan
+          <EditPlanForm
+            key={editingPlan.code}
+            plan={editingPlan}
+            onSaved={() => {
+              setEditing(null);
+              const params = new URLSearchParams({ audience, saved: "1" });
+              if (country) params.set("country", country);
+              router.replace(`/admin/plans?${params.toString()}`);
+              router.refresh();
+            }}
+          />
+          {editingPlan.code !== "STARTER" ? (
+            <form action={actionDeletePlan} className="mt-4 border-t border-[#F0F3FA] pt-4 text-right">
+              <ReturnFields audience={audience} country={country} />
+              <input type="hidden" name="code" value={editingPlan.code} />
+              <button type="submit" className="text-sm font-semibold text-rose-700">
+                Remove {editingPlan.code}
+                {editingPlan.assigned ? " (blocked while someone is on it)" : ""}
               </button>
-              {editingPlan.code !== "STARTER" ? (
-                <button type="submit" formAction={actionDeletePlan} className="text-sm font-semibold text-rose-700">
-                  Remove {editingPlan.code}
-                  {editingPlan.assigned ? " (blocked while someone is on it)" : ""}
-                </button>
-              ) : null}
-            </div>
-          </form>
-          <div className="mt-6 space-y-3 border-t border-[#F0F3FA] pt-4">
-            <h3 className="font-display text-base font-bold text-indigo">Features</h3>
-            {editingPlan.features.map((feature) => (
-              <form key={feature.key} action={actionUpdatePlanFeature} className="flex flex-wrap items-end gap-2">
-                <ReturnFields audience={audience} country={country} />
-                <input type="hidden" name="planCode" value={editingPlan.code} />
-                <input type="hidden" name="featureKey" value={feature.key} />
-                <input type="hidden" name="kind" value={feature.kind} />
-                <label className="min-w-40 flex-1 text-sm font-semibold text-indigo">
-                  {feature.label}
-                  {feature.kind === "int" ? (
-                    <input name="limitInt" type="number" min={0} max={10000} defaultValue={feature.limitInt ?? 0} className={fieldClass} />
-                  ) : null}
-                  {feature.kind === "bool" ? (
-                    <select name="enabled" defaultValue={feature.enabled ? "true" : "false"} className={fieldClass}>
-                      <option value="true">On</option>
-                      <option value="false">Off</option>
-                    </select>
-                  ) : null}
-                  {feature.kind === "text" ? (
-                    <select name="valueText" defaultValue={feature.valueText} className={fieldClass}>
-                      {feature.options?.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
-                  {feature.hint ? <span className="mt-1 block text-xs font-normal text-muted">{feature.hint}</span> : null}
-                </label>
-                <button type="submit" className="mb-1 text-sm font-semibold text-violet hover:underline">
-                  Save
-                </button>
-              </form>
-            ))}
-          </div>
+            </form>
+          ) : null}
         </SubscriptionsDialog>
       ) : null}
     </>
   );
+}
+
+/**
+ * Plan details in one form: name, prices and visibility. Features are edited for every plan at once
+ * in the Plan features table.
+ */
+function EditPlanForm({ plan: editingPlan, onSaved }: { plan: PricedPlanRow; onSaved: () => void }) {
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    startTransition(async () => {
+      const result = await actionSavePlan(data);
+      if (result.ok) {
+        setErrors({});
+        setMessage("");
+        onSaved();
+        return;
+      }
+      setErrors(result.errors);
+      setMessage(result.message);
+      const first = Object.keys(result.errors)[0];
+      if (first) document.getElementById(fieldId(editingPlan.code, first))?.focus();
+    });
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="code" value={editingPlan.code} />
+      {editingPlan.code === "STARTER" ? <input type="hidden" name="active" value="1" /> : null}
+      <label className="text-sm font-semibold text-indigo">
+        Name
+        <input id={fieldId(editingPlan.code, "name")} name="name" defaultValue={editingPlan.name} className={fieldClass} aria-invalid={errors.name ? true : undefined} />
+        <FieldError text={errors.name} />
+      </label>
+      <label className="text-sm font-semibold text-indigo">
+        Description
+        <input name="description" defaultValue={editingPlan.description} className={fieldClass} />
+      </label>
+      <PlanPriceFields
+        planCode={editingPlan.code}
+        errors={errors}
+        monthlyDollars={editingPlan.monthlyDollars}
+        annualDollars={editingPlan.annualDollars}
+        priceLabel={editingPlan.priceLabel}
+        stripePriceId={editingPlan.stripePriceId}
+        annualStripePriceId={editingPlan.annualStripePriceId}
+      />
+      <div className="flex flex-wrap items-center gap-4 text-sm font-semibold text-indigo sm:col-span-2">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="publicListing" value="1" defaultChecked={editingPlan.publicListing} />
+          Public
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="active" value="1" defaultChecked={editingPlan.active} disabled={editingPlan.code === "STARTER"} />
+          Active
+        </label>
+      </div>
+
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center gap-3 border-t border-[#F0F3FA] bg-white px-5 py-4 sm:col-span-2">
+        <button type="submit" disabled={pending} className="btn-primary !py-2 text-sm disabled:opacity-60">
+          {pending ? "Saving…" : "Save plan"}
+        </button>
+        {message ? (
+          <p role="alert" className="text-sm font-semibold text-rose-700">
+            {message}
+          </p>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function fieldId(planCode: string, field: string) {
+  return `plan-${planCode}-${field}`.replace(/[^A-Za-z0-9_-]/g, "-");
+}
+
+function FieldError({ text }: { text?: string }) {
+  return text ? <span className="mt-1 block text-xs font-semibold text-rose-700">{text}</span> : null;
 }
 
 function PlanPriceFields({
@@ -350,7 +338,11 @@ function PlanPriceFields({
   priceLabel = "",
   stripePriceId = "",
   annualStripePriceId = "",
+  planCode = "new",
+  errors = {},
 }: {
+  planCode?: string;
+  errors?: Record<string, string>;
   monthlyDollars?: string;
   annualDollars?: string;
   priceLabel?: string;
@@ -364,11 +356,31 @@ function PlanPriceFields({
       </p>
       <label className="text-sm font-semibold text-indigo">
         Monthly price (USD)
-        <input name="monthlyPrice" inputMode="decimal" defaultValue={monthlyDollars} placeholder="0.00" autoComplete="off" className={fieldClass} />
+        <input
+          id={fieldId(planCode, "monthlyPrice")}
+          name="monthlyPrice"
+          inputMode="decimal"
+          defaultValue={monthlyDollars}
+          placeholder="0.00"
+          autoComplete="off"
+          aria-invalid={errors.monthlyPrice ? true : undefined}
+          className={fieldClass}
+        />
+        <FieldError text={errors.monthlyPrice} />
       </label>
       <label className="text-sm font-semibold text-indigo">
         Annual price (USD)
-        <input name="annualPrice" inputMode="decimal" defaultValue={annualDollars} placeholder="Leave blank for no yearly plan" autoComplete="off" className={fieldClass} />
+        <input
+          id={fieldId(planCode, "annualPrice")}
+          name="annualPrice"
+          inputMode="decimal"
+          defaultValue={annualDollars}
+          placeholder="Leave blank for no yearly plan"
+          autoComplete="off"
+          aria-invalid={errors.annualPrice ? true : undefined}
+          className={fieldClass}
+        />
+        <FieldError text={errors.annualPrice} />
       </label>
       <label className="text-sm font-semibold text-indigo">
         Price label

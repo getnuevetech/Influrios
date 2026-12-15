@@ -6,7 +6,7 @@ import { Fragment, useRef, useState } from "react";
 import { AccountDialog } from "@/components/account-dialog";
 import { comparisonGroup, type ComparisonGroup, type ComparisonRow } from "@/lib/plan-presentation";
 
-const GROUPS: ComparisonGroup[] = ["Profile", "Discovery", "Collaboration", "Analytics"];
+const GROUPS: ComparisonGroup[] = ["Profile", "Discovery", "Collaboration", "Campaigns", "Analytics"];
 
 export function CompareFeatures({
   plans,

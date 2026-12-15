@@ -12,14 +12,15 @@ export async function actionSaveCanonicalCountryRoute(formData: FormData) {
   const session = await requireAdminAction("collab_finance.manage");
   const countryCode = String(formData.get("countryCode") ?? "");
   try {
+    const digits = String(formData.get("minorDigits") ?? "").trim();
     await saveCanonicalCountryRoute({
       countryCode,
       actor: session.email,
+      gatewayCode: String(formData.get("gatewayCode") ?? ""),
       currency: String(formData.get("currency") ?? ""),
-      minorDigits: Number(formData.get("minorDigits") ?? ""),
-      collectionProviderCode: String(formData.get("collectionProviderCode") ?? ""),
-      holdingProviderCode: String(formData.get("holdingProviderCode") ?? ""),
-      payoutGatewayCode: String(formData.get("payoutGatewayCode") ?? ""),
+      minorDigits: digits ? Number(digits) : null,
+      payoutMethods: formData.getAll("payoutMethod").map((value) => String(value)),
+      notes: String(formData.get("notes") ?? ""),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the country route.";
@@ -84,7 +85,7 @@ export async function actionSaveDeferredFunding(formData: FormData) {
         crossBorderFundingEnabled: formData.get("crossBorderFundingEnabled") === "on",
         teamFundingEnabled: formData.get("teamFundingEnabled") === "on",
         automaticMilestoneApprovalEnabled: formData.get("automaticMilestoneApprovalEnabled") === "on",
-        automaticProviderSwitchingEnabled: formData.get("automaticProviderSwitchingEnabled") === "on",
+        automaticProviderSwitchingEnabled: gate?.automaticProviderSwitchingEnabled === true,
         allInBudgetEntryEnabled: formData.get("allInBudgetEntryEnabled") === "on",
         automaticReleaseApprovalEnabled: gate?.automaticReleaseApprovalEnabled === true,
         automaticProviderReleaseEnabled: gate?.automaticProviderReleaseEnabled === true,
@@ -424,4 +425,45 @@ export async function actionSavePeerSettings(formData: FormData) {
     .catch(() => undefined);
   revalidatePath("/admin/payment-settings");
   redirect("/admin/payment-settings?section=fees&saved=peer");
+}
+
+/** Clear every country's own gateway except the US. Runs only when an admin presses it with the confirm word. */
+export async function actionResetNonUsCountries(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { resetNonUsCountryProviders } = await import("@/lib/country-route-reset");
+  let cleared = 0;
+  try {
+    ({ cleared } = await resetNonUsCountryProviders({
+      actor: session.email,
+      confirm: String(formData.get("confirm") ?? ""),
+      reason: String(formData.get("reason") ?? ""),
+    }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not reset the countries.";
+    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}#reset-countries`);
+  }
+  revalidatePath("/admin/payment-settings");
+  redirect(
+    `/admin/payment-settings?section=routes&saved=${encodeURIComponent(`provider settings cleared on ${cleared} countr${cleared === 1 ? "y" : "ies"}`)}`,
+  );
+}
+
+/** Move paid mentorship and campaign page fees that are still in the main account to Operations. */
+export async function actionMoveOwingOneOffFees() {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { moveOneOffFee, oneOffFeesOwing } = await import("@/lib/one-off-payments");
+  const owing = await oneOffFeesOwing();
+  let moved = 0;
+  let failed = 0;
+  for (const row of owing) {
+    const result = await moveOneOffFee(row).catch((error: unknown) => ({ ok: false as const, error: String(error) }));
+    if (result.ok) moved += 1;
+    else failed += 1;
+  }
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "one_off_fees.move", objectType: "MoneyMovement", objectId: "operations", after: { moved, failed } } })
+    .catch(() => undefined);
+  revalidatePath("/admin/payment-settings");
+  const note = failed ? `moved ${moved} fee${moved === 1 ? "" : "s"}; ${failed} could not move yet` : `moved ${moved} fee${moved === 1 ? "" : "s"} to Operations`;
+  redirect(`/admin/payment-settings?section=providers&saved=${encodeURIComponent(note)}`);
 }

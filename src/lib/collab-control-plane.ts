@@ -347,6 +347,8 @@ export async function saveCorridorGroup(input: {
   id?: string;
   name: string;
   countryCodes: string[];
+  /** Gateway every member uses unless it has its own. Omitted keeps the group's current gateway. */
+  gatewayCode?: string;
   actor: string;
 }) {
   const name = input.name.trim().slice(0, 80);
@@ -355,19 +357,25 @@ export async function saveCorridorGroup(input: {
     .filter((code) => /^[A-Z]{2}$/.test(code))
     .sort();
   if (countryCodes.length === 0) throw new Error("Choose at least one country.");
-  await ensureCountryActivationCorridors();
-  const corridors = await prisma.countryActivationCorridor.findMany({
-    where: { countryCode: { in: countryCodes } },
-  });
-  if (corridors.length !== countryCodes.length) throw new Error("Choose countries that already have a corridor.");
+  const gatewayCode = input.gatewayCode === undefined ? undefined : input.gatewayCode.trim().toLowerCase();
+  if (gatewayCode) {
+    const known = await prisma.integrationProvider.findFirst({ where: { kind: "payment", code: gatewayCode } });
+    if (!known) throw new Error("Choose a payment gateway from Providers.");
+  }
+  // A country added to a group gets its records (currency from the country list) if it has none yet.
+  const { ensureCountryRecords, syncGroupGateway } = await import("@/lib/country-gateways");
+  for (const code of countryCodes) await ensureCountryRecords(code, input.actor);
+  const previous = input.id
+    ? await prisma.corridorCountryGroupMember.findMany({ where: { groupId: input.id }, select: { countryCode: true } })
+    : [];
 
   const group = await prisma.$transaction(async (tx) => {
     let row = input.id ? await tx.corridorCountryGroup.findUnique({ where: { id: input.id } }) : null;
     if (input.id && !row) throw new Error("That country group was not found.");
     if (row) {
-      row = await tx.corridorCountryGroup.update({ where: { id: row.id }, data: { name } });
+      row = await tx.corridorCountryGroup.update({ where: { id: row.id }, data: { name, ...(gatewayCode === undefined ? {} : { gatewayCode }) } });
     } else {
-      row = await tx.corridorCountryGroup.create({ data: { name } });
+      row = await tx.corridorCountryGroup.create({ data: { name, gatewayCode: gatewayCode ?? "" } });
     }
     await tx.corridorCountryGroupMember.deleteMany({
       where: { OR: [{ groupId: row.id }, { countryCode: { in: countryCodes } }] },
@@ -383,8 +391,14 @@ export async function saveCorridorGroup(input: {
       action: "corridor.group",
       objectType: "CorridorCountryGroup",
       objectId: group.id,
-      after: { name, countryCodes },
+      after: { name, countryCodes, gatewayCode: group.gatewayCode },
     },
+  });
+  await syncGroupGateway({
+    groupGateway: group.gatewayCode || null,
+    members: countryCodes,
+    leaving: previous.map((row) => row.countryCode).filter((code) => !countryCodes.includes(code)),
+    actor: input.actor,
   });
   return group;
 }
@@ -398,6 +412,8 @@ export async function deleteCorridorGroup(input: { id: string; actor: string }) 
   });
   if (!before) throw new Error("That country group was not found.");
   await prisma.corridorCountryGroup.delete({ where: { id } });
+  const { syncGroupGateway } = await import("@/lib/country-gateways");
+  await syncGroupGateway({ groupGateway: null, members: [], leaving: before.members.map((member) => member.countryCode), actor: input.actor });
   await prisma.auditLog.create({
     data: {
       actor: input.actor.slice(0, 120),

@@ -77,35 +77,6 @@ function filled(value: FormDataEntryValue | null) {
   return text || "Not configured";
 }
 
-function check(value: string) {
-  return value === "Not configured" ? "Not configured" : "Configured";
-}
-
-/** Review shown before a country route save. Values come from the form about to be saved. */
-export function countryRouteReview(data: FormData): SettingsReview {
-  const country = filled(data.get("countryCode"));
-  const currency = filled(data.get("currency"));
-  const collection = filled(data.get("collectionProviderCode"));
-  const holding = filled(data.get("holdingProviderCode"));
-  const payout = filled(data.get("payoutGatewayCode"));
-  return {
-    title: "Review country route",
-    heading: country === "Not configured" ? currency : `${country} · ${currency}`,
-    note: "Saving updates this route for new agreements. A deal keeps the route already stored. This save does not move money.",
-    lines: [
-      { label: "Currency", value: currency },
-      { label: "Collection", value: collection },
-      { label: "Holding", value: holding },
-      { label: "Payout", value: payout },
-    ],
-    checks: [
-      { label: "Collection (receive funds from client)", value: check(collection) },
-      { label: "Holding (keep funds in escrow)", value: check(holding) },
-      { label: "Payout (send funds to influencer)", value: check(payout) },
-    ],
-  };
-}
-
 /** Review shown before a fee rule save. Signed snapshots stay on the rule they already stored. */
 export function feeRuleReview(data: FormData): SettingsReview {
   const name = filled(data.get("name"));

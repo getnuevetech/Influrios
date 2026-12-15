@@ -26,6 +26,8 @@ import {
   actionSendIdeasCode,
   actionSendIdeasReturnCode,
 } from "./actions";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 
@@ -365,7 +367,7 @@ function Members({ members }: { members: MemberMatch[] }) {
 }
 
 export default async function CollabIdeasPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const settings = await getIntakeSettings();
+  const [settings, wording] = await Promise.all([getIntakeSettings(), getWording()]);
   if (!settings.influencerIntakeEnabled) notFound();
   const params = await searchParams;
   const step = one(params, "step");
@@ -519,7 +521,7 @@ export default async function CollabIdeasPage({ searchParams }: { searchParams: 
                     </button>
                   </form>
                 )}
-                <p className="text-center text-sm text-[#4B3A60]">Your temporary account lasts {settings.temporaryDays} days.</p>
+                <p className="text-center text-sm text-[#4B3A60]">{renderWording(wording["marketing.temporaryAccount"], { days: settings.temporaryDays })}</p>
               </>
             )}
           </div>

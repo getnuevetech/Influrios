@@ -38,7 +38,7 @@ import {
   saveMatchForUser,
   type MarketplaceBusinessRequestRow,
 } from "@/lib/marketplace-listings";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreatorSlug, entitlementsForPlan } from "@/lib/entitlements-db";
 import { getDirectory, getDirectoryCreator, indexCreatorsBySlug } from "@/lib/directory";
 import {
   demoBusinessRequests,
@@ -124,7 +124,7 @@ export default async function CollaborationPage({ searchParams }: Props) {
   const viewerFromSession = draft?.slug ? bySlug.get(draft.slug) ?? null : null;
   const viewer = viewerFromParam ?? (account ? viewerFromSession : null);
   const viewerPlan = viewer ? storedCreatorPlan(viewer.planTier) : "STARTER";
-  const viewerLimits = await entitlementsForPlan(viewerPlan);
+  const viewerLimits = viewer ? await entitlementsForCreatorSlug(viewer.slug, viewerPlan) : await entitlementsForPlan(viewerPlan);
   const canRequest = !viewer || viewerLimits.proposalsMax > 0;
   const signedIn = Boolean(account);
   const businessHref = signedIn

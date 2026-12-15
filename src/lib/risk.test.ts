@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
+import { useReadyStripeDefault } from "./test-support/deal-gateway";
 import { prisma } from "./db";
 import { listAttributionSources } from "./deal-attribution";
 import { grossWithinCap, summarizeLedger } from "./ledger";
@@ -84,6 +85,11 @@ describe("gross cap and ledger totals", () => {
 });
 
 describe("prefund gross cap", () => {
+  let restoreGateway: () => void = () => undefined;
+  before(() => {
+    restoreGateway = useReadyStripeDefault();
+  });
+  after(() => restoreGateway());
   it("creates no row above the cap and does not treat the cap as a provider failure", async () => {
     const sources = await listAttributionSources();
     const source = sources.find((row) => row.active);

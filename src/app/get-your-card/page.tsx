@@ -29,6 +29,8 @@ import {
   actionSignOut,
   actionUnsubscribe,
 } from "./actions";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -209,12 +211,12 @@ async function cardIdeas(
   });
 }
 
-function SaveDetails({ days }: { days: number }) {
-  return <p className="text-center text-sm text-[#3B3660]">Your temporary account lasts {days} days.</p>;
+function SaveDetails({ days, template }: { days: number; template: string }) {
+  return <p className="text-center text-sm text-[#3B3660]">{renderWording(template, { days })}</p>;
 }
 
 export default async function GetYourCardPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const settings = await getIntakeSettings();
+  const [settings, wording] = await Promise.all([getIntakeSettings(), getWording()]);
   const params = await searchParams;
   const step = one(params, "step");
   // Unsubscribe links keep working even while the page is switched off.
@@ -366,7 +368,7 @@ export default async function GetYourCardPage({ searchParams }: { searchParams: 
                 <input type="hidden" name="draftId" value={draft.id} />
                 <input name="email" type="email" autoComplete="email" required placeholder="Email address" aria-label="Email address" className={lightInput} />
                 <button type="submit" className={limeButton}>Email me a verification code</button>
-                <SaveDetails days={settings.temporaryDays} />
+                <SaveDetails days={settings.temporaryDays} template={wording["marketing.temporaryAccount"]} />
               </form>
             )}
             <Link href="/get-your-card" className="block text-center text-sm text-[#5B5675] underline">Start again</Link>

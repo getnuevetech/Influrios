@@ -4,14 +4,14 @@ import { redirect } from "next/navigation";
 import { confirmedSpecialtySlugs } from "@/lib/ai-suggest";
 import { getCreatorSessionDraft, updateDraftProfile } from "@/lib/claim";
 import { storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
+import { entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 
 export async function actionConfirmSpecialties(formData: FormData) {
   const draft = await getCreatorSessionDraft();
   const draftId = String(formData.get("draftId") ?? "");
   if (!draft || draft.id !== draftId) redirect("/dashboard/details?error=" + encodeURIComponent("Open your draft before confirming specialties."));
   const plan = storedCreatorPlan(draft.planTier);
-  const limits = await entitlementsForPlan(plan);
+  const limits = await entitlementsForCreatorSlug(draft.slug, plan);
   const selected = formData.getAll("specialty").map((value) => String(value));
   const specialties = confirmedSpecialtySlugs(selected, limits.specialtiesMax);
   if (!specialties.length) {

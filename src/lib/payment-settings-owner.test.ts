@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  countryRouteReview,
   feeRuleReview,
   normalizePaymentSettingsSection,
   paymentSettingsHref,
@@ -27,17 +26,12 @@ describe("payment settings owner", () => {
     assert.match(page, /CountryRoutesPanel/);
     assert.match(page, /AdminFeesPanel/);
     assert.match(page, /PaymentSwitchesPanel/);
-    assert.match(page, /AdminCorridorsPanel/);
     const routes = readFileSync("src/app/admin/payment-settings/country-routes-panel.tsx", "utf8");
-    assert.match(routes, /ReviewBeforeSave/);
     assert.match(routes, /Add country route/);
-    assert.match(readFileSync("src/components/review-before-save.tsx", "utf8"), /kind === "country-route"|countryRouteReview/);
-    const popup = readFileSync("src/app/admin/payment-settings/route-version-panel.tsx", "utf8");
-    for (const label of ["Overview", "Account mapping", "Capabilities", "Verification", "Tax", "History"]) {
-      assert.match(popup, new RegExp(label));
-    }
-    assert.match(popup, /View route/);
-    assert.equal(popup.includes("mark ready"), false);
+    assert.match(routes, /Country groups/);
+    assert.equal(routes.includes("holdingProviderCode"), false);
+    // Route versions drove no money and were retired from Country routes.
+    assert.equal(page.includes("RouteVersionPanel"), false);
   });
 
   it("keeps old payment admin paths on the matching section", () => {
@@ -56,19 +50,6 @@ describe("payment settings owner", () => {
   });
 
   it("reviews the route and the fee rule before they are saved", () => {
-    const route = new FormData();
-    route.set("countryCode", "US");
-    route.set("currency", "USD");
-    route.set("collectionProviderCode", "airwallex");
-    route.set("holdingProviderCode", "");
-    route.set("payoutGatewayCode", "stripe");
-    const reviewed = countryRouteReview(route);
-    assert.equal(reviewed.title, "Review country route");
-    assert.match(reviewed.heading, /US/);
-    assert.equal(reviewed.checks.find((row) => row.label.startsWith("Collection"))?.value, "Configured");
-    assert.equal(reviewed.checks.find((row) => row.label.startsWith("Holding"))?.value, "Not configured");
-    assert.match(reviewed.note, /does not move money/);
-
     const fee = new FormData();
     fee.set("name", "Activation");
     fee.set("purpose", "business_platform_fee");

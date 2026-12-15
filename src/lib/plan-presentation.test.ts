@@ -148,6 +148,13 @@ describe("plan presentation", () => {
     assert.equal(hidesMarketingChrome("/admin"), true);
     assert.equal(hidesMarketingChrome("/admin/login"), true);
     assert.equal(hidesMarketingChrome("/admin/marketplace"), true);
+    assert.equal(hidesMarketingChrome("/p/ola-s-food-truck"), true, "campaign pages draw their own header and footer");
+    assert.equal(hidesMarketingChrome("/pricing/p"), false);
+    for (const path of ["/get-your-card", "/collab-ideas", "/campaign-brief", "/global-collab", "/get-your-card/x"]) {
+      assert.equal(hidesMarketingChrome(path), true, `${path} draws the focused landing layout`);
+    }
+    assert.equal(hidesMarketingChrome("/get-your-cards"), false);
+    assert.equal(hidesMarketingChrome("/"), false, "the homepage keeps the site menu");
     assert.equal(hidesMarketingChrome("/login"), false);
     assert.equal(hidesMarketingChrome("/signup"), false);
     assert.equal(hidesMarketingChrome("/claim"), false);

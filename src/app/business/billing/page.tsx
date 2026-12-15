@@ -7,6 +7,7 @@ import { getWorkspace } from "@/lib/business";
 import { listAnnualOffers } from "@/lib/billing";
 import { annualOfferViews, formatRenewalDate, parseBillingInterval } from "@/lib/billing-interval";
 import { prisma } from "@/lib/db";
+import { planPaymentHistory, scheduledChangeLabel } from "@/lib/billing-history";
 import { loadPlanMatrix } from "@/lib/plan-matrix";
 import { productSwitch } from "@/lib/product-switches";
 import { corridorCountries } from "@/lib/corridor-countries";
@@ -25,18 +26,11 @@ export default async function BusinessBillingPage({ searchParams }: Props) {
     const next = interval === "year" ? "/business/billing?interval=year" : "/business/billing";
     redirect(`/login?next=${encodeURIComponent(next)}`);
   }
-  const [matrix, workspace, portalOn, user, attempts, subscription, annual, profile, taxInputs] = await Promise.all([
+  const [matrix, workspace, portalOn, user, subscription, annual, profile, taxInputs] = await Promise.all([
     loadPlanMatrix("business"),
     getWorkspace(account.id).catch(() => null),
     productSwitch("customer_portal").catch(() => false),
     prisma.user.findUnique({ where: { id: account.id }, select: { stripeCustomerId: true } }).catch(() => null),
-    prisma.checkoutAttempt
-      .findMany({
-        where: { userId: account.id, status: "completed" },
-        orderBy: { completedAt: "desc" },
-        take: 8,
-      })
-      .catch(() => []),
     prisma.subscriptionState.findFirst({ where: { userId: account.id }, orderBy: { updatedAt: "desc" } }).catch(() => null),
     listAnnualOffers().catch(() => ({})),
     prisma.businessProfile.findUnique({
@@ -68,19 +62,14 @@ export default async function BusinessBillingPage({ searchParams }: Props) {
       currentAmountCents={matrix.plans.find((plan) => plan.code === currentCode)?.amountCents ?? null}
       currentInterval={subscription?.billingInterval === "year" ? "year" : subscription ? "month" : null}
       renewalLabel={subscription?.currentPeriodEnd ? formatRenewalDate(subscription.currentPeriodEnd.toISOString()) : null}
-      pendingLabel={subscription?.pendingInterval === "year" && subscription.pendingEffectiveAt ? `Annual starts ${formatRenewalDate(subscription.pendingEffectiveAt.toISOString())}` : null}
+      pendingLabel={scheduledChangeLabel(subscription, names)}
       subscriptionSku={subscription?.sku ?? null}
       hasSubscriptionReference={Boolean(subscription?.externalId)}
       interval={interval}
       annualBySku={views.amounts}
       annualCheckoutBySku={views.checkout}
       matrix={matrix}
-      history={attempts.map((row) => ({
-        id: row.id,
-        when: (row.completedAt ?? row.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        name: names.get(row.sku) ?? row.sku,
-        status: row.status,
-      }))}
+      history={await planPaymentHistory(account.id, names)}
       invoices={user?.stripeCustomerId ? await listCustomerInvoices(user.stripeCustomerId).catch(() => []) : []}
       portalOn={portalOn}
       hasCustomer={Boolean(user?.stripeCustomerId)}
@@ -90,6 +79,7 @@ export default async function BusinessBillingPage({ searchParams }: Props) {
       taxKeysByCode={taxInputs.keysByCode}
       countries={corridorCountries().map((country) => ({ code: country.code, name: country.name }))}
       subscriptionStatus={subscription?.status ?? null}
+      subscriptionGateway={subscription?.provider ?? null}
       error={params.error}
       notice={params.notice}
       payout={

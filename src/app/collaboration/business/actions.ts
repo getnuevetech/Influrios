@@ -11,6 +11,7 @@ import { assertCollabOsV1 } from "@/lib/collab-os";
 import {
   activateBrief,
   buildCampaignIntentFields,
+  briefAllowance,
   createBrief,
   ensureOwnedBusinessWorkspace,
   getWorkspace,
@@ -150,6 +151,10 @@ export async function actionSaveCampaignIntent(formData: FormData) {
       );
     }
   }
+  if (mode !== "update") {
+    const allowance = await briefAllowance(ws.businessId);
+    if (allowance.error) redirect(`${HUB}?error=${encodeURIComponent(allowance.error)}#drafts`);
+  }
   const brief =
     mode === "update"
       ? await updateBrief(briefId, fields, ws.businessId)
@@ -219,6 +224,10 @@ export async function actionWorkspaceRequest(formData: FormData) {
     if (existing?.status === "closed") {
       redirect(`${back}?step=${step}&error=${encodeURIComponent("This request is under contract and can no longer be edited.")}`);
     }
+  }
+  if (mode !== "update") {
+    const allowance = await briefAllowance(ws.businessId);
+    if (allowance.error) redirect(`${back}?step=${step}&error=${encodeURIComponent(allowance.error)}`);
   }
   const brief = mode === "update" ? await updateBrief(briefId, fields, ws.businessId) : await createBrief(fields, ws.businessId);
   const saved = `/collaboration/business/request/${encodeURIComponent(brief.id)}`;

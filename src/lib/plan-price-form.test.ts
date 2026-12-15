@@ -83,7 +83,7 @@ describe("admin plan dollar prices", () => {
     assert.deepEqual(annualOfferViews(cleared.store), { amounts: {}, checkout: {} });
   });
 
-  it("saves 190.00 with no yearly price id and does not offer annual checkout", () => {
+  it("saves 190.00 with no yearly price id and still offers annual (any gateway; Stripe makes its price on demand)", () => {
     const written = writeSharedAnnualOffer({}, "PLUS", {
       amount: "190.00",
       priceId: "",
@@ -97,16 +97,17 @@ describe("admin plan dollar prices", () => {
     assert.deepEqual(sharedAnnualFields(written.store, "PLUS"), { amount: "190.00", priceId: "" });
     const views = annualOfferViews(written.store);
     assert.equal(views.amounts.creator_plus, 19000);
-    assert.equal(views.checkout.creator_plus, undefined);
+    assert.equal(views.checkout.creator_plus, true);
     const checkout = resolveRecurringOffer({
       sku: "creator_plus",
       interval: "year",
       monthly: { amountCents: 1900, priceId: "price_1MonthPlus", currency: "USD" },
       annual: written.offer,
     });
-    assert.equal(checkout.ok, false);
-    if (checkout.ok) return;
-    assert.match(checkout.reason, /not available/);
+    assert.equal(checkout.ok, true);
+    if (!checkout.ok) return;
+    assert.equal(checkout.offer.amountCents, 19000);
+    assert.equal(checkout.offer.priceId, "", "no Stripe price yet");
     const fromBilling = writeBillingAnnualOffers(
       {},
       {
@@ -123,7 +124,7 @@ describe("admin plan dollar prices", () => {
     assert.equal(fromBilling.store.creator_plus?.amountCents, 19000);
     assert.equal(fromBilling.store.creator_plus?.priceId, "");
     assert.equal(annualPricingCents(fromBilling.store, "creator_plus"), 19000);
-    assert.equal(annualOfferViews(fromBilling.store).checkout.creator_plus, undefined);
+    assert.equal(annualOfferViews(fromBilling.store).checkout.creator_plus, true);
   });
 
   it("saves the annual amount and the yearly price id, and checkout uses that price id", () => {

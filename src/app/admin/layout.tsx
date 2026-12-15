@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { canAccessModule, getAdminSession, type AdminModule } from "@/lib/admin-auth";
+import { ACCESS_ADMIN_PERMISSIONS, canAccessModule, getAdminSession, hasPermission, type AdminModule, type AdminPermission } from "@/lib/admin-auth";
 import { AdminShell, AdminSidebar, AdminTopBar, type AdminNavGroup } from "@/components/admin-shell";
 
 type SideLink = {
@@ -7,6 +7,8 @@ type SideLink = {
   label: string;
   module?: AdminModule | "dashboard";
   anyModules?: AdminModule[];
+  /** Shown only with this exact permission (single-purpose sensitive tools). */
+  permission?: AdminPermission | AdminPermission[];
   icon?: string;
 };
 
@@ -51,6 +53,8 @@ const SIDE_GROUPS: SideGroup[] = [
       { href: "/admin/marketing/pages", label: "Landing pages", module: "marketing", icon: "value" },
       { href: "/admin/marketing/traffic", label: "Traffic by channel", module: "marketing", icon: "stats" },
       { href: "/admin/marketing/links", label: "Tracked links", module: "marketing", icon: "value" },
+      { href: "/admin/marketing/campaign-pages", label: "Campaign pages", module: "campaign_pages", icon: "value" },
+      { href: "/admin/marketing/campaign-pages/list", label: "Campaign page list", module: "campaign_pages", icon: "stats" },
       { href: "/admin/marketing/emails", label: "Marketing emails", module: "marketing", icon: "invites" },
       { href: "/admin/marketing/settings", label: "Marketing settings", module: "marketing", icon: "value" },
     ],
@@ -66,8 +70,9 @@ const SIDE_GROUPS: SideGroup[] = [
         icon: "bizAccounts",
       },
       { href: "/admin/accounts?tab=all", label: "All accounts", module: "accounts", icon: "agency" },
-      { href: "/admin/admin-users", label: "Admin users", module: "access", icon: "accounts" },
-      { href: "/admin/access", label: "Access levels", module: "access", icon: "access" },
+      { href: "/admin/admin-users", label: "Admin users", permission: ACCESS_ADMIN_PERMISSIONS, icon: "accounts" },
+      { href: "/admin/access", label: "Access levels", permission: ACCESS_ADMIN_PERMISSIONS, icon: "access" },
+      { href: "/admin/activity", label: "Admin activity", permission: "access.audit", icon: "stats" },
       { href: "/admin/invitations", label: "Invitations", module: "invitations", icon: "invites" },
       { href: "/admin/guests", label: "Guest gates", module: "plans", icon: "guests" },
     ],
@@ -145,7 +150,7 @@ const SIDE_GROUPS: SideGroup[] = [
       { href: "/admin/jobs", label: "Jobs", module: "jobs", icon: "stats" },
       { href: "/admin/taxonomy", label: "Taxonomy", module: "taxonomy", icon: "cards" },
       { href: "/admin/search", label: "Search", module: "search", icon: "stats" },
-      { href: "/admin/cleanup", label: "Test data clean-up", module: "accounts", icon: "access" },
+      { href: "/admin/cleanup", label: "Test data clean-up", permission: "accounts.cleanup", icon: "access" },
     ],
   },
 ];
@@ -162,7 +167,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     name: group.name,
     links: group.links
       .filter((l) =>
-        l.anyModules
+        l.permission
+          ? [l.permission].flat().some((permission) => hasPermission(session, permission))
+          : l.anyModules
           ? l.anyModules.some((module) => canAccessModule(session, module))
           : l.module === "dashboard"
             ? true

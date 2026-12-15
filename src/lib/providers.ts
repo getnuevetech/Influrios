@@ -1,6 +1,7 @@
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { prisma } from "@/lib/db";
-import { encryptSecret, secretStatus } from "@/lib/provider-secrets";
+import { aiCapabilitiesText, parseAiCapabilities, type AiCapability } from "@/lib/ai-takeover";
+import { decryptSecret, encryptSecret, secretStatus } from "@/lib/provider-secrets";
 import { AIRWALLEX_IDENTITY_COUNTRIES } from "@/lib/providers/airwallex";
 import { classifyStripeKey } from "@/lib/stripe-admin";
 import { gatewayAccountId, gatewayNeedsInfluencerAccount, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
@@ -11,6 +12,7 @@ export const AI_FUNCTIONS = [
     label: "Profile topic classification",
     description: "Suggest specialties from a profile. Nothing is published until a person confirms the suggestion.",
     fallback: "Taxonomy keyword match",
+    needs: "text",
     usedBy: "Influencer profile editor: suggested specialties",
   },
   {
@@ -18,6 +20,7 @@ export const AI_FUNCTIONS = [
     label: "Collaboration match explanation",
     description: "Write why two influencers would work well together. Used in the influencer pairing catalog and the notices both influencers receive.",
     fallback: "Rules-based match explanation",
+    needs: "text",
     usedBy: "Influencer Pairings: the reason shown to both influencers",
   },
   {
@@ -25,6 +28,7 @@ export const AI_FUNCTIONS = [
     label: "Collaboration opportunity report",
     description: "For a suggested group of 2–3 influencers: the benefits for each member, content ideas, the industries and brands that would hire them, the business and earning opportunities, and the reasons to collaborate. Audience and earning figures always come from the profiles.",
     fallback: "Rules-based opportunity report",
+    needs: "text",
     usedBy: "Influencer Pairings: the report every member sees",
   },
   {
@@ -32,6 +36,7 @@ export const AI_FUNCTIONS = [
     label: "Business creator match",
     description: "Rank creators for a business brief. Not connected to a page yet; search uses the platform fit rule.",
     fallback: "Platform fit rule",
+    needs: "text",
     usedBy: "",
   },
   {
@@ -39,13 +44,68 @@ export const AI_FUNCTIONS = [
     label: "Profile draft extraction",
     description: "Draft a profile from a public handle. Not connected to a page yet; profiles are filled in by hand.",
     fallback: "Manual admin entry",
+    needs: "text",
     usedBy: "",
+  },
+  {
+    key: "campaign_page_moderation",
+    label: "Campaign page moderation",
+    description: "First check of every Campaign Page: OpenAI's free moderation endpoint reads the copy and the image for harmful content. Choose an OpenAI provider (model omni-moderation-latest).",
+    fallback: "Skipped; the page goes on to the AI review",
+    needs: "text",
+    usedBy: "Campaign Pages: review before a page goes public",
+  },
+  {
+    key: "campaign_page_review",
+    label: "Campaign page review",
+    description: "Second check of every Campaign Page: an AI that can read images looks for misleading claims, invented prices, impersonation, copy that doesn't match the image, and topics a person must check.",
+    fallback: "Manual review queue",
+    needs: "vision",
+    usedBy: "Campaign Pages: review before a page goes public",
+  },
+  {
+    key: "campaign_page_copy",
+    label: "Campaign page copy",
+    description: "Draft a campaign page's headline, description, details and button label from the owner's brief. It never adds prices, discounts or guarantees the owner did not write. \"Try another version\" uses the secondary AI.",
+    fallback: "The owner writes the copy",
+    needs: "text",
+    usedBy: "Campaign Pages editor: Draft copy and image",
+  },
+  {
+    key: "campaign_page_image",
+    label: "Campaign page image",
+    description: "Make one landscape hero image (medium quality, about $0.05 on OpenAI) from the owner's brief. Choose a provider that can make images, for example OpenAI with gpt-image-1. Regenerate uses the secondary AI.",
+    fallback: "The owner uploads an image",
+    needs: "image",
+    usedBy: "Campaign Pages editor: AI-generated image",
   },
 ] as const;
 
 export type AiFunctionKey = (typeof AI_FUNCTIONS)[number]["key"];
 
-export const AI_CALL_HOSTS = ["api.openai.com", "api.anthropic.com"] as const;
+/**
+ * Hosts a live AI call may reach. Each speaks the OpenAI chat format, except Anthropic, which has its own.
+ * The list keeps saved secrets from being sent anywhere else.
+ */
+export const AI_CALL_HOSTS = [
+  "api.openai.com",
+  "api.anthropic.com",
+  "generativelanguage.googleapis.com",
+  "api.mistral.ai",
+  "api.x.ai",
+  "api.deepseek.com",
+  "openrouter.ai",
+] as const;
+
+export const AI_HOST_EXAMPLES: ReadonlyArray<{ name: string; baseUrl: string }> = [
+  { name: "OpenAI", baseUrl: "https://api.openai.com/v1" },
+  { name: "Anthropic", baseUrl: "https://api.anthropic.com" },
+  { name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
+  { name: "xAI", baseUrl: "https://api.x.ai/v1" },
+  { name: "DeepSeek", baseUrl: "https://api.deepseek.com" },
+  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
+];
 
 /**
  * @deprecated Geographic labels only — never assign a payment gateway from this list.
@@ -96,6 +156,8 @@ export type GatewayRemovalImpact = {
 
 export type ProviderExtra = {
   model?: string;
+  /** AI providers: what the provider can do, as a comma list (text, vision, image). */
+  capabilities?: string;
   isDefaultBackup?: boolean;
   lastWebhookAt?: string;
   holdingAccountId?: string;
@@ -123,6 +185,7 @@ export function readProviderExtra(extraJson: unknown): ProviderExtra {
   const raw = extraJson as Record<string, unknown>;
   return {
     model: extraString(raw, "model"),
+    capabilities: extraString(raw, "capabilities"),
     isDefaultBackup: raw.isDefaultBackup === true ? true : undefined,
     lastWebhookAt: extraString(raw, "lastWebhookAt"),
     holdingAccountId: extraString(raw, "holdingAccountId"),
@@ -149,6 +212,7 @@ function putExtraString(next: ProviderExtra, key: keyof ProviderExtra, value: st
 export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExtra>): ProviderExtra | undefined {
   const next: ProviderExtra = { ...readProviderExtra(existing) };
   if (patch.model !== undefined) putExtraString(next, "model", patch.model);
+  if (patch.capabilities !== undefined) putExtraString(next, "capabilities", patch.capabilities);
   if (patch.isDefaultBackup !== undefined) {
     if (patch.isDefaultBackup) next.isDefaultBackup = true;
     else delete next.isDefaultBackup;
@@ -166,6 +230,7 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
   if (patch.oauthBaseUrl !== undefined) putExtraString(next, "oauthBaseUrl", patch.oauthBaseUrl);
   if (
     !next.model &&
+    !next.capabilities &&
     !next.isDefaultBackup &&
     !next.lastWebhookAt &&
     !next.holdingAccountId &&
@@ -330,11 +395,13 @@ export function collectionPayoutBlocker(input: {
   routeReady: boolean;
   /** The influencer's gateway accounts. The route's gateway decides which one is needed. */
   accounts?: readonly GatewayAccountRow[] | null;
+  /** Why the route is not ready, when the caller knows. */
+  routeBlocker?: string | null;
 }): string | null {
   const code = (input.providerCode ?? "").trim().toLowerCase();
   const label = (input.providerName ?? input.providerCode ?? "payment provider").trim() || "payment provider";
   if (!input.routeReady) {
-    return "No ready payment route for the influencer country.";
+    return input.routeBlocker || "No ready payment route for the influencer country.";
   }
   if (gatewayNeedsInfluencerAccount(code) && !gatewayAccountId(input.accounts, code)) {
     return code === "stripe"
@@ -350,6 +417,7 @@ export function collectionPayoutReady(input: {
   providerName?: string | null;
   routeReady: boolean;
   accounts?: readonly GatewayAccountRow[] | null;
+  routeBlocker?: string | null;
 }) {
   return collectionPayoutBlocker(input) === null;
 }
@@ -481,6 +549,7 @@ export async function listProviders(kind: "ai" | "payment" | "signing" | "connec
       secret: secretStatus(row.secretCipher),
       webhook: secretStatus(row.webhookCipher),
       model: extra.model ?? "",
+      capabilities: parseAiCapabilities(extra.capabilities),
       isDefaultBackup: kind === "payment" ? Boolean(extra.isDefaultBackup) : false,
       lastWebhookAt: extra.lastWebhookAt ?? "",
       holdingAccountId: extra.holdingAccountId ?? "",
@@ -508,6 +577,8 @@ export async function saveProvider(input: {
   secret: string;
   webhook: string;
   model: string;
+  /** AI providers only. */
+  capabilities?: string[];
   clearSecret?: boolean;
   clearWebhook?: boolean;
   holdingAccountId?: string;
@@ -530,7 +601,7 @@ export async function saveProvider(input: {
   if (!name) throw new Error("A provider name is required.");
   const baseUrl = input.baseUrl.trim().slice(0, 200);
   if (baseUrl && input.kind === "ai" && !aiEndpointAllowed(baseUrl)) {
-    throw new Error("AI calls are limited to https://api.openai.com and https://api.anthropic.com.");
+    throw new Error(`AI calls are limited to these hosts: ${AI_CALL_HOSTS.join(", ")}.`);
   }
   if (baseUrl && input.kind === "search") {
     let allowed = false;
@@ -560,6 +631,7 @@ export async function saveProvider(input: {
 
   const extraJson = mergeProviderExtra(existing?.extraJson, {
     model: input.model.trim().slice(0, 80),
+    ...(input.kind === "ai" && input.capabilities !== undefined ? { capabilities: aiCapabilitiesText(input.capabilities) } : {}),
     ...(input.holdingAccountId !== undefined ? { holdingAccountId: input.holdingAccountId.slice(0, 120) } : {}),
     ...(input.operationsAccountId !== undefined ? { operationsAccountId: input.operationsAccountId.slice(0, 120) } : {}),
     ...(input.hostedFlowTemplate !== undefined ? { hostedFlowTemplate: input.hostedFlowTemplate.slice(0, 120) } : {}),
@@ -614,32 +686,52 @@ export async function saveProvider(input: {
   });
 }
 
+/**
+ * Every country's deal gateway: its own or its group's when that gateway holds the deal account chain,
+ * otherwise the default gateway (usingBackup) when the default does. Countries with no gateway are listed
+ * too, so the default covers them.
+ */
 export async function paymentRoutes() {
   await ensureIntegrationCatalog();
-  const { getLaunchGate } = await import("@/lib/launch-gate");
-  const allowSwitch = (await getLaunchGate().catch(() => null))?.automaticProviderSwitchingEnabled === true;
-  const [routes, backup] = await Promise.all([
-    prisma.paymentCountryRoute.findMany({
-      include: { provider: true },
-      orderBy: { countryCode: "asc" },
-    }),
+  const [routes, corridors, backup, facts, blocked] = await Promise.all([
+    prisma.paymentCountryRoute.findMany({ include: { provider: true }, orderBy: { countryCode: "asc" } }),
+    prisma.countryActivationCorridor.findMany({ select: { countryCode: true } }).catch(() => []),
     getDefaultBackupGateway(),
+    import("@/lib/payment-flow-facts").then((mod) => mod.loadGatewayFacts()).catch(() => new Map()),
+    import("@/lib/payment-gateway-resolver").then((mod) => mod.blockedCountryCodes()).catch(() => new Set<string>()),
   ]);
-  return routes.map((route) => {
+  const { chainMissing } = await import("@/lib/payment-flows");
+  const routeBy = new Map(routes.map((route) => [route.countryCode, route]));
+  const codes = [...new Set([...routes.map((row) => row.countryCode), ...corridors.map((row) => row.countryCode)])].sort();
+  const backupReady = Boolean(backup && backup.enabled && backup.hasSecret && chainMissing(facts.get(backup.code), "DEAL").length === 0);
+  return codes.map((countryCode): GatewayReadiness & { providerId?: string | null } => {
+    const route = routeBy.get(countryCode);
     const primary = assessGateway({
-      countryCode: route.countryCode,
-      providerCode: route.provider.code,
-      providerName: route.provider.name,
-      routeActive: route.active,
-      providerEnabled: route.provider.enabled,
-      hasSecret: Boolean(route.provider.secretCipher),
+      countryCode,
+      providerCode: route?.provider.code,
+      providerName: route?.provider.name,
+      routeActive: route?.active,
+      providerEnabled: route?.provider.enabled,
+      hasSecret: Boolean(route?.provider.secretCipher),
     });
-    if (!backup || backup.id === route.providerId) return primary;
+    const chainOk = route ? chainMissing(facts.get(route.provider.code), "DEAL").length === 0 : false;
+    if (primary.ready && (chainOk || facts.size === 0)) return { ...primary, providerId: route?.providerId ?? null };
+    if (!backup || backup.id === route?.providerId || blocked.has(countryCode)) return { ...primary, providerId: route?.providerId ?? null };
+    if (!backupReady) {
+      return { ...primary, providerId: route?.providerId ?? null, backupProviderCode: backup.code, backupProviderName: backup.name, usingBackup: false };
+    }
     return {
-      ...primary,
+      countryCode,
+      providerId: backup.id,
+      providerCode: backup.code,
+      providerName: backup.name,
+      enabled: true,
+      hasSecret: true,
+      ready: true,
+      reason: "ready",
       backupProviderCode: backup.code,
       backupProviderName: backup.name,
-      usingBackup: allowSwitch && !primary.ready && backup.enabled && Boolean(backup.hasSecret),
+      usingBackup: true,
     };
   });
 }
@@ -812,62 +904,90 @@ export async function removePaymentGateway(input: {
   return { removed: true as const, code: impact.providerCode, name: impact.providerName };
 }
 
-/** Prefer the country route when ready; otherwise fall back to the admin default backup gateway. */
+/** The deal gateway for one country: its own or its group's, otherwise the default gateway. */
 export async function resolvePaymentGatewayForCountry(countryCode: string) {
-  const { getLaunchGate } = await import("@/lib/launch-gate");
-  const allowSwitch = (await getLaunchGate().catch(() => null))?.automaticProviderSwitchingEnabled === true;
   const code = countryCode.trim().toUpperCase();
-  const route = await prisma.paymentCountryRoute.findUnique({
-    where: { countryCode: code },
-    include: { provider: true },
-  });
-  const primary = assessGateway({
-    countryCode: code,
-    providerCode: route?.provider.code,
-    providerName: route?.provider.name,
-    routeActive: route?.active,
-    providerEnabled: route?.provider.enabled,
-    hasSecret: Boolean(route?.provider.secretCipher),
-  });
-  if (primary.ready && route) {
-    return {
-      ...primary,
-      providerId: route.providerId,
-      usingBackup: false as const,
-    };
+  const row = (await paymentRoutes()).find((route) => route.countryCode === code);
+  if (row) return { ...row, providerId: row.providerId ?? null, usingBackup: Boolean(row.usingBackup) };
+  const choice = await (await import("@/lib/payment-gateway-resolver")).resolveGatewayFor({ countryCode: code, flow: "DEAL" });
+  if (!choice.ok) {
+    return { ...assessGateway({ countryCode: code }), providerId: null, usingBackup: false as const };
   }
-  const backup = await getDefaultBackupGateway();
-  if (!backup || backup.id === route?.providerId) {
-    return { ...primary, providerId: route?.providerId ?? null, usingBackup: false as const };
-  }
-  const backupReady = allowSwitch && backup.enabled && backup.hasSecret;
-  if (!backupReady) {
-    return {
-      ...primary,
-      providerId: route?.providerId ?? null,
-      backupProviderCode: backup.code,
-      backupProviderName: backup.name,
-      usingBackup: false as const,
-    };
-  }
+  const gateway = await prisma.integrationProvider.findFirst({ where: { kind: "payment", code: choice.code } });
   return {
     countryCode: code,
-    providerId: backup.id,
-    providerCode: backup.code,
-    providerName: backup.name,
+    providerId: gateway?.id ?? null,
+    providerCode: choice.code,
+    providerName: choice.name,
     enabled: true,
     hasSecret: true,
     ready: true,
     reason: "ready" as const,
-    backupProviderCode: backup.code,
-    backupProviderName: backup.name,
-    usingBackup: true as const,
+    backupProviderCode: choice.code,
+    backupProviderName: choice.name,
+    usingBackup: choice.source === "default",
   };
+}
+
+/** True for a model id that makes images: OpenAI GPT Image and DALL·E, Google Imagen and Gemini image, xAI Grok image. */
+export function isImageModel(model: string): boolean {
+  const id = model.trim().toLowerCase();
+  return /^(gpt-image|chatgpt-image|dall-e)|^imagen|^gemini-.*image|^grok-.*image/.test(id);
+}
+
+type RouteProvider = { name: string; enabled: boolean; baseUrl: string | null; secretCipher: string | null; extraJson: unknown };
+
+/** Why one AI of a task can't be called, in words an admin can act on, or null when it is ready. */
+function aiProviderProblem(provider: RouteProvider | null | undefined, modelOverride: string, needsImage = false): string | null {
+  if (!provider) return "no AI is chosen";
+  if (!provider.enabled) return `the AI provider ${provider.name} is switched off`;
+  if (!provider.secretCipher) return `${provider.name} has no API key saved`;
+  if (!aiEndpointAllowed(provider.baseUrl)) {
+    return provider.baseUrl
+      ? `${provider.name}'s API base URL isn't one of the allowed AI hosts`
+      : `${provider.name} has no API base URL (for OpenAI use https://api.openai.com/v1)`;
+  }
+  if (!decryptSecret(provider.secretCipher)) return `${provider.name}'s saved API key can't be read; type it in again and save`;
+  const model = modelOverride.trim() || (readProviderExtra(provider.extraJson).model ?? "").trim();
+  if (!model) return `no model is set for ${provider.name}`;
+  if (needsImage && !isImageModel(model)) return `${model} can't make images; choose an image model such as gpt-image-1`;
+  return null;
+}
+
+/**
+ * Why a task has no AI it can call, or null when the primary or the secondary is ready. Mirrors the checks
+ * the runtime makes before a call, so the admin page and the error a person sees name the same cause.
+ */
+export function aiRouteProblem(
+  route: {
+    enabled: boolean;
+    primaryModel: string;
+    secondaryModel: string;
+    provider: RouteProvider | null;
+    secondaryProvider: RouteProvider | null;
+  } | null | undefined,
+  needs = "",
+): string | null {
+  const needsImage = needs === "image";
+  if (!route) return "the task has never been saved in Admin > AI";
+  if (!route.enabled) return "the task is switched off in Admin > AI";
+  const primary = aiProviderProblem(route.provider, route.primaryModel, needsImage);
+  const secondary = route.secondaryProvider ? aiProviderProblem(route.secondaryProvider, route.secondaryModel, needsImage) : null;
+  const working = (!primary && Boolean(route.provider)) || (!secondary && Boolean(route.secondaryProvider));
+  if (!working) return primary ?? secondary;
+  if (!needsImage) return null;
+  // An image model mistake makes every call to that AI fail, so name it even when the other AI works.
+  const named = [route.provider && primary ? `primary: ${primary}` : "", route.secondaryProvider && secondary ? `secondary: ${secondary}` : ""].filter(Boolean);
+  return named.length ? named.join("; ") : null;
+}
+
+function providerReady(provider: { code: string; enabled: boolean; secretCipher: string | null } | null | undefined) {
+  return Boolean(provider && provider.enabled && provider.secretCipher);
 }
 
 export async function aiFunctionRoutes() {
   await ensureIntegrationCatalog();
-  const routes = await prisma.aiFunctionRoute.findMany({ include: { provider: true } });
+  const routes = await prisma.aiFunctionRoute.findMany({ include: { provider: true, secondaryProvider: true } });
   const byKey = new Map(routes.map((route) => [route.functionKey, route]));
   return AI_FUNCTIONS.map((fn) => {
     const route = byKey.get(fn.key);
@@ -878,20 +998,81 @@ export async function aiFunctionRoutes() {
       hasSecret: Boolean(route?.provider?.secretCipher),
       routeEnabled: route?.enabled,
     });
-    return { ...fn, providerId: route?.providerId ?? "", enabled: route?.enabled ?? false, decision };
+    return {
+      ...fn,
+      providerId: route?.providerId ?? "",
+      primaryModel: route?.primaryModel ?? "",
+      secondaryProviderId: route?.secondaryProviderId ?? "",
+      secondaryModel: route?.secondaryModel ?? "",
+      secondaryReady: Boolean(route?.enabled && providerReady(route?.secondaryProvider)),
+      timeoutMs: route?.timeoutMs ?? 8000,
+      maxTokens: route?.maxTokens ?? 400,
+      enabled: route?.enabled ?? false,
+      decision,
+      problem: aiRouteProblem(route, fn.needs),
+    };
   });
 }
 
-export async function assignAiFunction(functionKey: string, providerId: string, enabled = false) {
-  if (!AI_FUNCTIONS.some((fn) => fn.key === functionKey)) throw new Error("Unknown AI function.");
-  const provider = providerId
-    ? await prisma.integrationProvider.findFirst({ where: { id: providerId, kind: "ai" } })
-    : null;
-  if (providerId && !provider) throw new Error("Choose an AI provider.");
+/** Set the primary and secondary AI for one function. Each must be able to do what the function needs. */
+export async function assignAiFunction(input: {
+  functionKey: string;
+  providerId: string;
+  primaryModel?: string;
+  secondaryProviderId?: string;
+  secondaryModel?: string;
+  timeoutMs?: number;
+  maxTokens?: number;
+  enabled?: boolean;
+}) {
+  const fn = AI_FUNCTIONS.find((row) => row.key === input.functionKey);
+  if (!fn) throw new Error("Unknown AI function.");
+  const ids = [input.providerId, input.secondaryProviderId ?? ""].filter(Boolean);
+  const providers = ids.length
+    ? await prisma.integrationProvider.findMany({ where: { id: { in: ids }, kind: "ai" } })
+    : [];
+  const pick = (id: string, label: string) => {
+    if (!id) return null;
+    const provider = providers.find((row) => row.id === id);
+    if (!provider) throw new Error(`Choose an AI provider for the ${label}.`);
+    const can = parseAiCapabilities(readProviderExtra(provider.extraJson).capabilities);
+    if (!can.includes(fn.needs as AiCapability)) {
+      throw new Error(`${provider.name} is not marked as able to do this task (${fn.needs}). Tick it on the provider first.`);
+    }
+    return provider;
+  };
+  const primary = pick(input.providerId, "primary");
+  const secondary = pick(input.secondaryProviderId ?? "", "secondary");
+  const primaryModel = (input.primaryModel ?? "").trim().slice(0, 80);
+  const secondaryModel = (input.secondaryModel ?? "").trim().slice(0, 80);
+  if (fn.needs === "image") {
+    for (const [provider, override, label] of [[primary, primaryModel, "primary"], [secondary, secondaryModel, "secondary"]] as const) {
+      if (!provider) continue;
+      const model = override || (readProviderExtra(provider.extraJson).model ?? "").trim();
+      if (!isImageModel(model)) {
+        throw new Error(
+          `The ${label} model ${model ? `"${model}"` : "(blank)"} can't make images. Type an image model, for example gpt-image-1 or dall-e-3 for OpenAI, or imagen-4.0-generate-001 for Gemini.`,
+        );
+      }
+    }
+  }
+  if (secondary && !primary) throw new Error("Choose a primary AI before a secondary.");
+  if (primary && secondary && primary.id === secondary.id && primaryModel === secondaryModel) {
+    throw new Error("The secondary must be a different provider or a different model.");
+  }
+  const data = {
+    providerId: primary?.id ?? null,
+    primaryModel,
+    secondaryProviderId: secondary?.id ?? null,
+    secondaryModel: secondary ? secondaryModel : "",
+    timeoutMs: input.timeoutMs ?? 8000,
+    maxTokens: input.maxTokens ?? 400,
+    enabled: input.enabled ?? false,
+  };
   return prisma.aiFunctionRoute.upsert({
-    where: { functionKey },
-    update: { providerId: provider?.id ?? null, enabled },
-    create: { functionKey, providerId: provider?.id ?? null, enabled },
+    where: { functionKey: fn.key },
+    update: data,
+    create: { functionKey: fn.key, ...data },
   });
 }
 
@@ -972,11 +1153,35 @@ export async function subscriptionGatewayOps(gateway: string) {
  * (and any country without a ready gateway that takes subscriptions) keeps the existing Stripe checkout.
  */
 export async function subscriptionRouteForCountry(countryCode: string) {
-  const resolved = await resolvePaymentGatewayForCountry(countryCode).catch(() => null);
-  const code = (resolved?.ready ? resolved.providerCode ?? "" : "").trim().toLowerCase();
-  if (code !== "airwallex") return { code: "stripe" as const, mode: "gateway" as const };
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const choice = await resolveGatewayFor({ countryCode, flow: "SUBSCRIPTION" });
+  if (!choice.ok) {
+    await recordBlockedPayment({ countryCode, flow: "SUBSCRIPTION", error: choice.error });
+    return { ok: false as const, error: choice.error };
+  }
+  const family = choice.code.split(/[_-]/)[0];
+  if (family !== "airwallex") return { ok: true as const, code: "stripe" as const, mode: "gateway" as const };
   const { airwallexSubscriptionMode } = await import("@/lib/providers/airwallex-subscriptions");
-  return { code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
+  return { ok: true as const, code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
+}
+
+/** Gateways that can be asked directly whether a plan payment page was paid. */
+export function gatewayConfirmsCharges(gateway: string) {
+  return gateway.trim().toLowerCase().split(/[_-]/)[0] === "airwallex";
+}
+
+/** Ask the charge's gateway whether its page was paid; a paid one is captured and its plan applied. */
+export async function confirmSubscriptionCharge(chargeId: string) {
+  const { prisma } = await import("@/lib/db");
+  const charge = await prisma.subscriptionCharge.findUnique({ where: { id: chargeId }, select: { gateway: true } });
+  if (!charge) return { ok: false as const, result: "unknown_charge" };
+  if (!gatewayConfirmsCharges(charge.gateway)) return { ok: false as const, result: "not_supported" };
+  return (await import("@/lib/providers/airwallex-subscriptions")).confirmAirwallexCharge(chargeId);
+}
+
+/** A member came back from a gateway's payment page: confirm their open plan payments there. */
+export async function confirmSubscriptionChargesFor(userId: string) {
+  return (await import("@/lib/providers/airwallex-subscriptions")).confirmAirwallexChargesFor(userId);
 }
 
 /** Start a subscription in Airwallex's own subscription service (gateway mode). */
@@ -1014,10 +1219,20 @@ export async function openOneOffFeeCheckout(input: {
   successUrl: string;
   backUrl: string;
   metadata: Record<string, string>;
+  /** The payer's country. Without one, the default gateway takes it. */
+  countryCode?: string | null;
 }): Promise<{ ok: true; gateway: string; reference: string; url: string } | { ok: false; error: string }> {
-  const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
-  const creds = await stripeCredentials().catch(() => null);
-  if (creds?.ok) {
+  const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
+  const choice = await resolveGatewayFor({ countryCode: input.countryCode, flow: "ONE_OFF" });
+  if (!choice.ok) {
+    await recordBlockedPayment({ countryCode: input.countryCode, flow: "ONE_OFF", error: choice.error, reference: input.reference });
+    return { ok: false, error: choice.error };
+  }
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  if (gatewayFamily(choice.code) === "stripe") {
+    const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
+    const creds = await stripeCredentials().catch(() => null);
+    if (!creds?.ok) return { ok: false, error: "Stripe is not connected. Nothing was charged." };
     const opened = await openStripeOneTimeCheckout({
       secret: creds.secret,
       mode: creds.mode,
@@ -1034,7 +1249,7 @@ export async function openOneOffFeeCheckout(input: {
   const { openAirwallexPeerCheckout } = await import("@/lib/providers/airwallex-peer");
   const opened = await openAirwallexPeerCheckout(input);
   if (opened) return opened;
-  return { ok: false, error: "No payment gateway is connected. Nothing was charged." };
+  return { ok: false, error: `${choice.name} could not open a checkout. Nothing was charged.` };
 }
 
 /** Move collected fees or tax from the Collaboration account to Operations or Tax on a gateway. */
@@ -1060,3 +1275,19 @@ export async function moveOwnFunds(gateway: string, input: {
   return { ok: false as const, error: `Moving funds on ${gateway} is not connected.` };
 }
 
+/** "sandbox" when the gateway runs on test keys or a demo account, otherwise "live" (or "rejected"). */
+export async function gatewayKeyMode(code: string): Promise<string> {
+  const gateway = code.trim().toLowerCase();
+  if (gateway === "stripe") {
+    const { stripeBillingMode } = await import("@/lib/stripe-admin");
+    const mode = await stripeBillingMode();
+    return mode === "sandbox" ? "sandbox" : mode === "live" ? "live" : "rejected";
+  }
+  if (gateway === "airwallex") {
+    const { loadAirwallexConfig, airwallexEnvironment } = await import("@/lib/providers/airwallex-config");
+    const settings = await loadAirwallexConfig();
+    if (!settings?.baseUrl) return "rejected";
+    return airwallexEnvironment(settings.baseUrl) === "sandbox" ? "sandbox" : "live";
+  }
+  return "rejected";
+}

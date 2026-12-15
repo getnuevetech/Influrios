@@ -368,19 +368,3 @@ export async function actionSavePlanTax(formData: FormData) {
   revalidatePath("/admin/plans");
   redirect("/admin/plans?saved=tax");
 }
-
-export async function actionRecheckVerification(formData: FormData) {
-  const { getAccountSession } = await import("@/lib/accounts");
-  const account = await getAccountSession();
-  if (!account) redirect("/login?next=/account/verification");
-  const checkKey = String(formData.get("checkKey") ?? "").trim();
-  const role = String(formData.get("role") ?? "paying_business");
-  if (!checkKey) redirect("/account/verification?error=" + encodeURIComponent("Choose a verification task."));
-  await prisma.paymentVerificationTask.upsert({
-    where: { userId_role_checkKey: { userId: account.id, role, checkKey } },
-    create: { userId: account.id, role, checkKey, status: "in_review", ownerLabel: "Influrios review" },
-    update: { status: "in_review" },
-  });
-  revalidatePath("/account/verification");
-  redirect("/account/verification?rechecked=1");
-}

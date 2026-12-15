@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminUsersView } from "@/components/admin-users-ui";
 import {
-  canAccessModule,
+  canOpenAccessAdmin,
   getAdminAuthStore,
   getAdminSession,
   hasPermission,
@@ -31,7 +31,7 @@ type Props = {
 export default async function AdminUsersPage({ searchParams }: Props) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login?next=/admin/admin-users");
-  if (!canAccessModule(session, "access")) redirect("/admin?error=forbidden");
+  if (!canOpenAccessAdmin(session)) redirect("/admin?error=forbidden");
 
   const canManage = hasPermission(session, "access.manage_users");
   const canSecurity = hasPermission(session, "access.security");

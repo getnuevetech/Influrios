@@ -13,7 +13,7 @@ import {
   type CampaignBrief,
   type CreatorFit,
 } from "@/lib/business";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { businessEntitlementsForWorkspace } from "@/lib/entitlements-db";
 import { listCollaborations } from "@/lib/collaborations";
 import { fundingBadge, type FundingBadge } from "@/lib/funding-badge";
 import { memberDealView } from "@/lib/member-deal-money";
@@ -937,7 +937,7 @@ export async function loadCreatorHub(input: {
 
 export async function loadBusinessHub(input?: { intentBriefId?: string; userId?: string }) {
   const ws = await getWorkspace(input?.userId);
-  const entitlements = await businessEntitlementsForPlan(ws.plan);
+  const entitlements = await businessEntitlementsForWorkspace(ws);
   const degraded: string[] = [];
   const incidents: Record<string, string> = {};
   const [fundings, opportunities, collaborations] = await Promise.all([

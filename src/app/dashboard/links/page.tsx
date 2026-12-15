@@ -3,6 +3,7 @@ import { Chip } from "@/components/creator-profile/summary-card";
 import { LinksManagementPanel } from "@/components/creator-profile/links-panel";
 import { CreatorProfileShell, ProfileFlash } from "@/components/creator-profile/profile-shell";
 import { loadCreatorProfileBundle } from "@/lib/creator-profile-data";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Links & payments" };
@@ -18,7 +19,7 @@ type Props = {
 
 export default async function ProfileLinksPage({ searchParams }: Props) {
   const params = await searchParams;
-  const data = await loadCreatorProfileBundle();
+  const [data, wording] = await Promise.all([loadCreatorProfileBundle(), getWording()]);
   const {
     draft,
     score,
@@ -91,6 +92,7 @@ export default async function ProfileLinksPage({ searchParams }: Props) {
         pendingSchedules={pendingSchedules}
         campaignLinks={campaignLinks}
         campaignMax={campaignMax}
+        campaignWording={{ about: wording["card.campaignLinks.about"], full: wording["card.campaignLinks.full"] }}
         campaignRoom={campaignRoom}
         linkAnalytics={linkAnalytics}
         confirmSlug={params.confirmSlug}

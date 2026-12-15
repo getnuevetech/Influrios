@@ -17,6 +17,8 @@ import {
   workspaceTab,
   type WorkspaceMilestoneState,
 } from "@/lib/workspace-decision";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Workspace" };
@@ -34,6 +36,7 @@ export default async function CollaborationWorkPage({ params, searchParams }: Pr
   const { fundingId } = await params;
   const access = await assertFundingAccess(account, fundingId);
   if (!access.ok) notFound();
+  const wording = await getWording();
   const funding = await prisma.collaborationFunding.findUnique({
     where: { id: access.funding.id },
     include: {
@@ -187,6 +190,7 @@ export default async function CollaborationWorkPage({ params, searchParams }: Pr
             openedByYou: dispute.openedBy === own,
             evidenceUsed: dispute.notes.length,
             evidenceLimit: dispute.evidenceLimit,
+            evidenceText: renderWording(wording["dispute.evidence"], { used: dispute.notes.length, limit: dispute.evidenceLimit }),
             notes: dispute.notes.map((note) => ({
               author: note.author === own ? "You" : note.author === "ops" ? "Influrios" : business ? "Influencer" : "Business",
               body: note.body,

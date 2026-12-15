@@ -9,6 +9,7 @@ import {
   gatewayRemovalImpact,
   removePaymentGateway,
   saveProvider,
+  clearDefaultBackupGateway,
   setDefaultBackupGateway,
 } from "@/lib/providers";
 
@@ -95,13 +96,16 @@ export async function actionAssignCountryGateway(formData: FormData) {
 
 export async function actionSetDefaultBackupGateway(formData: FormData) {
   await requireAdminAction("gateways.edit");
+  const section = clean(formData.get("returnTo")) === "routes" ? "routes" : "providers";
+  const providerId = clean(formData.get("providerId"));
   try {
-    await setDefaultBackupGateway(clean(formData.get("providerId")));
+    if (providerId) await setDefaultBackupGateway(providerId);
+    else await clearDefaultBackupGateway();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not set the default backup gateway.";
-    redirect(`/admin/payment-settings?section=providers&error=${encodeURIComponent(message)}`);
+    const message = error instanceof Error ? error.message : "Could not save the default gateway.";
+    redirect(`/admin/payment-settings?section=${section}&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/payment-settings?section=providers&saved=default");
+  redirect(`/admin/payment-settings?section=${section}&saved=${encodeURIComponent("default gateway")}`);
 }
 
 export async function actionGatewayRemovalImpact(providerId: string) {

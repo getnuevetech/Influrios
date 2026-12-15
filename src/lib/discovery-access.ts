@@ -31,3 +31,28 @@ export function domesticInviteDecision(input: {
     error: "This paid invitation stays in one country. Changing the selected country does not create a cross-border contract.",
   };
 }
+
+/** Discover filters under "More filters". Search text, specialty, country, platform and sort stay open to everyone. */
+export const ADVANCED_DISCOVER_KEYS = [
+  "state",
+  "city",
+  "language",
+  "followersMin",
+  "followersMax",
+  "engagementMin",
+  "engagementMax",
+  "collabType",
+  "contentStyle",
+  "commercialMode",
+  "rate",
+  "openToCollab",
+  "verified",
+] as const;
+
+/** Drops the advanced filters from a Discover query when the viewer's plan does not include Advanced filters. */
+export function discoverParamsForPlan<T extends Record<string, unknown>>(params: T, advancedAllowed: boolean): T {
+  if (advancedAllowed) return params;
+  const next = { ...params };
+  for (const key of ADVANCED_DISCOVER_KEYS) delete (next as Record<string, unknown>)[key];
+  return next;
+}

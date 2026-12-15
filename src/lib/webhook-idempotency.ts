@@ -23,6 +23,7 @@ export function webhookDisposition(input: {
     input.eventType === "checkout.session.async_payment_succeeded" ||
     input.eventType === "checkout.session.async_payment_failed" ||
     input.eventType === "customer.subscription.deleted" ||
+    input.eventType === "customer.subscription.updated" ||
     input.eventType === "invoice.payment_failed" ||
     input.eventType === "invoice.paid" ||
     input.eventType === "identity.verification_session.verified" ||
@@ -105,6 +106,9 @@ export async function applyPlanOnce(input: {
   const creatorPlan = product?.creatorPlan ?? (stored && stored.audience !== "business" ? stored.code : undefined);
   const businessPlan = product?.businessPlan ?? (stored && stored.audience === "business" ? stored.code : undefined);
   const plan = creatorPlan || businessPlan;
+  const before = await prisma.subscriptionState
+    .findUnique({ where: { provider_externalId: { provider: input.provider, externalId: input.externalId || input.eventId } }, select: { status: true } })
+    .catch(() => null);
   try {
     await prisma.$transaction(async (tx) => {
       await tx.processedWebhook.create({
@@ -171,10 +175,17 @@ export async function applyPlanOnce(input: {
     }
     if (input.userId) {
       const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { email: true, role: true } });
-      if (user?.email) {
+      // Receipts go out once per payment from the payment itself (plan-receipts.ts). Here only a change to
+      // past due or ended is told, once, when the status actually changes.
+      if (user?.email && (status === "past_due" || status === "canceled") && before?.status !== status) {
         const { sendBillingNotice } = await import("@/lib/email-live");
-        const templateId = status === "past_due" ? "billing.failed" : status === "canceled" ? "billing.ended" : "billing.paid";
-        await sendBillingNotice({ email: user.email, templateId, planName: input.sku, business: user.role === "BUSINESS" }).catch(() => undefined);
+        const { planDisplayName } = await import("@/lib/plan-receipts");
+        await sendBillingNotice({
+          email: user.email,
+          templateId: status === "past_due" ? "billing.failed" : "billing.ended",
+          planName: await planDisplayName(input.sku),
+          business: user.role === "BUSINESS",
+        }).catch(() => undefined);
       }
     }
     return { applied: true };

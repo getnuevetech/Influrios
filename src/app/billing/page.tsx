@@ -6,6 +6,7 @@ import { getAccountSession } from "@/lib/accounts";
 import { listAnnualOffers } from "@/lib/billing";
 import { annualOfferViews, formatRenewalDate, parseBillingInterval } from "@/lib/billing-interval";
 import { prisma } from "@/lib/db";
+import { planPaymentHistory, scheduledChangeLabel } from "@/lib/billing-history";
 import { loadPlanMatrix } from "@/lib/plan-matrix";
 import { productSwitch } from "@/lib/product-switches";
 import { corridorCountries } from "@/lib/corridor-countries";
@@ -39,7 +40,7 @@ export default async function BillingPage({ searchParams }: Props) {
     const next = interval === "year" ? "/billing?interval=year" : "/billing";
     redirect(`/login?next=${encodeURIComponent(next)}`);
   }
-  const [matrix, identity, portalOn, attempts, subscription, annual, taxInputs] = await Promise.all([
+  const [matrix, identity, portalOn, subscription, annual, taxInputs] = await Promise.all([
     loadPlanMatrix("creator"),
     prisma.user
       .findUnique({
@@ -57,13 +58,6 @@ export default async function BillingPage({ searchParams }: Props) {
       })
       .catch(() => null),
     productSwitch("customer_portal").catch(() => false),
-    prisma.checkoutAttempt
-      .findMany({
-        where: { userId: account.id, status: "completed" },
-        orderBy: { completedAt: "desc" },
-        take: 8,
-      })
-      .catch(() => []),
     prisma.subscriptionState.findFirst({ where: { userId: account.id }, orderBy: { updatedAt: "desc" } }).catch(() => null),
     listAnnualOffers().catch(() => ({})),
     loadSubscriptionTaxInputs(),
@@ -89,23 +83,19 @@ export default async function BillingPage({ searchParams }: Props) {
       currentAmountCents={matrix.plans.find((plan) => plan.code === currentCode)?.amountCents ?? null}
       currentInterval={subscription?.billingInterval === "year" ? "year" : subscription ? "month" : null}
       renewalLabel={subscription?.currentPeriodEnd ? formatRenewalDate(subscription.currentPeriodEnd.toISOString()) : null}
-      pendingLabel={subscription?.pendingInterval === "year" && subscription.pendingEffectiveAt ? `Annual starts ${formatRenewalDate(subscription.pendingEffectiveAt.toISOString())}` : null}
+      pendingLabel={scheduledChangeLabel(subscription, names)}
       subscriptionSku={subscription?.sku ?? null}
       hasSubscriptionReference={Boolean(subscription?.externalId)}
       interval={interval}
       annualBySku={views.amounts}
       annualCheckoutBySku={views.checkout}
       matrix={matrix}
-      history={attempts.map((row) => ({
-        id: row.id,
-        when: (row.completedAt ?? row.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        name: names.get(row.sku) ?? row.sku,
-        status: row.status,
-      }))}
+      history={await planPaymentHistory(account.id, names)}
       invoices={identity?.stripeCustomerId ? await listCustomerInvoices(identity.stripeCustomerId).catch(() => []) : []}
       portalOn={portalOn}
       hasCustomer={Boolean(identity?.stripeCustomerId)}
       subscriptionStatus={subscription?.status ?? null}
+      subscriptionGateway={subscription?.provider ?? null}
       taxByCode={taxByCode}
       billingCountry={billingCountry}
       taxRules={taxInputs.rules}

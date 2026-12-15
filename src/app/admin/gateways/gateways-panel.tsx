@@ -9,31 +9,15 @@ import { RemoveGatewayButton } from "@/app/admin/gateways/remove-gateway-button"
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { hasPermission } from "@/lib/admin-auth";
-import { corridorCountries, corridorCountryByCode } from "@/lib/corridor-countries";
 import { productSwitch } from "@/lib/product-switches";
-import { countryDisplayName, gatewayCredentialLabels, getDefaultBackupGateway, listProviders, paymentRoutes } from "@/lib/providers";
+import { gatewayCredentialLabels, getDefaultBackupGateway, listProviders } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Payment gateways · Admin" };
 
 const inputClass = "mt-1 w-full rounded-xl border border-border px-3 py-2 font-normal";
-const selectClass = "mt-1 w-full rounded-xl border border-border bg-white px-3 py-2 font-normal";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
-
-function CountryMultiSelect({ selected }: { selected: string[] }) {
-  const options = corridorCountries();
-  const chosen = new Set(selected.map((code) => code.trim().toUpperCase()));
-  return (
-    <select name="countryCode" multiple required size={10} defaultValue={[...chosen]} className={selectClass} aria-label="Country code">
-      {options.map((country) => (
-        <option key={country.code} value={country.code}>
-          {country.name} ({country.code})
-        </option>
-      ))}
-    </select>
-  );
-}
 
 export async function AdminGatewaysPanel({ searchParams }: Props) {
   const session = await requireAdminPage("gateways");
@@ -41,15 +25,13 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
   const params = paymentSettingsParams(await searchParams);
   let providers: Awaited<ReturnType<typeof listProviders>> = [];
   let connectProviders: Awaited<ReturnType<typeof listProviders>> = [];
-  let routes: Awaited<ReturnType<typeof paymentRoutes>> = [];
   let defaultBackup: Awaited<ReturnType<typeof getDefaultBackupGateway>> = null;
   let connectOn = false;
   let dbError = false;
   try {
-    [providers, connectProviders, routes, defaultBackup, connectOn] = await Promise.all([
+    [providers, connectProviders, defaultBackup, connectOn] = await Promise.all([
       listProviders("payment"),
       listProviders("connect"),
-      paymentRoutes(),
       getDefaultBackupGateway(),
       productSwitch("stripe_connect"),
     ]);
@@ -62,7 +44,7 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
     params.saved === "removed"
       ? "Gateway removed."
       : params.saved === "default"
-        ? "Default backup gateway saved."
+        ? "Default gateway saved."
         : params.saved
           ? "Saved."
           : null;
@@ -81,98 +63,28 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
         .
       </p>
       <p className="mt-2 max-w-3xl text-sm text-muted">
-        Save gateway credentials here. Plan checkouts use Stripe from this page. Each country&apos;s collection, holding
-        and payout gateway are chosen on Country routes. Set one default backup for failed country routes below.
+        Save gateway credentials here. Each country&apos;s gateway, its groups and the default gateway are chosen on
+        Country routes.
       </p>
       {savedMessage ? <p className="mt-4 text-sm font-semibold text-emerald-700">{savedMessage}</p> : null}
       {params.error ? <p className="mt-4 text-sm font-semibold text-amber-800">{params.error}</p> : null}
       {dbError ? <p className="mt-4 text-sm text-amber-800">The database is unavailable.</p> : null}
-
-      <section className="mt-6 rounded-2xl border border-[#E4EBFF] bg-white p-4">
-        <h2 className="font-display text-lg font-bold text-indigo">Default backup gateway</h2>
-        <p className="mt-1 text-sm text-muted">
-          When a country&apos;s assigned gateway is disabled or missing a secret, checkout and readiness checks use
-          this backup instead.
+      {process.env.STRIPE_SECRET_KEY?.trim() && providers.some((row) => row.code === "stripe" && row.secret !== "missing") ? (
+        <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The server&apos;s STRIPE_SECRET_KEY setting is used for Stripe instead of the key saved here. Remove it from the
+          server&apos;s environment to use the saved key.
         </p>
-        {canEdit ? (
-          <form action={actionSetDefaultBackupGateway} className="mt-3 flex flex-wrap items-end gap-3">
-            <label className="text-sm font-semibold text-indigo">
-              Backup gateway
-              <select
-                name="providerId"
-                required
-                defaultValue={defaultBackup?.id ?? ""}
-                className={selectClass}
-              >
-                <option value="" disabled>
-                  Choose a gateway…
-                </option>
-                {providers.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.name}
-                    {provider.isDefaultBackup ? " (current)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" className="btn-secondary">
-              Set as default backup
-            </button>
-          </form>
-        ) : (
-          <p className="mt-3 text-sm font-semibold text-indigo">
-            {defaultBackup ? `${defaultBackup.name} (${defaultBackup.code})` : "No default backup set."}
-          </p>
-        )}
-      </section>
+      ) : null}
 
-      <AdminCollapse
-        title="Per-country routes"
-        subtitle={`${routes.length} route${routes.length === 1 ? "" : "s"}`}
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-[#E4EBFF] text-xs uppercase tracking-wide text-muted">
-              <tr>
-                <th className="px-4 py-3">Country</th>
-                <th className="px-4 py-3">Payout gateway</th>
-                <th className="px-4 py-3">Ready</th>
-                <th className="px-4 py-3">Backup</th>
-              </tr>
-            </thead>
-            <tbody>
-              {routes.map((route) => (
-                <tr key={route.countryCode} className="border-b border-[#E4EBFF] last:border-0">
-                  <td className="px-4 py-3 font-semibold text-indigo">
-                    {countryDisplayName(route.countryCode)}
-                    <span className="mt-0.5 block text-xs font-normal text-muted">{route.countryCode}</span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link href={paymentSettingsHref("routes")} className="text-xs font-semibold text-violet hover:underline">
-                      {route.providerName} · edit on Payment settings
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3 text-muted">{route.ready ? "Ready" : route.reason.replace(/_/g, " ")}</td>
-                  <td className="px-4 py-3 text-muted">
-                    {route.usingBackup
-                      ? `Using ${route.backupProviderName}`
-                      : route.backupProviderName
-                        ? route.backupProviderName
-                        : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <p className="mt-4 text-sm text-muted">
-          <Link href={paymentSettingsHref("routes")} className="font-semibold text-violet hover:underline">
-            Assign a country’s payout gateway on Payment settings
-          </Link>
-          .
-        </p>
-      </AdminCollapse>
+      <p className="mt-6 rounded-2xl border border-[#E4EBFF] bg-white p-4 text-sm text-muted">
+        Default gateway:{" "}
+        <span className="font-semibold text-indigo">{defaultBackup ? defaultBackup.name : "none"}</span>. It takes a new
+        payment when a country has no gateway or its gateway can&apos;t take it. Choose it on{" "}
+        <Link href={`${paymentSettingsHref("routes")}#default-gateway`} className="font-semibold text-violet hover:underline">
+          Country routes
+        </Link>
+        .
+      </p>
 
       <AdminCollapse title="Stripe Connect" subtitle={connectOn ? "Account links on" : "Account links off"}>
         <p className="text-sm text-muted">
@@ -226,7 +138,7 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
           <AdminCollapse
             key={provider.id}
             title={provider.name}
-            subtitle={`${provider.enabled ? "Enabled" : "Disabled"} · Secret ${provider.secret}${provider.isDefaultBackup ? " · Default backup" : ""} · Last webhook ${provider.lastWebhookAt ? new Date(provider.lastWebhookAt).toLocaleString() : "never"} · ${provider.code}`}
+            subtitle={`${provider.enabled ? "Enabled" : "Disabled"} · Secret ${provider.secret}${provider.isDefaultBackup ? " · Default gateway" : ""} · Last webhook ${provider.lastWebhookAt ? new Date(provider.lastWebhookAt).toLocaleString() : "never"} · ${provider.code}`}
           >
             <form action={actionSaveGateway} className="grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="id" value={provider.id} />
@@ -344,7 +256,7 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                   <form action={actionSetDefaultBackupGateway}>
                     <input type="hidden" name="providerId" value={provider.id} />
                     <button type="submit" className="text-xs font-semibold text-violet hover:underline">
-                      Set as default backup
+                      Make this the default gateway
                     </button>
                   </form>
                 ) : null}

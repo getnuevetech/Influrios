@@ -19,6 +19,16 @@ export type BusinessEntitlements = {
   agencyWorkspace: boolean;
   /** Collab OS P3 — custom milestone schedules (requires influencer accept) */
   customMilestones: boolean;
+  /** Campaign Pages for the workspace. A missing row or a limit of 0 means no new pages. */
+  campaignPages: boolean;
+  /** Pages in review, scheduled or live at once, shared by the whole workspace. */
+  campaignPagesMax: number;
+  campaignPagesAiCopyMonthly: number;
+  campaignPagesAiImageMonthly: number;
+  /** Campaign briefs in draft or active at once. */
+  briefsMax: number;
+  /** Requests published to the marketplace per calendar month. */
+  openingsMonthly: number;
 };
 
 export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlements> = {
@@ -34,6 +44,12 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     intelligence: false,
     agencyWorkspace: false,
     customMilestones: false,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    briefsMax: 1,
+    openingsMonthly: 1,
   },
   BUSINESS_PRO: {
     shortlistMax: 100,
@@ -47,6 +63,12 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     intelligence: true,
     agencyWorkspace: false,
     customMilestones: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    briefsMax: 20,
+    openingsMonthly: 20,
   },
   AGENCY: {
     shortlistMax: 500,
@@ -60,6 +82,12 @@ export const BUSINESS_ENTITLEMENTS: Record<BusinessPlanCode, BusinessEntitlement
     intelligence: true,
     agencyWorkspace: true,
     customMilestones: true,
+    campaignPages: false,
+    campaignPagesMax: 0,
+    campaignPagesAiCopyMonthly: 0,
+    campaignPagesAiImageMonthly: 0,
+    briefsMax: 100,
+    openingsMonthly: 100,
   },
 };
 
@@ -83,12 +111,24 @@ export const EMPTY_BUSINESS_ENTITLEMENTS: BusinessEntitlements = {
   intelligence: false,
   agencyWorkspace: false,
   customMilestones: false,
+  campaignPages: false,
+  campaignPagesMax: 0,
+  campaignPagesAiCopyMonthly: 0,
+  campaignPagesAiImageMonthly: 0,
+  // A plan saved before these rows existed keeps the free basics until the admin sets them.
+  briefsMax: 1,
+  openingsMonthly: 1,
 };
 
 const BUSINESS_INT_FIELDS = {
   "business.shortlist.max": "shortlistMax",
   "business.inquiry.max": "inquiryMaxPerMonth",
   "business.team_seats.max": "teamSeats",
+  "business.campaign_pages.max": "campaignPagesMax",
+  "business.campaign_pages.ai_copy.monthly": "campaignPagesAiCopyMonthly",
+  "business.campaign_pages.ai_image.monthly": "campaignPagesAiImageMonthly",
+  "business.briefs.max": "briefsMax",
+  "business.openings.monthly": "openingsMonthly",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
 
 const BUSINESS_BOOL_FIELDS = {
@@ -100,20 +140,30 @@ const BUSINESS_BOOL_FIELDS = {
   "business.intelligence": "intelligence",
   "business.agency_workspace": "agencyWorkspace",
   "business.custom_milestones": "customMilestones",
+  "business.campaign_pages.enabled": "campaignPages",
 } as const satisfies Record<string, keyof BusinessEntitlements>;
+
+/**
+ * Rows not offered on business plans. Team seats and saved alerts are not built for business workspaces yet;
+ * custom milestones are free on every plan (the contract wizard lets any business set them).
+ */
+export const UNOFFERED_BUSINESS_FEATURE_KEYS = ["business.team_seats.max", "business.saved_alerts", "business.custom_milestones"] as const;
 
 export const BUSINESS_FEATURE_KEYS = [
   "business.shortlist.max",
   "business.inquiry.max",
-  "business.team_seats.max",
+  "business.briefs.max",
+  "business.openings.monthly",
   "business.advanced_filters",
   "business.fit_insights",
   "business.exports",
-  "business.saved_alerts",
   "business.managed_matching",
   "business.intelligence",
   "business.agency_workspace",
-  "business.custom_milestones",
+  "business.campaign_pages.enabled",
+  "business.campaign_pages.max",
+  "business.campaign_pages.ai_copy.monthly",
+  "business.campaign_pages.ai_image.monthly",
 ] as const;
 
 export type BusinessFeatureKey = (typeof BUSINESS_FEATURE_KEYS)[number];

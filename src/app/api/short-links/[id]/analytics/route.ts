@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountSession } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
-import { storedCreatorPlan } from "@/lib/entitlements";
-import { entitlementsForPlan } from "@/lib/entitlements-db";
-import { getAdminSession } from "@/lib/admin-auth";
+import { entitlementsForCreator } from "@/lib/entitlements-db";
+import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { summarizeShortLinkAnalytics } from "@/lib/short-link-analytics";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +24,12 @@ export async function GET(
 
   const admin = await getAdminSession().catch(() => null);
   const account = await getAccountSession().catch(() => null);
-  let allowed = Boolean(admin);
+  // Admins see every link's analytics only with the Short links permission.
+  const adminCanView = Boolean(admin && hasPermission(admin, "shortlinks.view"));
+  let allowed = adminCanView;
   let level: "views" | "standard" | "advanced" = "views";
 
-  if (admin) {
+  if (adminCanView) {
     level = "advanced";
   } else if (account && link.creatorId) {
     const owned = await prisma.creator.findFirst({
@@ -36,7 +37,7 @@ export async function GET(
     });
     if (owned) {
       allowed = true;
-      const entitlements = await entitlementsForPlan(storedCreatorPlan(owned.planTier));
+      const entitlements = await entitlementsForCreator(owned);
       level = entitlements.analytics;
     }
   }

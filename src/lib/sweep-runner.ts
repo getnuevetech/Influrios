@@ -51,6 +51,8 @@ async function runLockedSweeps(): Promise<SweepTickResult> {
       const [row] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${SWEEP_LOCK_KEY}) AS locked`;
       if (!row?.locked) return { ran: false };
       const enqueued = await enqueueDueSweeps();
+      // Campaign page reviews have a target time in minutes: run them first so a backlog can't hold them up.
+      await processDueJobs(8, ["campaign_page_review", "campaign_pages_sweep"]).catch((error) => console.error("campaign review jobs", error));
       const processed = await processDueJobs(32);
       // Pick up Stripe's identity and payout decisions for influencers still in review.
       const { refreshPendingConnectAccounts } = await import("@/lib/stripe-connect-status");

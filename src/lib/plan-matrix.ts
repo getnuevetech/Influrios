@@ -1,7 +1,10 @@
 import { BILLING_CATALOG } from "@/lib/billing";
+import { isCampaignPlanKey } from "@/lib/campaign-pages/rules";
+import { campaignPagesOn } from "@/lib/campaign-pages/settings";
 import {
   BUSINESS_ENTITLEMENTS,
   BUSINESS_FEATURE_KEYS,
+  UNOFFERED_BUSINESS_FEATURE_KEYS,
   businessLimitsToFeatureRows,
   type BusinessPlanCode,
 } from "@/lib/business-entitlements";
@@ -9,6 +12,7 @@ import { prisma } from "@/lib/db";
 import {
   EDITABLE_FEATURE_KEYS,
   PLAN_ENTITLEMENTS,
+  UNOFFERED_FEATURE_KEYS,
   limitsToFeatureRows,
   type PlanCode,
 } from "@/lib/entitlements";
@@ -18,7 +22,9 @@ import {
   recommendedPlanCode,
   type ComparisonRow,
   type PlanFeatureValue,
+  type PlanLineWording,
 } from "@/lib/plan-presentation";
+import { planLineWording } from "@/lib/wording/store";
 
 export type PlanColumn = {
   code: string;
@@ -66,18 +72,32 @@ function asFeatures(
 /** Agency is deferred: its plan and the "Agency workspace" row are not offered publicly. */
 export const AGENCY_DEFERRED = true;
 const HIDDEN_PLAN_CODES = new Set(AGENCY_DEFERRED ? ["AGENCY"] : []);
-const HIDDEN_FEATURE_KEYS = new Set<string>(AGENCY_DEFERRED ? ["business.agency_workspace"] : []);
+const HIDDEN_FEATURE_KEYS = new Set<string>([
+  ...(AGENCY_DEFERRED ? ["business.agency_workspace"] : []),
+  ...UNOFFERED_FEATURE_KEYS,
+  ...UNOFFERED_BUSINESS_FEATURE_KEYS,
+]);
 
-function decorate(audience: "creator" | "business", allPlans: Omit<PlanColumn, "highlights" | "recommended">[]): PlanMatrix {
+/** Campaign Pages rows are shown only while the admin master switch is on. */
+function hiddenKey(key: string, campaignPages: boolean) {
+  return HIDDEN_FEATURE_KEYS.has(key) || (!campaignPages && isCampaignPlanKey(key));
+}
+
+function decorate(
+  audience: "creator" | "business",
+  allPlans: Omit<PlanColumn, "highlights" | "recommended">[],
+  campaignPages = false,
+  wording?: PlanLineWording,
+): PlanMatrix {
   const plans = allPlans
     .filter((plan) => !HIDDEN_PLAN_CODES.has(plan.code))
-    .map((plan) => ({ ...plan, features: plan.features.filter((row) => !HIDDEN_FEATURE_KEYS.has(row.featureKey)) }));
-  const keys = (KEYS[audience] as readonly string[]).filter((key) => !HIDDEN_FEATURE_KEYS.has(key)) as unknown as (typeof KEYS)[typeof audience];
+    .map((plan) => ({ ...plan, features: plan.features.filter((row) => !hiddenKey(row.featureKey, campaignPages)) }));
+  const keys = (KEYS[audience] as readonly string[]).filter((key) => !hiddenKey(key, campaignPages)) as unknown as (typeof KEYS)[typeof audience];
   const recommended = recommendedPlanCode(plans);
   const columns: PlanColumn[] = plans.map((plan) => ({
     ...plan,
     recommended: plan.code === recommended,
-        highlights: cardHighlights(plans, plans.indexOf(plan), keys, 3),
+    highlights: cardHighlights(plans, plans.indexOf(plan), keys, 3, wording),
   }));
   return {
     plans: columns,
@@ -86,7 +106,7 @@ function decorate(audience: "creator" | "business", allPlans: Omit<PlanColumn, "
   };
 }
 
-function launchDefaults(audience: "creator" | "business"): PlanMatrix {
+function launchDefaults(audience: "creator" | "business", wording?: PlanLineWording): PlanMatrix {
   if (audience === "creator") {
     const catalog = new Map(BILLING_CATALOG.filter((plan) => plan.audience === "creator").map((plan) => [plan.creatorPlan, plan]));
     const plans = (["STARTER", "PLUS", "PRO"] as PlanCode[]).map((code) => {
@@ -104,7 +124,7 @@ function launchDefaults(audience: "creator" | "business"): PlanMatrix {
         features: asFeatures(limitsToFeatureRows(PLAN_ENTITLEMENTS[code])),
       };
     });
-    return { ...decorate("creator", plans), source: "launch-defaults" };
+    return { ...decorate("creator", plans, false, wording), source: "launch-defaults" };
   }
   const catalog = new Map(BILLING_CATALOG.filter((plan) => plan.audience === "business").map((plan) => [plan.businessPlan, plan]));
   const plans = (["BUSINESS_FREE", "BUSINESS_PRO", "AGENCY"] as BusinessPlanCode[]).map((code) => {
@@ -124,17 +144,19 @@ function launchDefaults(audience: "creator" | "business"): PlanMatrix {
       features: asFeatures(businessLimitsToFeatureRows(BUSINESS_ENTITLEMENTS[code])),
     };
   });
-  return { ...decorate("business", plans), source: "launch-defaults" };
+  return { ...decorate("business", plans, false, wording), source: "launch-defaults" };
 }
 
 export async function loadPlanMatrix(audience: "creator" | "business"): Promise<PlanMatrix> {
+  const wording = await planLineWording().catch(() => undefined);
   try {
+    const campaignPages = await campaignPagesOn().catch(() => false);
     const saved = await prisma.entitlementPlan.findMany({
       where: { active: true, publicListing: true, audience },
       include: { features: true },
       orderBy: [{ sortOrder: "asc" }, { amountCents: "asc" }, { code: "asc" }],
     });
-    if (!saved.length) return launchDefaults(audience);
+    if (!saved.length) return launchDefaults(audience, wording);
     return decorate(
       audience,
       saved.map((plan) => ({
@@ -148,9 +170,11 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
         checkout: plan.amountCents > 0,
         features: asFeatures(plan.features),
       })),
+      campaignPages,
+      wording,
     );
   } catch (error) {
     console.error("plan matrix", error);
-    return launchDefaults(audience);
+    return launchDefaults(audience, wording);
   }
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
 import { getWorkspace } from "@/lib/business";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { businessEntitlementsForWorkspace } from "@/lib/entitlements-db";
 import {
   getAllAudienceSnapshots,
   getNicheTrends,
@@ -33,7 +33,7 @@ export default async function BusinessIntelligencePage() {
       </div>
     );
   }
-  const entitlements = await businessEntitlementsForPlan(ws.plan).catch(() => null);
+  const entitlements = await businessEntitlementsForWorkspace(ws).catch(() => null);
   const locked = !entitlements?.intelligence;
 
   const snapshots = locked ? [] : (await getAllAudienceSnapshots()).slice(0, 6);

@@ -5,9 +5,19 @@ import { walletCardFor } from "@/lib/wallet/card";
 import { getAppleWalletConfig, getGoogleWalletConfig } from "@/lib/wallet/config";
 import { googleSaveUrl, updateGooglePass } from "@/lib/wallet/google";
 
+export const WALLET_PLAN_ERROR = "Wallet passes are not included on this card's plan.";
+
+/** The card owner's Wallet pass row. A card with no stored owner (sample cards) is not limited here. */
+export async function walletPassAllowed(slug: string): Promise<boolean> {
+  const { creatorEntitlementsForSlug } = await import("@/lib/entitlements-db");
+  const limits = await creatorEntitlementsForSlug(slug).catch(() => null);
+  return limits ? limits.walletPass : true;
+}
+
 export async function applePassFor(slug: string) {
   const [card, config] = await Promise.all([walletCardFor(slug), getAppleWalletConfig()]);
   if (!card) return { ok: false as const, status: 404, error: "This card is not available." };
+  if (!(await walletPassAllowed(slug))) return { ok: false as const, status: 403, error: WALLET_PLAN_ERROR };
   if (!config) return { ok: false as const, status: 503, error: "Apple Wallet is not set up yet." };
   try {
     return { ok: true as const, bytes: await buildApplePass(card, config), card };
@@ -20,6 +30,7 @@ export async function applePassFor(slug: string) {
 export async function googleSaveLinkFor(slug: string) {
   const [card, config] = await Promise.all([walletCardFor(slug), getGoogleWalletConfig()]);
   if (!card) return { ok: false as const, status: 404, error: "This card is not available." };
+  if (!(await walletPassAllowed(slug))) return { ok: false as const, status: 403, error: WALLET_PLAN_ERROR };
   if (!config) return { ok: false as const, status: 503, error: "Google Wallet is not set up yet." };
   try {
     return { ok: true as const, url: googleSaveUrl(card, config) };

@@ -36,7 +36,9 @@ describe("payment route decision", () => {
     assert.equal(options.find((row) => row.code === "stripe")?.name, "Stripe");
     assert.equal(options.some((row) => row.code === "demo"), false);
     const panel = readFileSync("src/app/admin/payment-settings/country-routes-panel.tsx", "utf8");
-    assert.equal(panel.split("channelOptions.map").length - 1, 3);
+    // One gateway per country: no separate collection, holding and payout selects.
+    assert.equal(panel.includes("holdingProviderCode"), false);
+    assert.equal(panel.includes("payoutGatewayCode"), false);
     assert.equal(panel.includes("marketplaceProviders"), false);
   });
 

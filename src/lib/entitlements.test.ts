@@ -4,6 +4,7 @@ import {
   PLAN_ENTITLEMENTS,
   applyFeatureRows,
   cardChrome,
+  contactDecision,
   cardShellClasses,
   decideCount,
   limitsToFeatureRows,
@@ -63,7 +64,19 @@ describe("entitlement decisions", () => {
       feature: "card.specialties.max",
       limit: 1,
       upgradePlanCode: "PLUS",
+      upgradePlanLabel: "Plus",
     });
+  });
+
+  it("points at the saved plan that fits, not the launch values", () => {
+    const ladder = [
+      { code: "STARTER", label: "Starter", limits: PLAN_ENTITLEMENTS.STARTER },
+      { code: "PLUS", label: "Plus", limits: { ...PLAN_ENTITLEMENTS.PLUS, specialtiesMax: 1 } },
+      { code: "GOLD", label: "Gold", limits: { ...PLAN_ENTITLEMENTS.PRO, specialtiesMax: 4 } },
+    ];
+    const decision = decideCount(PLAN_ENTITLEMENTS.STARTER, "specialtiesMax", 2, "STARTER", ladder);
+    assert.equal(decision.ok, false);
+    if (!decision.ok) assert.equal(decision.upgradePlanLabel, "Gold");
   });
 });
 
@@ -90,7 +103,8 @@ describe("card chrome", () => {
     assert.equal(chrome.dynamicQr, false);
     assert.equal(chrome.gold, false);
     assert.equal(chrome.showShortlink, true);
-    assert.equal(chrome.ctaLabel, "Contact →");
+    assert.equal(chrome.ctaLabel, "Work With Me →");
+    assert.equal(chrome.ctaInvite, true);
     const shell = cardShellClasses(chrome);
     assert.match(shell.root, /bg-plus/);
     assert.doesNotMatch(shell.root, /ring-gold|bg-pro|bg-white /);
@@ -98,7 +112,25 @@ describe("card chrome", () => {
     assert.notEqual(shell.root, starterShell.root);
   });
 
-  it("uses gold and the work CTA only when the theme entitlement is full", () => {
+  it("follows Collaboration CTA, Contact and Platform branding rows, not the theme", () => {
+    const off = cardChrome({ ...PLAN_ENTITLEMENTS.PRO, collabCta: false });
+    assert.equal(off.ctaLabel, "Contact →");
+    assert.equal(off.ctaInvite, false);
+    const closed = cardChrome({ ...PLAN_ENTITLEMENTS.PRO, contactInquiry: "none" });
+    assert.equal(closed.ctaLabel, "View profile →");
+    assert.equal(closed.ctaInvite, false);
+    assert.equal(cardChrome(PLAN_ENTITLEMENTS.STARTER).branding, "visible");
+    assert.equal(cardChrome(PLAN_ENTITLEMENTS.PRO).branding, "minimal");
+  });
+
+  it("decides contact from the Contact row", () => {
+    assert.equal(contactDecision("none", "invitation").ok, false);
+    assert.equal(contactDecision("limited", "invitation").ok, true);
+    assert.equal(contactDecision("limited", "inquiry").ok, false);
+    assert.equal(contactDecision("full", "inquiry").ok, true);
+  });
+
+  it("uses gold only when the theme entitlement is full", () => {
     const chrome = cardChrome(PLAN_ENTITLEMENTS.PRO);
     assert.equal(chrome.tier, "pro");
     assert.equal(chrome.premium, true);

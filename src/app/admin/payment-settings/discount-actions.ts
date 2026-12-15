@@ -45,7 +45,7 @@ export async function actionSaveDiscountCode(formData: FormData) {
 
 export async function actionPauseDiscountCode(formData: FormData) {
   const session = await getAdminSession();
-  if (!canIssue(session)) return { ok: false as const, error: "You can view discount codes. Pausing them needs finance or commerce manage access." };
+  if (!canIssue(session)) return { ok: false as const, error: "You can view discount codes. Pausing them needs the “Manage discount codes” feature." };
   const saved = await setDiscountLifecycle({
     id: String(formData.get("offerId") ?? ""),
     actorId: session?.userId ?? "",

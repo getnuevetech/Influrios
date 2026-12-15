@@ -57,6 +57,7 @@ export function MemberPlanPage({
   billingCountry = "",
   taxRules = [],
   taxKeysByCode = {},
+  subscriptionGateway = null,
 }: {
   audience: "creator" | "business";
   eyebrow: string;
@@ -85,12 +86,17 @@ export function MemberPlanPage({
   billingCountry?: string;
   taxRules?: CountryTaxRule[];
   taxKeysByCode?: Record<string, string[]>;
+  /** The gateway of the current subscription (stripe, airwallex, …), or null without one. */
+  subscriptionGateway?: string | null;
 }) {
+  const stripeSubscription = !subscriptionGateway || subscriptionGateway.startsWith("stripe");
   const current = matrix.plans.find((plan) => plan.code === currentCode || plan.sku === subscriptionSku) ?? null;
   const returnTo = audience === "business" ? "/business/billing" : "/billing";
   const active = subscriptionStatus === "active" || subscriptionStatus === "trialing";
   const pastDue = subscriptionStatus === "past_due";
   const subscribedInterval = currentInterval ?? (active ? "month" : null);
+  // The account is on a plan admin has priced, but nothing pays for it yet (e.g. a new account's default plan).
+  const unpaid = Boolean(current && current.amountCents > 0 && !active && !pastDue);
   const href = (next: BillingInterval) => (next === "year" ? `${returnTo}?interval=year` : returnTo);
 
   return (
@@ -124,9 +130,14 @@ export function MemberPlanPage({
                 : `${formatOfferAmount(current.amountCents)}/month`
               : "Free"}
           </p>
+          {unpaid && current ? (
+            <p className="mt-2 inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+              Not paid yet · Pay {formatOfferAmount(current.amountCents)}/month plus tax below to activate {current.name}
+            </p>
+          ) : null}
           {renewalLabel ? <p className="mt-1 text-sm text-muted">Next renewal {renewalLabel}</p> : null}
           {pendingLabel ? <p className="mt-1 text-sm font-semibold text-violet">Scheduled · {pendingLabel}</p> : null}
-          {subscriptionStatus ? (
+          {subscriptionStatus && !unpaid ? (
             <p className="mt-2 inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
               {subscriptionStatus === "active"
                 ? "Active"
@@ -141,7 +152,7 @@ export function MemberPlanPage({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          {portalOn && hasCustomer ? (
+          {portalOn && hasCustomer && stripeSubscription ? (
             <form action={actionOpenPortal}>
               <input type="hidden" name="returnTo" value={returnTo} />
               <button type="submit" className="rounded-full border border-violet px-4 py-2 text-sm font-semibold text-violet">Manage billing</button>
@@ -180,6 +191,7 @@ export function MemberPlanPage({
           });
           const sameTier = plan.code === currentCode || plan.sku === subscriptionSku;
           const viewingCurrent = sameTier && interval === (subscribedInterval ?? "month");
+          const payToActivate = unpaid && viewingCurrent;
           const label = sameTier && interval === "year" && subscribedInterval === "month"
             ? annualReady
               ? `Switch ${plan.name} to annual`
@@ -241,17 +253,18 @@ export function MemberPlanPage({
                   plan={plan}
                   audience={audience}
                   returnTo={returnTo}
-                  current={viewingCurrent}
-                  label={label}
-                  emphasized={mode === "schedule" || Boolean(plan.recommended && !viewingCurrent)}
+                  current={viewingCurrent && !payToActivate}
+                  label={payToActivate ? `Pay to activate ${plan.name}` : label}
+                  emphasized={payToActivate || mode === "schedule" || Boolean(plan.recommended && !viewingCurrent)}
                   taxGate={taxByCode[plan.code]}
                   countries={countries}
                   currentAmountCents={currentAmountCents}
                   interval={interval}
-                  mode={mode}
+                  mode={payToActivate ? "checkout" : mode}
                   annualAmountCents={annualAmountCents}
                   renewalLabel={renewalLabel}
                   intervalTaxCents={taxLine.taxLineCount === 1 ? taxLine.taxCents : null}
+                  billingCountry={billingCountry}
                 />
               )}
             </article>
@@ -266,9 +279,13 @@ export function MemberPlanPage({
         <div className="flex items-center justify-between rounded-2xl border border-[#E6ECF7] bg-white px-4 py-3">
           <div>
             <p className="font-semibold">Payment method</p>
-            <p className="text-sm text-muted">Update your card and payment details.</p>
+            <p className="text-sm text-muted">
+              {stripeSubscription
+                ? "Update your card and payment details."
+                : "No card is saved. Each period is paid on a secure payment page; the link is emailed a week before renewal."}
+            </p>
           </div>
-          {portalOn && hasCustomer ? (
+          {portalOn && hasCustomer && stripeSubscription ? (
             <form action={actionOpenPortal}>
               <input type="hidden" name="returnTo" value={returnTo} />
               <button type="submit" className="text-sm font-semibold text-violet">Manage billing</button>
@@ -277,7 +294,7 @@ export function MemberPlanPage({
         </div>
         <div className="rounded-2xl border border-[#E6ECF7] bg-white px-4 py-3">
           <p className="font-semibold">Billing history</p>
-          {history.length === 0 ? <p className="mt-1 text-sm text-muted">No completed checkout on this account yet.</p> : null}
+          {history.length === 0 ? <p className="mt-1 text-sm text-muted">No plan payments on this account yet.</p> : null}
           <ul className="mt-2 space-y-2 text-sm">
             {history.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3">

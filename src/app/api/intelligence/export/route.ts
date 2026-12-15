@@ -12,7 +12,7 @@ import {
   intelligenceExportToCsv,
 } from "@/lib/intelligence";
 import { getWorkspace } from "@/lib/business";
-import { businessEntitlementsForPlan } from "@/lib/entitlements-db";
+import { businessEntitlementsForWorkspace } from "@/lib/entitlements-db";
 
 /**
  * Intelligence export. Business plan entitlements + per-account rate limit.
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   }
 
   const ws = await getWorkspace(account.id);
-  const entitlements = await businessEntitlementsForPlan(ws.plan);
+  const entitlements = await businessEntitlementsForWorkspace(ws);
 
   if (!entitlements.intelligence || !entitlements.exports) {
     return NextResponse.json(

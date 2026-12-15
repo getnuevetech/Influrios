@@ -470,6 +470,7 @@ export async function updateSubscriptionPrice(input: {
   priceId: string;
   quantity: number;
   idempotencyKey: string;
+  sku?: string;
 }) {
   if (!/^sub_[A-Za-z0-9]+$/.test(input.subscriptionId)) {
     return { ok: false as const, error: "Stripe did not update the subscription. Nothing was changed." };
@@ -479,7 +480,7 @@ export async function updateSubscriptionPrice(input: {
       "POST",
       `/v1/subscriptions/${input.subscriptionId}`,
       input.secret,
-      new URLSearchParams(tierUpdateFields({ itemId: input.itemId, priceId: input.priceId, quantity: input.quantity })),
+      new URLSearchParams(tierUpdateFields({ itemId: input.itemId, priceId: input.priceId, quantity: input.quantity, sku: input.sku })),
       input.idempotencyKey,
     );
     const subscription = parseStripeSubscription(payload);

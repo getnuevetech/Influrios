@@ -247,7 +247,7 @@ export const DEFAULT_COLLABORATION_LANDING: CollaborationLandingConfig = {
       "Global Payout Readiness",
       "Saved Matches",
       "Influencer Mentorship",
-      "Portfolio & Media Kit",
+      "Media Kit",
     ],
   },
   protectedPayments: {
