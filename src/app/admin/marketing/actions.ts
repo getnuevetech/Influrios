@@ -50,7 +50,7 @@ async function audit(actor: string, action: string, objectId: string) {
 }
 
 export async function actionDisableMarketingAccount(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("marketing.accounts");
   const id = String(formData.get("id") ?? "");
   await disableMarketingAccount(id).catch(() => undefined);
   await audit(session.email, "marketing_account_disabled", id);
@@ -58,7 +58,7 @@ export async function actionDisableMarketingAccount(formData: FormData) {
 }
 
 export async function actionDeleteMarketingAccount(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
+  const session = await requireAdminAction("marketing.accounts");
   const id = String(formData.get("id") ?? "");
   if (String(formData.get("confirm") ?? "") !== "delete") back("/admin/marketing/accounts", { error: "Type delete to confirm." });
   await deleteMarketingAccount(id).catch(() => undefined);
@@ -67,7 +67,7 @@ export async function actionDeleteMarketingAccount(formData: FormData) {
 }
 
 export async function actionRunMarketingSweep() {
-  await requireAdminAction("marketing.edit");
+  await requireAdminAction("marketing.accounts");
   const report = await runMarketingSweep();
   back("/admin/marketing", { swept: JSON.stringify(report) });
 }

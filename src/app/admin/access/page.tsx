@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { AdminAccessLevelsView } from "@/components/admin-access-levels-ui";
 import {
   ADMIN_PERMISSION_GROUPS,
-  canAccessModule,
+  canOpenAccessAdmin,
   getAdminAuthStore,
   getAdminSession,
   hasPermission,
@@ -18,7 +18,7 @@ type Props = {
 export default async function AdminAccessPage({ searchParams }: Props) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login?next=/admin/access");
-  if (!canAccessModule(session, "access")) redirect("/admin?error=forbidden");
+  if (!canOpenAccessAdmin(session)) redirect("/admin?error=forbidden");
 
   const canManageRoles = hasPermission(session, "access.manage_roles");
   const canManageUsers = hasPermission(session, "access.manage_users");

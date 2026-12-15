@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { actionRecheckVerification } from "@/app/admin/payment-standard/actions";
+import { actionRecheckVerification } from "@/app/account/verification/actions";
 import { isBusinessRole } from "@/lib/account-audience";
 import { getAccountSession } from "@/lib/accounts";
 import { prisma } from "@/lib/db";

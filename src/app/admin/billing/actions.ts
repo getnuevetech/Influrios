@@ -28,6 +28,7 @@ export async function actionSaveBillingSwitches(formData: FormData) {
 }
 
 export async function actionPauseAnnualCode(formData: FormData) {
+  await requireAdminAction("discounts.manage");
   const { actionPauseDiscountCode } = await import("@/app/admin/payment-settings/discount-actions");
   const result = await actionPauseDiscountCode(formData);
   if ("error" in result && result.error) redirect(`/admin/billing?error=${encodeURIComponent(result.error)}`);
@@ -75,7 +76,7 @@ export async function actionSaveBillingPrices(formData: FormData) {
 
 /** Ask the gateway whether an open plan payment was paid; a paid one is captured and its plan applied. */
 export async function actionConfirmPlanCharge(formData: FormData) {
-  await requireAdminAction("billing.edit");
+  await requireAdminAction("billing.confirm_charges");
   const chargeId = String(formData.get("chargeId") ?? "").trim();
   if (!chargeId) redirect(`/admin/billing?error=${encodeURIComponent("Choose a payment to check.")}`);
   const { confirmSubscriptionCharge } = await import("@/lib/providers");

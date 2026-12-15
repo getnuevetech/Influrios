@@ -20,8 +20,8 @@ function when(date: Date | null, tz: string) {
 }
 
 export default async function AdminCampaignPageList({ searchParams }: { searchParams: Promise<Params> }) {
-  const session = await requireAdminPage("marketing");
-  const canEdit = hasPermission(session, "marketing.edit");
+  const session = await requireAdminPage("campaign_pages");
+  const canEdit = hasPermission(session, "campaign_pages.review");
   const params = await searchParams;
   const filter = adminFilter(params.filter);
   const [rows, settings, counts] = await Promise.all([listAdminCampaignPages({ filter, q: params.q }), getCampaignPageSettings(), reviewQueueCounts()]);

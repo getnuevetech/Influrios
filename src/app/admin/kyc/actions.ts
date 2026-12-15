@@ -308,16 +308,19 @@ function isRedirect(error: unknown) {
 // Each decision button posts to its own action, so the decision never depends on the browser sending the
 // clicked button's name and value.
 export async function actionVerifyBusiness(formData: FormData) {
+  await requireAdminAction("kyc.review");
   formData.set("decision", "verify");
   return actionReviewBusinessVerification(formData);
 }
 
 export async function actionAskBusinessForInfo(formData: FormData) {
+  await requireAdminAction("kyc.review");
   formData.set("decision", "needs_info");
   return actionReviewBusinessVerification(formData);
 }
 
 export async function actionRejectBusiness(formData: FormData) {
+  await requireAdminAction("kyc.review");
   formData.set("decision", "reject");
   return actionReviewBusinessVerification(formData);
 }

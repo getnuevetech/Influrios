@@ -92,6 +92,7 @@ export function AdminUserAccountsView({
   planOptions,
   roleOptions,
   canEdit,
+  canExport = false,
   flash,
   policy,
   initialEditing = false,
@@ -117,6 +118,8 @@ export function AdminUserAccountsView({
   planOptions: string[];
   roleOptions: string[];
   canEdit: boolean;
+  /** Accounts CSV holds members' personal details: its own permission. */
+  canExport?: boolean;
   flash: { saved?: string; error?: string; reset?: string };
   policy: { consentVersion: string; consentCopy: string; passwordMinLength: number };
   initialEditing?: boolean;
@@ -203,12 +206,14 @@ export function AdminUserAccountsView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={exportHref}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E4EBFF] bg-white px-3 py-1.5 text-[12px] font-semibold text-indigo shadow-sm hover:border-violet/40"
-          >
-            Export CSV
-          </a>
+          {canExport ? (
+            <a
+              href={exportHref}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E4EBFF] bg-white px-3 py-1.5 text-[12px] font-semibold text-indigo shadow-sm hover:border-violet/40"
+            >
+              Export CSV
+            </a>
+          ) : null}
           <Link
             href="/admin/invitations"
             className="inline-flex items-center gap-1.5 rounded-full bg-violet px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-sm hover:bg-[#5530e0]"

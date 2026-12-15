@@ -18,7 +18,7 @@ export default async function AdminMarketingAccountsPage({
   searchParams: Promise<{ stage?: string; q?: string; done?: string; error?: string }>;
 }) {
   const session = await requireAdminPage("marketing");
-  const canEdit = hasPermission(session, "marketing.edit");
+  const canEdit = hasPermission(session, "marketing.accounts");
   const params = await searchParams;
   const stage = params.stage === "disabled" ? "disabled" : params.stage === "temporary" ? "temporary" : "";
   const q = (params.q ?? "").trim().toLowerCase();

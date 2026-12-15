@@ -4,6 +4,7 @@
  */
 import { prisma } from "@/lib/db";
 import { providerHealth, type HealthLine } from "@/lib/provider-health";
+import { dashboardQuickLinks, dashboardVisibility, type DashboardVisibility } from "@/lib/admin-dashboard-access";
 import { specialtyLabel } from "@/lib/seed-data";
 
 export type Trend = { pct: number | null; up: boolean | null };
@@ -39,6 +40,9 @@ export type CorridorRow = {
 };
 
 export type AdminDashboardData = {
+  /** Which tiles this admin may see; hidden tiles carry no data. */
+  show: DashboardVisibility;
+  quickLinks: { href: string; label: string; icon: string }[];
   sessionName: string;
   sessionEmail: string;
   sessionRole: string;
@@ -170,7 +174,9 @@ export async function loadAdminDashboard(session: {
   name: string;
   email: string;
   roleName: string;
+  permissions: string[];
 }): Promise<AdminDashboardData> {
+  const show = dashboardVisibility(session.permissions);
   const now = new Date();
   const d30 = daysAgo(30);
   const d60 = daysAgo(60);
@@ -319,15 +325,17 @@ export async function loadAdminDashboard(session: {
     prisma.creatorInvitation
       .count({ where: { status: { in: ["queued", "opened"] }, createdAt: { gte: d60, lt: d30 } } })
       .catch(() => 0),
-    prisma.auditLog
-      .findMany({
-        // Sign-ins would fill the list; they stay on Admin users → audit log.
-        where: { NOT: [{ action: { contains: "login" } }, { action: { contains: "logout" } }] },
-        orderBy: { createdAt: "desc" },
-        take: 8,
-        select: { id: true, action: true, actor: true, objectType: true, objectId: true, createdAt: true },
-      })
-      .catch(() => []),
+    show.activity
+      ? prisma.auditLog
+          .findMany({
+            // Sign-ins would fill the list; they stay on Admin activity.
+            where: { NOT: [{ action: { contains: "login" } }, { action: { contains: "logout" } }] },
+            orderBy: { createdAt: "desc" },
+            take: 8,
+            select: { id: true, action: true, actor: true, objectType: true, objectId: true, createdAt: true },
+          })
+          .catch(() => [])
+      : Promise.resolve([] as { id: string; action: string; actor: string; objectType: string; objectId: string | null; createdAt: Date }[]),
     prisma.signatureRequest.count({ where: { status: { in: ["sent", "completed"] } } }).catch(() => 0),
   ]);
 
@@ -486,7 +494,7 @@ export async function loadAdminDashboard(session: {
       kind,
     });
   }
-  if (activity.length < 4) {
+  if (show.activity && activity.length < 4) {
     const latestCreators = await prisma.user
       .findMany({
         where: { role: "CREATOR" },
@@ -530,25 +538,39 @@ export async function loadAdminDashboard(session: {
     },
   ];
 
+  const kpiArea: Record<string, keyof DashboardVisibility> = {
+    influencers: "signups",
+    businesses: "signups",
+    collabs: "collaborations",
+    volume: "money",
+    kyc: "kyc",
+    disputes: "disputes",
+  };
+  const noTrend: Trend = { pct: null, up: null };
+
   return {
+    show,
+    quickLinks: dashboardQuickLinks(session.permissions),
     sessionName: session.name,
     sessionEmail: session.email,
     sessionRole: session.roleName,
     rangeLabel: "Last 30 days",
-    kpis,
-    growth,
-    growthTotal,
-    growthTrend: pctChange(growthCurrTotal, growthPrevTotal),
-    collabVolume: growth.map((m) => ({ label: m.label, value: m.collaborations })),
-    collabTotal: activeCollabs,
-    collabTrend: pctChange(collabs30, collabsPrev),
-    health,
-    activity: activity.slice(0, 8),
-    categories,
-    corridors,
-    upcomingPayoutsCents,
-    upcomingPayoutCount: upcomingMilestones.length,
-    pendingInvitations: pendingInvites,
-    invitationTrend: pctChange(pendingInvites, invitesPrev),
+    kpis: kpis.filter((kpi) => show[kpiArea[kpi.key] ?? "signups"]),
+    growth: show.signups
+      ? growth
+      : growth.map((m) => ({ ...m, influencers: 0, businesses: 0, collaborations: show.collaborations ? m.collaborations : 0 })),
+    growthTotal: show.signups ? growthTotal : 0,
+    growthTrend: show.signups ? pctChange(growthCurrTotal, growthPrevTotal) : noTrend,
+    collabVolume: show.collaborations ? growth.map((m) => ({ label: m.label, value: m.collaborations })) : [],
+    collabTotal: show.collaborations ? activeCollabs : 0,
+    collabTrend: show.collaborations ? pctChange(collabs30, collabsPrev) : noTrend,
+    health: show.health ? health : [],
+    activity: show.activity ? activity.slice(0, 8) : [],
+    categories: show.categories ? categories : [],
+    corridors: show.money ? corridors : [],
+    upcomingPayoutsCents: show.money ? upcomingPayoutsCents : 0,
+    upcomingPayoutCount: show.money ? upcomingMilestones.length : 0,
+    pendingInvitations: show.invitations ? pendingInvites : 0,
+    invitationTrend: show.invitations ? pctChange(pendingInvites, invitesPrev) : noTrend,
   };
 }

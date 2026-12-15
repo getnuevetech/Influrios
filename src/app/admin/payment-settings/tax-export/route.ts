@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { canAccessModule, getAdminSession } from "@/lib/admin-auth";
+import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { loadTaxCollected, taxCollectedCsv } from "@/lib/tax-collected";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 /** Every tax transfer for a month (YYYY-MM), for filing. */
 export async function GET(request: Request) {
   const session = await getAdminSession();
-  if (!session || !canAccessModule(session, "marketplace")) {
+  if (!session || !hasPermission(session, "tax.view")) {
     return NextResponse.json({ error: "Not allowed." }, { status: 403 });
   }
   const month = new URL(request.url).searchParams.get("month") ?? "";

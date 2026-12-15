@@ -24,7 +24,10 @@ export default async function AdminDealPage({ params, searchParams }: Props) {
   const { contract, funding, collaboration, relatedContracts, audits, progress, terms, termsRecovered } = deal;
   const anchor = contract?.id ?? funding?.id ?? collaboration?.id ?? id;
   const canVoid = hasPermission(session, "contracts.void");
-  const canAmend = canVoid || hasPermission(session, "contracts.manage");
+  // The amendment action checks contracts.manage, so the button follows the same permission.
+  const canAmend = hasPermission(session, "contracts.manage");
+  // The agreement itself (text, parties, PDF) is the "View contracts" permission.
+  const canOpenAgreement = hasPermission(session, "contracts.view");
   const canSettle = hasPermission(session, "marketplace.manage");
   const feesEarned = funding?.entries.some((entry) => entry.kind === "fee_earned") ?? false;
   const feesSettled = funding?.entries.some((entry) => entry.kind === "fee_settled") ?? false;
@@ -94,10 +97,14 @@ export default async function AdminDealPage({ params, searchParams }: Props) {
           </li>
           <li>
             Agreement:{" "}
-            {contract ? (
+            {contract && canOpenAgreement ? (
               <Link href={`/collaboration/contracts/${contract.id}`} className="font-semibold text-violet hover:underline">
                 {contract.status} · {contract.title}
               </Link>
+            ) : contract ? (
+              <span>
+                {contract.status} · {contract.title} <span className="text-muted">(opening the agreement needs View contracts)</span>
+              </span>
             ) : (
               "No agreement"
             )}

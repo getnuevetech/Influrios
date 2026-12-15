@@ -32,6 +32,7 @@ const BUCKETS: { id: string; label: string; modules: string[] }[] = [
     label: "Content",
     modules: ["homepage", "landing", "banners", "faq", "site_stats", "cards", "wallet", "taxonomy", "legal", "intelligence"],
   },
+  { id: "growth", label: "Marketing & growth", modules: ["marketing", "campaign_pages"] },
   { id: "accounts", label: "Users & support", modules: ["accounts", "invitations", "support", "kyc", "referrals"] },
   {
     id: "collaborations",
@@ -41,7 +42,7 @@ const BUCKETS: { id: string; label: string; modules: string[] }[] = [
   {
     id: "finance",
     label: "Finance",
-    modules: ["billing", "payments", "payouts", "gateways", "commerce", "discounts", "tax", "marketplace", "collab_finance", "trust"],
+    modules: ["billing", "payouts", "gateways", "commerce", "discounts", "tax", "marketplace", "collab_finance", "trust"],
   },
   { id: "settings", label: "Settings", modules: ["plans", "ai", "mail", "jobs", "shortlinks", "search"] },
   { id: "access", label: "Access control", modules: ["access"] },

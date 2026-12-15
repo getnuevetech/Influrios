@@ -17,8 +17,12 @@ const cellInput = "w-20 rounded-lg border border-border px-2 py-1 text-right tex
 type Params = { saved?: string; error?: string };
 
 export default async function AdminCampaignPagesPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const session = await requireAdminPage("marketing");
-  const canEdit = hasPermission(session, "marketing.edit");
+  const session = await requireAdminPage("campaign_pages");
+  const canManage = hasPermission(session, "campaign_pages.manage");
+  // What each plan includes is plan pricing, so it follows Plans & features.
+  const canEditPlans = hasPermission(session, "plans.edit");
+  // Marking a bought page refunded is a billing record.
+  const canRefund = hasPermission(session, "billing.edit");
   const params = await searchParams;
   const [settings, plans, credits, queue] = await Promise.all([
     getCampaignPageSettings(),
@@ -57,7 +61,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
         <section className={`card-surface p-5 ${settings.enabled ? "ring-1 ring-emerald-300" : "ring-1 ring-amber-200"}`}>
           <h2 className="font-display text-lg font-bold text-indigo">Master switch</h2>
           <label className="mt-3 flex items-start gap-3 text-sm text-indigo">
-            <input type="checkbox" name="enabled" value="1" defaultChecked={settings.enabled} disabled={!canEdit} className="mt-1" />
+            <input type="checkbox" name="enabled" value="1" defaultChecked={settings.enabled} disabled={!canManage} className="mt-1" />
             <span>
               <span className="font-semibold">Campaign Pages on for all accounts</span>
               <span className="mt-0.5 block text-muted">
@@ -81,14 +85,14 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
             <fieldset className="text-sm text-indigo">
               <legend className="font-semibold">Approval</legend>
               <label className="mt-2 flex items-start gap-2">
-                <input type="radio" name="approvalMode" value="ai" defaultChecked={settings.approvalMode === "ai"} disabled={!canEdit} className="mt-1" />
+                <input type="radio" name="approvalMode" value="ai" defaultChecked={settings.approvalMode === "ai"} disabled={!canManage} className="mt-1" />
                 <span>
                   AI approval
                   <span className="block text-xs text-muted">AI approves or rejects. Pages it is unsure about go to the manual queue.</span>
                 </span>
               </label>
               <label className="mt-2 flex items-start gap-2">
-                <input type="radio" name="approvalMode" value="manual" defaultChecked={settings.approvalMode === "manual"} disabled={!canEdit} className="mt-1" />
+                <input type="radio" name="approvalMode" value="manual" defaultChecked={settings.approvalMode === "manual"} disabled={!canManage} className="mt-1" />
                 <span>
                   Manual approval
                   <span className="block text-xs text-muted">Every page waits for an admin. AI still checks it and shows its findings.</span>
@@ -103,7 +107,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                 min={CAMPAIGN_SETTING_LIMITS.reviewTargetMinutes.min}
                 max={CAMPAIGN_SETTING_LIMITS.reviewTargetMinutes.max}
                 defaultValue={settings.reviewTargetMinutes}
-                disabled={!canEdit}
+                disabled={!canManage}
                 className={field}
               />
               <span className="mt-1 block text-xs font-normal text-muted">
@@ -128,7 +132,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                 inputMode="decimal"
                 defaultValue={centsToDollarsInput(settings.extraPriceCents)}
                 placeholder="Not for sale"
-                disabled={!canEdit}
+                disabled={!canManage}
                 className={field}
               />
               <span className="mt-1 block text-xs font-normal text-muted">
@@ -144,7 +148,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                   min={CAMPAIGN_SETTING_LIMITS[key].min}
                   max={CAMPAIGN_SETTING_LIMITS[key].max}
                   defaultValue={settings[key]}
-                  disabled={!canEdit}
+                  disabled={!canManage}
                   className={field}
                 />
               </label>
@@ -166,13 +170,13 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
             name="blockedHosts"
             rows={4}
             defaultValue={settings.blockedHosts.join("\n")}
-            disabled={!canEdit}
+            disabled={!canManage}
             placeholder={"bad-site.example\nscam.example"}
             className={`${field} font-mono`}
           />
         </section>
 
-        {canEdit ? <button type="submit" className="btn-primary">Save settings</button> : null}
+        {canManage ? <button type="submit" className="btn-primary">Save settings</button> : null}
       </form>
 
       <section id="plans" className="card-surface p-5">
@@ -220,16 +224,16 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                             </form>
                           </td>
                           <td className="py-2 pr-3">
-                            <input form={formId} type="checkbox" name="enabled" value="1" defaultChecked={row.values.enabled} disabled={!canEdit} aria-label={`Campaign Pages on for ${row.name}`} />
+                            <input form={formId} type="checkbox" name="enabled" value="1" defaultChecked={row.values.enabled} disabled={!canEditPlans} aria-label={`Campaign Pages on for ${row.name}`} />
                           </td>
                           <td className="py-2 pr-3 text-right">
-                            <input form={formId} name="max" inputMode="numeric" defaultValue={row.values.max} disabled={!canEdit} className={cellInput} aria-label={`Page limit for ${row.name}`} />
+                            <input form={formId} name="max" inputMode="numeric" defaultValue={row.values.max} disabled={!canEditPlans} className={cellInput} aria-label={`Page limit for ${row.name}`} />
                           </td>
                           <td className="py-2 pr-3 text-right">
-                            <input form={formId} name="aiCopy" inputMode="numeric" defaultValue={row.values.aiCopy} disabled={!canEdit} className={cellInput} aria-label={`AI drafts for ${row.name}`} />
+                            <input form={formId} name="aiCopy" inputMode="numeric" defaultValue={row.values.aiCopy} disabled={!canEditPlans} className={cellInput} aria-label={`AI drafts for ${row.name}`} />
                           </td>
                           <td className="py-2 pr-3 text-right">
-                            <input form={formId} name="aiImages" inputMode="numeric" defaultValue={row.values.aiImages} disabled={!canEdit} className={cellInput} aria-label={`AI images for ${row.name}`} />
+                            <input form={formId} name="aiImages" inputMode="numeric" defaultValue={row.values.aiImages} disabled={!canEditPlans} className={cellInput} aria-label={`AI images for ${row.name}`} />
                           </td>
                           <td className="py-2 pr-3 text-xs text-muted">
                             {effective.available ? (
@@ -243,7 +247,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                             )}
                           </td>
                           <td className="py-2">
-                            {canEdit ? (
+                            {canEditPlans ? (
                               <button form={formId} type="submit" className="btn-secondary !py-1 text-xs">
                                 Save
                               </button>
@@ -287,7 +291,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
                     <td className="py-2 pr-3">{centsLabel(credit.amountCents)} {credit.currency.toUpperCase()}</td>
                     <td className="py-2 pr-3">{{ available: "Ready to use", held: "On a page in review or scheduled", spent: "Used", refunded: "Refunded" }[credit.status] ?? credit.status}</td>
                     <td className="py-2 pr-3 text-right">
-                      {canEdit && credit.status === "available" ? (
+                      {canRefund && credit.status === "available" ? (
                         <form action={actionMarkCampaignCreditRefunded}>
                           <input type="hidden" name="creditId" value={credit.id} />
                           <button className="rounded-lg border border-border px-3 py-1 text-xs font-semibold text-indigo hover:bg-surface">Mark refunded</button>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminPage } from "@/app/admin/guard";
+import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
 import { readKycFile } from "@/lib/kyc-document";
 
@@ -9,7 +9,9 @@ type Params = { params: Promise<{ documentId: string }> };
 
 /** A brand's business verification document, for KYC reviewers only. Each view is logged. */
 export async function GET(_request: Request, { params }: Params) {
-  const session = await requireAdminPage("kyc");
+  const session = await getAdminSession();
+  if (!session) return new NextResponse("Admin sign-in required.", { status: 401 });
+  if (!hasPermission(session, "kyc.documents")) return new NextResponse("Opening KYC documents needs the “Open KYC documents” permission.", { status: 403 });
   const { documentId } = await params;
   const document = await prisma.businessVerificationDocument.findUnique({ where: { id: documentId } });
   if (!document) return new NextResponse("Not found", { status: 404 });
