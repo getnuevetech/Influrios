@@ -3950,6 +3950,37 @@ model MarketingPageContent {
   updatedAt DateTime @updatedAt
 }
 
+/// A landing page an admin made from one of the four built-in page types, served at influrios.com/{slug}.
+/// It runs the same funnel as its type (intro, form, results, temporary account, signup) with its own words,
+/// photos and starting choices. Edited in Marketing > Landing pages. The four built-in pages are not rows here.
+model MarketingLandingPage {
+  id          String    @id @default(cuid())
+  /// One URL segment: lower case letters, numbers and dashes.
+  slug        String    @unique
+  /// card | collab | brief | global (the built-in page it works like)
+  type        String
+  /// Admin's name for the page, shown in the list.
+  name        String
+  /// draft | live | off
+  status      String    @default("draft")
+  /// Same shape as MarketingPageContent.content for its type.
+  content     Json
+  /// Starting choices for the form: { specialty?, country?, city?, platform? }
+  presets     Json      @default("{}")
+  /// Search engine title and description. Empty uses the page headline.
+  seoTitle    String    @default("")
+  seoDescription String @default("")
+  /// What the admin told the AI about the audience; kept for redrafts.
+  audience    String    @default("")
+  createdBy   String    @default("")
+  updatedBy   String    @default("")
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status])
+}
+
 /// Example influencers and businesses used only in "Possible collaborations" on the marketing pages.
 /// Never a member account, never shown with a profile page or verified mark.
 /// Kept until archived or deleted in Marketing > Demo accounts.

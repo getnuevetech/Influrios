@@ -61,9 +61,9 @@ test("no screen hardcodes the numbered sentences any more", () => {
     "src/app/collaboration/propose/page.tsx": ["proposals left in the last"],
     "src/components/account/creator-opportunities.tsx": ["applications used this month"],
     "src/components/creator-profile/links-panel.tsx": ["This plan allows {campaignMax}", "on this plan are in use.`"],
-    "src/app/collab-ideas/page.tsx": ["temporary account lasts {"],
-    "src/app/get-your-card/page.tsx": ["temporary account lasts {"],
-    "src/app/campaign-brief/page.tsx": ["We keep your brief for {"],
+    "src/app/collab-ideas/view.tsx": ["temporary account lasts {"],
+    "src/app/get-your-card/view.tsx": ["temporary account lasts {"],
+    "src/app/campaign-brief/view.tsx": ["We keep your brief for {"],
   };
   for (const [file, phrases] of Object.entries(files)) {
     const source = readFileSync(file, "utf8");

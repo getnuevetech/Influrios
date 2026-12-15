@@ -8,10 +8,10 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 test("every landing page has an intro before its form, opened at ?step=form", () => {
   for (const page of LANDING_PAGES) {
-    const source = read(`src/app${page.path}/page.tsx`);
+    const source = read(`src/app${page.path}/view.tsx`);
     assert.match(source, /async function Intro\(/, page.path);
     assert.match(source, /showIntro\(params/, page.path);
-    assert.match(source, /introFormHref\("|formHref\(params\)/, page.path);
+    assert.match(source, /introFormHref\(landing\.path|formHref\(landing, params\)/, page.path);
     assert.match(source, /intro\.headline/, page.path);
     assert.match(source, /intro\.ctaLabel/, page.path);
   }
