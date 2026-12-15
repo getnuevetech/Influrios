@@ -9,6 +9,8 @@
  *   disappears when no AI images come with the page.
  */
 
+import { placeholdersIn, renderWording, type WordingValues } from "@/lib/wording/render";
+
 export type CampaignMessageKey =
   | "usageLine"
   | "offerHeading"
@@ -62,40 +64,17 @@ export const CAMPAIGN_MESSAGE_DEFAULTS: CampaignMessages = {
 
 export const CAMPAIGN_MESSAGE_KEYS = Object.keys(CAMPAIGN_MESSAGE_SPECS) as CampaignMessageKey[];
 
-export type MessageValues = Record<string, number | string>;
+export type MessageValues = WordingValues;
 
-function isZero(value: number | string | undefined) {
-  if (value === undefined) return true;
-  if (typeof value === "number") return value <= 0;
-  return value.trim() === "";
-}
-
-function fillPlaceholders(text: string, values: MessageValues, seen: Array<number | string | undefined>) {
-  return text.replace(/\{([a-z]+)(?:\|([^|{}]*)\|([^|{}]*))?\}/gi, (whole, name: string, one?: string, many?: string) => {
-    if (!(name in values)) return whole;
-    const value = values[name];
-    seen.push(value);
-    if (one === undefined || many === undefined) return String(value);
-    const n = typeof value === "number" ? value : Number(value);
-    return (n === 1 ? one : many).replace(/#/g, String(value));
-  });
-}
-
-/** Fill a template with live values. Unknown placeholders stay as typed so an admin sees the mistake. */
+/** Fill a template with live values (see src/lib/wording/render.ts for the rules). */
 export function renderCampaignMessage(template: string, values: MessageValues): string {
-  const withSections = template.replace(/\[([^[\]]*)\]/g, (_whole, inner: string) => {
-    const seen: Array<number | string | undefined> = [];
-    const filled = fillPlaceholders(inner, values, seen);
-    return seen.some(isZero) ? "" : filled;
-  });
-  return fillPlaceholders(withSections, values, []).replace(/\s{2,}/g, " ").trim();
+  return renderWording(template, values);
 }
 
 /** Placeholders in a template that this message doesn't offer. */
 export function unknownPlaceholders(key: CampaignMessageKey, template: string): string[] {
   const allowed = new Set(CAMPAIGN_MESSAGE_SPECS[key].placeholders);
-  const found = [...template.matchAll(/\{([a-z]+)(?:\|[^{}]*)?\}/gi)].map((m) => m[1]);
-  return [...new Set(found.filter((name) => !allowed.has(name)))];
+  return placeholdersIn(template).filter((name) => !allowed.has(name));
 }
 
 /** A stored value or form input as a full set of messages. Blank or missing fields use the default wording. */

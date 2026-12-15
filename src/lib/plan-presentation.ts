@@ -3,6 +3,8 @@
  * The approved layouts are the structure; they are not a second price list.
  */
 
+import { renderWording } from "@/lib/wording/render";
+
 export type FeatureKind = "int" | "bool" | "text";
 
 export const PLAN_FEATURE_META: Record<
@@ -130,42 +132,56 @@ export function presentFeature(key: string, row: PlanFeatureValue | undefined): 
   return { included: true, text: value.charAt(0).toUpperCase() + value.slice(1) };
 }
 
-const COUNT_LINE: Record<string, (count: number) => string> = {
-  "card.social_links.max": (count) => `${count} social ${count === 1 ? "link" : "links"}`,
-  "card.specialties.max": (count) => `${count} ${count === 1 ? "specialty" : "specialties"}`,
-  "card.portfolio_items.max": (count) => `${count} portfolio ${count === 1 ? "item" : "items"}`,
-  "card.shortlink.max": (count) => `${count} profile short ${count === 1 ? "link" : "links"}`,
-  "card.campaign_links.max": (count) => `${count} campaign ${count === 1 ? "link" : "links"}`,
-  "collaboration.proposals.max": (count) => `${count} ${count === 1 ? "proposal" : "proposals"} per window`,
-  "business.shortlist.max": (count) => `Shortlist of ${count}`,
-  "business.inquiry.max": (count) => `${count} ${count === 1 ? "inquiry" : "inquiries"} per month`,
-  "business.team_seats.max": (count) => `${count} team ${count === 1 ? "seat" : "seats"}`,
-  "card.campaign_pages.max": (count) => `Campaign Pages · ${count} live or scheduled`,
-  "card.campaign_pages.ai_copy.monthly": (count) => `${count} AI campaign ${count === 1 ? "draft" : "drafts"} a month`,
-  "card.campaign_pages.ai_image.monthly": (count) => `${count} AI campaign ${count === 1 ? "image" : "images"} a month`,
-  "business.campaign_pages.max": (count) => `Campaign Pages · ${count} live or scheduled`,
-  "business.campaign_pages.ai_copy.monthly": (count) => `${count} AI campaign ${count === 1 ? "draft" : "drafts"} a month`,
-  "business.campaign_pages.ai_image.monthly": (count) => `${count} AI campaign ${count === 1 ? "image" : "images"} a month`,
+/**
+ * Default wording of a plan card line for each count row. Admins change it in Admin > Plans > Wording; {count} is
+ * the saved limit and {count|one|many} picks the singular or plural form.
+ */
+export const PLAN_COUNT_LINE_DEFAULTS: Record<string, string> = {
+  "card.social_links.max": "{count|# social link|# social links}",
+  "card.specialties.max": "{count|# specialty|# specialties}",
+  "card.portfolio_items.max": "{count|# portfolio item|# portfolio items}",
+  "card.shortlink.max": "{count|# profile short link|# profile short links}",
+  "card.campaign_links.max": "{count|# campaign link|# campaign links}",
+  "collaboration.proposals.max": "{count|# proposal|# proposals} per window",
+  "business.shortlist.max": "Shortlist of {count}",
+  "business.inquiry.max": "{count|# inquiry|# inquiries} per month",
+  "business.team_seats.max": "{count|# team seat|# team seats}",
+  "card.campaign_pages.max": "Campaign Pages · {count} live or scheduled",
+  "card.campaign_pages.ai_copy.monthly": "{count|# AI campaign draft|# AI campaign drafts} a month",
+  "card.campaign_pages.ai_image.monthly": "{count|# AI campaign image|# AI campaign images} a month",
+  "business.campaign_pages.max": "Campaign Pages · {count} live or scheduled",
+  "business.campaign_pages.ai_copy.monthly": "{count|# AI campaign draft|# AI campaign drafts} a month",
+  "business.campaign_pages.ai_image.monthly": "{count|# AI campaign image|# AI campaign images} a month",
 };
 
-export function highlightLine(key: string, row: PlanFeatureValue | undefined): string | null {
+/** The default plan card line for a count row: the template above, or "{count} label". */
+export function planCountLineDefault(key: string): string | null {
+  const meta = PLAN_FEATURE_META[key];
+  if (!meta || meta.kind !== "int") return null;
+  return PLAN_COUNT_LINE_DEFAULTS[key] ?? `{count} ${meta.label.toLowerCase()}`;
+}
+
+/** Admin wording for plan card lines, by feature key. Missing keys use the defaults. */
+export type PlanLineWording = Record<string, string>;
+
+export function highlightLine(key: string, row: PlanFeatureValue | undefined, lines?: PlanLineWording): string | null {
   const cell = presentFeature(key, row);
   if (!cell.included) return null;
   const label = PLAN_FEATURE_META[key]?.label;
   if (!label) return null;
   if (cell.text === "Included") return label;
   if (/^\d+$/.test(cell.text)) {
-    const count = Number(cell.text);
-    return COUNT_LINE[key]?.(count) ?? `${count} ${label.toLowerCase()}`;
+    const template = lines?.[key] || planCountLineDefault(key) || `{count} ${label.toLowerCase()}`;
+    return renderWording(template, { count: Number(cell.text) });
   }
   return `${label}: ${cell.text}`;
 }
 
-export function highlightsFor(features: PlanFeatureValue[], keys: readonly string[], limit = 6): string[] {
+export function highlightsFor(features: PlanFeatureValue[], keys: readonly string[], limit = 6, wording?: PlanLineWording): string[] {
   const byKey = new Map(features.map((feature) => [feature.featureKey, feature]));
   const lines: string[] = [];
   for (const key of keys) {
-    const line = highlightLine(key, byKey.get(key));
+    const line = highlightLine(key, byKey.get(key), wording);
     if (!line) continue;
     lines.push(line);
     if (lines.length >= limit) break;
@@ -179,10 +195,11 @@ export function cardHighlights(
   index: number,
   keys: readonly string[],
   limit = 6,
+  wording?: PlanLineWording,
 ): string[] {
-  const lines = highlightsFor(plans[index]?.features ?? [], keys, 24);
+  const lines = highlightsFor(plans[index]?.features ?? [], keys, 24, wording);
   if (index <= 0) return lines.slice(0, limit);
-  const previous = highlightsFor(plans[index - 1]?.features ?? [], keys, 24);
+  const previous = highlightsFor(plans[index - 1]?.features ?? [], keys, 24, wording);
   const added = lines.filter((line) => !previous.includes(line));
   if (!added.length) return lines.slice(0, limit);
   const coversPrevious = previous.every((line) => lines.includes(line));

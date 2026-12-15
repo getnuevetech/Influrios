@@ -1,0 +1,226 @@
+/**
+ * Every member-facing sentence that shows a number an admin can change (plan limits, allowances, days), with its
+ * default wording. Admins edit them in Admin > Plans > Wording; the numbers always come from the live settings.
+ * Campaign Pages wording lives with its own settings (src/lib/campaign-pages/messages.ts).
+ */
+import { PLAN_FEATURE_META, planCountLineDefault } from "@/lib/plan-presentation";
+import { placeholdersIn } from "@/lib/wording/render";
+
+export type WordingArea = "plans" | "limits" | "marketing";
+
+export type WordingSpec = {
+  area: WordingArea;
+  label: string;
+  where: string;
+  placeholders: string[];
+  default: string;
+  max: number;
+};
+
+export const WORDING_AREAS: Record<WordingArea, { title: string; intro: string }> = {
+  plans: {
+    title: "Plan card lines",
+    intro: "The short lines on plan cards in Pricing, Billing and Business plans, one per count row. {count} is the plan's saved limit.",
+  },
+  limits: {
+    title: "Usage and limit messages",
+    intro: "What members see about how much of their plan they have used, and the message when they reach a limit.",
+  },
+  marketing: {
+    title: "Landing pages",
+    intro: "Lines on the marketing landing pages that show the temporary account days set in Marketing settings.",
+  },
+};
+
+const UPGRADE_NOTE = "{upgrade} is the upgrade sentence, or nothing when there is no higher plan.";
+
+const LIMIT_SPECS: Record<string, Omit<WordingSpec, "area" | "max"> & { max?: number }> = {
+  "business.briefs.usage": {
+    label: "Campaign briefs used",
+    where: "Business > Collaboration, above the requests",
+    placeholders: ["used", "limit"],
+    default: "{used} of {limit} open campaign briefs",
+  },
+  "business.briefs.full": {
+    label: "Campaign briefs: limit reached",
+    where: "When a business creates a brief at its plan limit",
+    placeholders: ["limit"],
+    default: "This plan allows {limit|# open campaign brief|# open campaign briefs} at once. Close one or upgrade from Billing & Plans.",
+  },
+  "business.openings.usage": {
+    label: "Requests published",
+    where: "Business > Collaboration, above the requests",
+    placeholders: ["used", "limit"],
+    default: "{used} of {limit} requests published this month",
+  },
+  "business.openings.full": {
+    label: "Requests: limit reached",
+    where: "When a business publishes a request past its monthly limit",
+    placeholders: ["limit"],
+    default: "This plan allows {limit|# published request|# published requests} a month. Upgrade from Billing & Plans for more.",
+  },
+  "business.shortlist.full": {
+    label: "Shortlist: limit reached",
+    where: "When a business adds to a full shortlist",
+    placeholders: ["limit"],
+    default: "Shortlist limit reached ({limit}). Upgrade Business Pro for larger lists.",
+  },
+  "business.inquiries.full": {
+    label: "Inquiries: limit reached",
+    where: "When a business sends an inquiry past its monthly limit",
+    placeholders: ["limit"],
+    default: "Monthly inquiry limit reached ({limit}). Upgrade for higher limits.",
+  },
+  "peer.usage": {
+    label: "Paired collaborations used",
+    where: "New paired collaboration page",
+    placeholders: ["used", "limit"],
+    default: "{used} of {limit} paired collaborations in use on your plan.",
+  },
+  "peer.full": {
+    label: "Paired collaborations: limit reached",
+    where: "When an influencer sets up a paired collaboration at the limit",
+    placeholders: ["limit"],
+    default: "Your plan allows {limit|# paired collaboration|# paired collaborations} at once. Finish one or upgrade from Billing.",
+  },
+  "applications.usage": {
+    label: "Applications used",
+    where: "Influencer opportunities page",
+    placeholders: ["used", "limit"],
+    default: "{used} of {limit} applications used this month",
+  },
+  "applications.full": {
+    label: "Applications: limit reached",
+    where: "When an influencer applies past the monthly limit",
+    placeholders: ["limit"],
+    default: "You've used {limit} of {limit} applications this month. Upgrade from Billing for more, or wait until next month.",
+  },
+  "proposals.usage": {
+    label: "Proposals left",
+    where: "Propose a collaboration page",
+    placeholders: ["left", "limit", "days", "name"],
+    default: "{left} of {limit} proposals left in the last {days} days for {name}.",
+  },
+  "proposals.full": {
+    label: "Proposals: limit reached",
+    where: "When a profile sends a proposal past the limit. " + UPGRADE_NOTE,
+    placeholders: ["limit", "days", "feature", "upgrade"],
+    default: "This profile has used {limit} of {limit} proposals in the last {days} days ({feature}).{upgrade}",
+  },
+  "card.social.full": {
+    label: "Card social links: limit reached",
+    where: "Card editor, adding a social link past the limit. " + UPGRADE_NOTE,
+    placeholders: ["limit", "upgrade"],
+    default: "card.social_links.max limit {limit}.{upgrade} This plan includes {limit|# social link|# social links}.",
+  },
+  "card.specialties.full": {
+    label: "Card specialties: limit reached",
+    where: "Card editor, choosing too many specialties. " + UPGRADE_NOTE,
+    placeholders: ["limit", "upgrade"],
+    default: "This card includes {limit|# specialty|# specialties}.{upgrade}",
+  },
+  "card.campaignLinks.about": {
+    label: "Campaign links: explanation",
+    where: "Links page, Campaign links section",
+    placeholders: ["host", "limit"],
+    default:
+      "A campaign link is https://{host}/your-code and keeps its own destination. Visits are counted on this short link. This plan allows {limit|# campaign link|# campaign links}. That number is a plan feature, separate from the profile short link.",
+    max: 600,
+  },
+  "card.campaignLinks.full": {
+    label: "Campaign links: all in use",
+    where: "Links page, when every campaign link is used",
+    placeholders: ["limit"],
+    default: "All {limit|# campaign link|# campaign links} on this plan are in use.",
+  },
+  "dispute.evidence": {
+    label: "Dispute evidence count",
+    where: "Problem panel on a collaboration",
+    placeholders: ["used", "limit"],
+    default: "evidence {used} of {limit}",
+  },
+};
+
+const MARKETING_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
+  "marketing.temporaryAccount": {
+    label: "Temporary account length",
+    where: "Get your card and Collab ideas pages",
+    placeholders: ["days"],
+    default: "Your temporary account lasts {days} days.",
+  },
+  "marketing.briefKept": {
+    label: "Brief kept for",
+    where: "Campaign brief page, before email verification",
+    placeholders: ["days"],
+    default: "Verify your email before submitting. We keep your brief for {days} days.",
+  },
+};
+
+function planSpecs(): Record<string, WordingSpec> {
+  const out: Record<string, WordingSpec> = {};
+  for (const [key, meta] of Object.entries(PLAN_FEATURE_META)) {
+    const fallback = planCountLineDefault(key);
+    if (!fallback) continue;
+    out[`plan.${key}`] = { area: "plans", label: meta.label, where: key.startsWith("business.") ? "Business plan cards" : "Influencer plan cards", placeholders: ["count"], default: fallback, max: 160 };
+  }
+  return out;
+}
+
+export const WORDING_SPECS: Record<string, WordingSpec> = {
+  ...planSpecs(),
+  ...Object.fromEntries(Object.entries(LIMIT_SPECS).map(([key, spec]) => [key, { area: "limits" as const, max: 300, ...spec }])),
+  ...Object.fromEntries(Object.entries(MARKETING_SPECS).map(([key, spec]) => [key, { area: "marketing" as const, max: 300, ...spec }])),
+};
+
+export const WORDING_KEYS = Object.keys(WORDING_SPECS);
+
+export type Wording = Record<string, string>;
+
+export function wordingDefaults(): Wording {
+  return Object.fromEntries(WORDING_KEYS.map((key) => [key, WORDING_SPECS[key].default]));
+}
+
+/** Stored rows over the defaults. Unknown keys and blank text are ignored. */
+export function mergeWording(rows: { key: string; text: string }[]): Wording {
+  const out = wordingDefaults();
+  for (const row of rows) {
+    const text = row.text.replace(/\s+/g, " ").trim();
+    if (WORDING_SPECS[row.key] && text) out[row.key] = text.slice(0, WORDING_SPECS[row.key].max);
+  }
+  return out;
+}
+
+/** Check one area's admin input. Blank fields go back to the default. Unknown placeholders are refused. */
+export function checkWordingInput(
+  area: WordingArea,
+  input: Record<string, unknown>,
+): { ok: true; values: Record<string, string> } | { ok: false; error: string } {
+  const values: Record<string, string> = {};
+  for (const key of WORDING_KEYS) {
+    const spec = WORDING_SPECS[key];
+    if (spec.area !== area) continue;
+    const text = String(input[key] ?? "").replace(/\s+/g, " ").trim().slice(0, spec.max);
+    const bad = placeholdersIn(text).filter((name) => !spec.placeholders.includes(name));
+    if (bad.length) {
+      return {
+        ok: false,
+        error: `"${spec.label}" uses ${bad.map((b) => `{${b}}`).join(", ")}, which it can't fill. Use ${spec.placeholders.map((p) => `{${p}}`).join(", ")}.`,
+      };
+    }
+    values[key] = text && text !== spec.default ? text : "";
+  }
+  return { ok: true, values };
+}
+
+/** Sample numbers for the admin preview. */
+export const WORDING_SAMPLE: Record<string, number | string> = {
+  count: 3,
+  used: 2,
+  limit: 3,
+  left: 1,
+  days: 30,
+  name: "Maya",
+  feature: "collaboration.proposals.max",
+  upgrade: " Upgrade to Pro to raise collaboration.proposals.max.",
+  host: "inflr.me",
+};

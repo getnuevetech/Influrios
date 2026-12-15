@@ -4,6 +4,8 @@ import { actionStartPeerCollaboration } from "@/app/collaboration/peer/actions";
 import { getAccountSession } from "@/lib/accounts";
 import { peerAllowanceFor, peerMoney, previewPeerCollaboration } from "@/lib/peer-collaboration";
 import { prisma } from "@/lib/db";
+import { renderWording } from "@/lib/wording/render";
+import { getWording } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Set up the collaboration" };
@@ -25,6 +27,7 @@ export default async function NewPeerCollaborationPage({ searchParams }: Props) 
   if (preview.ok && preview.existingId) redirect(`/collaboration/peer/${preview.existingId}`);
   const mine = await prisma.creator.findUnique({ where: { userId: account.id }, select: { slug: true } }).catch(() => null);
   const allowance = mine ? await peerAllowanceFor(mine.slug).catch(() => null) : null;
+  const wording = await getWording();
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -43,7 +46,7 @@ export default async function NewPeerCollaborationPage({ searchParams }: Props) 
         <p className="text-xs font-semibold text-muted" data-plan-allowance="peer">
           {allowance.limit <= 0
             ? "Paired collaborations are not included on your plan."
-            : `${Math.min(allowance.used, allowance.limit)} of ${allowance.limit} paired collaborations in use on your plan.`}{" "}
+            : renderWording(wording["peer.usage"], { used: Math.min(allowance.used, allowance.limit), limit: allowance.limit })}{" "}
           {allowance.used >= allowance.limit ? (
             <Link href="/billing" className="text-violet hover:underline">
               See plans

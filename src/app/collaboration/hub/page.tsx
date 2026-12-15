@@ -18,6 +18,7 @@ import {
   listSavedListings,
 } from "@/lib/marketplace-listings";
 import { listTeamProposalsForCreator } from "@/lib/team-proposal";
+import { wordingText } from "@/lib/wording/store";
 
 export const dynamic = "force-dynamic";
 
@@ -233,7 +234,13 @@ export default async function CollaborationHubPage({ searchParams }: Props) {
   ].slice(0, 12);
   const budgets = [...new Set(requests.map((item) => item.budget.trim()).filter(Boolean))].slice(0, 12);
   const tab = params.type === "campaigns" || params.type === "openings" ? params.type : params.tab;
-  const applicationAllowance = await applicationAllowanceFor(draft.slug).catch(() => null);
+  const applicationLimit = await applicationAllowanceFor(draft.slug).catch(() => null);
+  const applicationAllowance = applicationLimit
+    ? {
+        ...applicationLimit,
+        text: await wordingText("applications.usage", { used: Math.min(applicationLimit.used, applicationLimit.limit), limit: applicationLimit.limit }),
+      }
+    : null;
 
   return (
     <CreatorOpportunities

@@ -13,6 +13,7 @@ import {
   type CreatorOpportunity,
   type MatchBreakdown,
 } from "@/lib/matching";
+import { wordingText } from "@/lib/wording/store";
 
 export const MARKETPLACE_APPLICATION_STATUSES = [
   "REQUESTED",
@@ -250,7 +251,7 @@ export async function assertOpeningAllowance(workspaceId: string, now = new Date
   if (!allowance) return;
   if (allowance.limit <= 0) throw new Error("Publishing requests is not included on this plan. Upgrade from Billing & Plans.");
   if (allowance.used >= allowance.limit) {
-    throw new Error(`This plan allows ${allowance.limit} published ${allowance.limit === 1 ? "request" : "requests"} a month. Upgrade from Billing & Plans for more.`);
+    throw new Error(await wordingText("business.openings.full", { limit: allowance.limit }));
   }
 }
 
@@ -508,7 +509,7 @@ export async function assertApplicationAllowance(fromSlug: string, now = new Dat
     where: { fromSlug, createdAt: { gte: monthStartUtc(now) } },
   });
   if (used >= limit) {
-    throw new Error(`You've used ${limit} of ${limit} applications this month. Upgrade from Billing for more, or wait until next month.`);
+    throw new Error(await wordingText("applications.full", { limit }));
   }
 }
 

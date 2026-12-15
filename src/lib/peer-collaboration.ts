@@ -23,6 +23,7 @@ import {
   type PeerCollaborationSettings,
   type PeerFeeLine,
 } from "@/lib/peer-collaboration-pricing";
+import { wordingText } from "@/lib/wording/store";
 
 export const PEER_SETTINGS_KEY = "peer.collaboration";
 /** Paired collaborations are valued and charged in one currency for every member. */
@@ -123,7 +124,7 @@ export async function startPeerCollaboration(input: {
       error:
         allowance.limit <= 0
           ? "Paired collaborations are not included on your plan. Upgrade from Billing to set one up."
-          : `Your plan allows ${allowance.limit} paired ${allowance.limit === 1 ? "collaboration" : "collaborations"} at once. Finish one or upgrade from Billing.`,
+          : await wordingText("peer.full", { limit: allowance.limit }),
     };
   }
   const proposed = input.proposedSplit?.length ? input.proposedSplit : null;

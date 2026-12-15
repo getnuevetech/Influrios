@@ -8,6 +8,8 @@ export type ProblemDispute = {
   openedByYou: boolean;
   evidenceUsed: number;
   evidenceLimit: number;
+  /** "evidence 1 of 5" in the admin's wording (Admin > Plans > Wording). */
+  evidenceText?: string;
   notes: { author: string; body: string; url: string | null; at: string }[];
 };
 
@@ -56,8 +58,8 @@ export function ProblemPanel({
               {dispute.milestoneTitle} · {dispute.reason}
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
-              {STATUS_LABEL[dispute.status] ?? dispute.status} · opened by {dispute.openedByYou ? "you" : "the other party"} · evidence{" "}
-              {dispute.evidenceUsed} of {dispute.evidenceLimit}
+              {STATUS_LABEL[dispute.status] ?? dispute.status} · opened by {dispute.openedByYou ? "you" : "the other party"} ·{" "}
+              {dispute.evidenceText ?? `evidence ${dispute.evidenceUsed} of ${dispute.evidenceLimit}`}
             </p>
             {dispute.notes.length > 0 ? (
               <ul className="mt-3 space-y-2 text-sm">
