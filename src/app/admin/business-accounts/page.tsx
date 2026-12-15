@@ -91,6 +91,7 @@ export default async function AdminBusinessAccountsPage({
       planOptions={businessPlans.length ? businessPlans : FALLBACK_PLANS}
       roleOptions={["BUSINESS", "AGENCY"]}
       canEdit={canEdit}
+      canExport={hasPermission(session, "accounts.export")}
       initialEditing={params.mode === "edit"}
       flash={{ saved: params.saved, error: params.error, reset: params.reset }}
       policy={{

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminPage } from "@/app/admin/guard";
+import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { loadAccountTable, type AccountsTab } from "@/lib/admin-accounts";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,9 @@ function parseTab(raw: string | null): AccountsTab {
 }
 
 export async function GET(request: Request) {
-  await requireAdminPage("accounts");
+  const session = await getAdminSession();
+  if (!session) return NextResponse.json({ error: "Admin sign-in required." }, { status: 401 });
+  if (!hasPermission(session, "accounts.export")) return NextResponse.json({ error: "Not allowed." }, { status: 403 });
   const url = new URL(request.url);
   const tab = parseTab(url.searchParams.get("tab"));
   const q = url.searchParams.get("q") || undefined;

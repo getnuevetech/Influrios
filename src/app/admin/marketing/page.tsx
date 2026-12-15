@@ -20,7 +20,7 @@ const STEPS = [
 
 export default async function AdminMarketingPage({ searchParams }: { searchParams: Promise<{ days?: string; swept?: string }> }) {
   const session = await requireAdminPage("marketing");
-  const canEdit = hasPermission(session, "marketing.edit");
+  const canSweep = hasPermission(session, "marketing.accounts");
   const params = await searchParams;
   const days = [7, 30, 90].includes(Number(params.days)) ? Number(params.days) : 30;
   const since = new Date(Date.now() - days * 86_400_000);
@@ -131,7 +131,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           <p className="mt-2 text-sm text-muted">No saved Cards in this period.</p>
         )}
       </section>
-      {canEdit ? (
+      {canSweep ? (
         <form action={actionRunMarketingSweep}>
           <button type="submit" className="btn-secondary">Run the marketing sweep now</button>
           <p className="mt-1 text-xs text-muted">It also runs with the other background sweeps.</p>

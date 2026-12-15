@@ -30,6 +30,9 @@ type OverrideRow = {
 
 export function BillingActivity({
   canEdit,
+  canConfirmCharges = false,
+  canPauseCodes = false,
+  canSyncPrices = false,
   stripeMode,
   gateways = [],
   portalOn,
@@ -45,6 +48,12 @@ export function BillingActivity({
   lastWebhookAt,
 }: {
   canEdit: boolean;
+  /** Confirming a plan payment turns the plan on: billing.confirm_charges. */
+  canConfirmCharges?: boolean;
+  /** Pausing an annual code is a discount code change: discounts.manage. */
+  canPauseCodes?: boolean;
+  /** Creating gateway prices follows Plans & features: plans.edit. */
+  canSyncPrices?: boolean;
   stripeMode: "sandbox" | "live" | "demo" | "rejected";
   gateways?: { name: string; mode: string }[];
   portalOn: boolean;
@@ -242,7 +251,7 @@ export function BillingActivity({
             </div>
           </dl>
           {copied ? <p className="text-xs font-semibold text-emerald-700">Copied.</p> : null}
-          {open.canConfirm && canEdit ? (
+          {open.canConfirm && canConfirmCharges ? (
             <form action={actionConfirmPlanCharge} className="mt-4 rounded-xl border border-[#E4EBFF] p-3 text-sm">
               <p className="text-muted">Not confirmed yet. Ask {open.gateway} now whether it was paid; a paid one is captured and the plan applied.</p>
               <button type="submit" name="chargeId" value={open.id.replace(/^charge_/, "")} className="btn-secondary mt-2 !py-2 text-sm">
@@ -317,7 +326,7 @@ export function BillingActivity({
                   {unpricedAnnualCodes.map((code) => (
                     <li key={code.id} className="flex flex-wrap items-center justify-between gap-2">
                       <span>{code.code} applies to {code.planName} yearly, which has no yearly price yet.</span>
-                      {canEdit ? (
+                      {canPauseCodes ? (
                         <form action={actionPauseAnnualCode}>
                           <button type="submit" name="offerId" value={code.id} className="rounded-full border border-amber-400 px-3 py-1 text-xs font-semibold">
                             Pause code
@@ -339,7 +348,7 @@ export function BillingActivity({
                 </li>
               ))}
             </ul>
-            {canEdit ? (
+            {canSyncPrices ? (
               <form action={actionSyncPlanPrices}>
                 <button type="submit" className="btn-secondary w-fit !py-2 text-sm">
                   Check Stripe prices now

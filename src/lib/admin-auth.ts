@@ -30,8 +30,6 @@ export const ADMIN_PERMISSIONS = [
   "plans.edit",
   "taxonomy.view",
   "taxonomy.edit",
-  "payments.view",
-  "payments.manage",
   "trust.view",
   "trust.mediate",
   "agency.view",
@@ -104,6 +102,15 @@ export const ADMIN_PERMISSIONS = [
   "contracts.void",
   "contracts.delete",
   "access.security",
+  "access.audit",
+  "campaign_pages.view",
+  "campaign_pages.review",
+  "campaign_pages.manage",
+  "marketing.accounts",
+  "accounts.export",
+  "accounts.cleanup",
+  "kyc.documents",
+  "billing.confirm_charges",
 ] as const;
 
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -116,7 +123,6 @@ export type AdminModule =
   | "billing"
   | "plans"
   | "taxonomy"
-  | "payments"
   | "trust"
   | "agency"
   | "commerce"
@@ -148,7 +154,8 @@ export type AdminModule =
   | "payouts"
   | "support"
   | "wallet"
-  | "marketing";
+  | "marketing"
+  | "campaign_pages";
 
 export const ADMIN_PERMISSION_GROUPS: {
   module: AdminModule;
@@ -201,7 +208,8 @@ export const ADMIN_PERMISSION_GROUPS: {
     description: "Plan catalog and checkout session history",
     permissions: [
       { id: "billing.view", label: "View billing", hint: "Open billing ops console" },
-      { id: "billing.edit", label: "Edit billing settings", hint: "Billing switches, Stripe checks and the price list" },
+      { id: "billing.edit", label: "Edit billing settings", hint: "Billing switches, Stripe checks, the price list and marking a bought campaign page refunded" },
+      { id: "billing.confirm_charges", label: "Confirm plan payments", hint: "Confirm a plan payment by hand or check it with the gateway, which turns the paid plan on" },
     ],
   },
   {
@@ -295,6 +303,8 @@ export const ADMIN_PERMISSION_GROUPS: {
         label: "Edit accounts",
         hint: "Suspend, change role or plan, and update account policy",
       },
+      { id: "accounts.export", label: "Export accounts", hint: "Download the accounts CSV with members' personal details" },
+      { id: "accounts.cleanup", label: "Test data clean-up", hint: "Open Test data clean-up and bulk delete test accounts" },
     ],
   },
   {
@@ -416,6 +426,7 @@ export const ADMIN_PERMISSION_GROUPS: {
       { id: "access.manage_roles", label: "Manage roles", hint: "Create access levels / permission sets" },
       { id: "access.manage_users", label: "Manage users", hint: "Invite admins, set roles, enable/disable" },
       { id: "access.security", label: "Sign-in security", hint: "Turn the admin sign-in code on or off and reset an admin's authenticator" },
+      { id: "access.audit", label: "Admin activity", hint: "Read the admin activity log and the recent activity on the admin home page" },
     ],
   },
   {
@@ -486,12 +497,13 @@ export const ADMIN_PERMISSION_GROUPS: {
     label: "KYC",
     description: "Identity verification for influencer payouts",
     permissions: [
-      { id: "kyc.view", label: "View KYC", hint: "Open KYC settings and submissions" },
+      { id: "kyc.view", label: "View KYC", hint: "Open KYC settings, statuses and submissions (not the uploaded files)" },
+      { id: "kyc.documents", label: "Open KYC documents", hint: "Open uploaded ID, selfie and business documents" },
       { id: "kyc.review", label: "Review KYC", hint: "Approve or reject KYC, set requirements, override document and name checks" },
       {
         id: "kyc.sanctions_override",
         label: "Override sanctions matches",
-        hint: "Clear or confirm a possible sanctions match so payouts can go ahead or stay stopped",
+        hint: "Clear or confirm a possible sanctions match so payouts can go ahead or stay stopped. The reviewer also needs Open KYC documents",
       },
     ],
   },
@@ -543,10 +555,21 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "marketing",
     label: "Marketing",
-    description: "Marketing landing pages, temporary accounts and their reminder emails",
+    description: "Marketing landing pages, tracked links, traffic, temporary and demo accounts and their emails",
     permissions: [
-      { id: "marketing.view", label: "View marketing", hint: "Funnel, temporary accounts and emails" },
-      { id: "marketing.edit", label: "Edit marketing", hint: "Switches, retention days, offers, disable and delete temporary accounts" },
+      { id: "marketing.view", label: "View marketing", hint: "Funnel, traffic, intake pages, temporary accounts and emails" },
+      { id: "marketing.edit", label: "Edit marketing", hint: "Page copy, switches, retention days, offers, emails, tracked links and channels" },
+      { id: "marketing.accounts", label: "Manage marketing accounts", hint: "Disable and delete temporary accounts, run the clean-up, and add, change or delete demo accounts" },
+    ],
+  },
+  {
+    module: "campaign_pages",
+    label: "Campaign pages",
+    description: "Member campaign pages: review queue, takedowns, limits and blocked links",
+    permissions: [
+      { id: "campaign_pages.view", label: "View campaign pages", hint: "Open campaign page settings, the page list and purchases" },
+      { id: "campaign_pages.review", label: "Review campaign pages", hint: "Approve, reject and take down member pages" },
+      { id: "campaign_pages.manage", label: "Manage campaign pages", hint: "Master switch, review rule, page and image limits, blocked button links" },
     ],
   },
 ];
@@ -615,14 +638,16 @@ const LEGACY_PERMISSION_MAP: Record<string, AdminPermission[]> = {
   ],
   intelligence: ["intelligence.view", "intelligence.export", "intelligence.edit"],
   billing: ["billing.view"],
-  payments: ["payments.view", "payments.manage"],
   trust: ["trust.view", "trust.mediate"],
   agency: ["agency.view", "agency.manage"],
   commerce: ["commerce.view", "commerce.manage"],
   access: ["access.manage_roles", "access.manage_users"],
 };
 
-const DEFAULT_ROLES: AdminRole[] = [
+/** Every view permission. Sensitive reads (KYC files, accounts export, admin activity) are their own permissions. */
+const READ_ONLY_PERMISSIONS: AdminPermission[] = ADMIN_PERMISSIONS.filter((permission) => permission.endsWith(".view"));
+
+export const DEFAULT_ROLES: AdminRole[] = [
   {
     id: "role_super",
     name: "Super Admin",
@@ -657,7 +682,7 @@ const DEFAULT_ROLES: AdminRole[] = [
   {
     id: "role_ops",
     name: "Ops Admin",
-    description: "Matching, intelligence, payments, trust, and agency (no billing/access).",
+    description: "Matching, intelligence, marketplace money, trust, KYC, support, agency and the campaign page review queue (no billing/access).",
     permissions: [
       "matching.view",
       "matching.manage_optins",
@@ -666,8 +691,6 @@ const DEFAULT_ROLES: AdminRole[] = [
       "intelligence.view",
       "intelligence.export",
       "intelligence.edit",
-      "payments.view",
-      "payments.manage",
       "trust.view",
       "trust.mediate",
       "agency.view",
@@ -705,20 +728,34 @@ const DEFAULT_ROLES: AdminRole[] = [
       "support.reply",
       "kyc.view",
       "kyc.review",
+      "kyc.documents",
       "tax.view",
       "tax.edit",
       "discounts.view",
       "discounts.manage",
       "payouts.view",
       "payouts.release",
+      "campaign_pages.view",
+      "campaign_pages.review",
     ],
     system: true,
   },
   {
     id: "role_billing",
     name: "Billing Admin",
-    description: "Billing catalog, checkout sessions, and country payment gateways.",
-    permissions: ["billing.view", "gateways.view", "gateways.edit", "billing.edit", "search.view", "search.edit", "discounts.view"],
+    description: "Plans and prices, billing activity and plan payments, and country payment gateways.",
+    permissions: [
+      "billing.view",
+      "billing.edit",
+      "billing.confirm_charges",
+      "plans.view",
+      "plans.edit",
+      "gateways.view",
+      "gateways.edit",
+      "search.view",
+      "search.edit",
+      "discounts.view",
+    ],
     system: true,
   },
   {
@@ -726,8 +763,6 @@ const DEFAULT_ROLES: AdminRole[] = [
     name: "Payments Admin",
     description: "Marketplace ledger and payment gateways.",
     permissions: [
-      "payments.view",
-      "payments.manage",
       "gateways.view",
       "gateways.edit",
       "marketplace.view",
@@ -739,6 +774,7 @@ const DEFAULT_ROLES: AdminRole[] = [
       "payouts.release",
       "kyc.view",
       "kyc.review",
+      "kyc.documents",
       "tax.view",
       "tax.edit",
       "discounts.view",
@@ -746,6 +782,7 @@ const DEFAULT_ROLES: AdminRole[] = [
       "search.view",
       "search.edit",
       "billing.edit",
+      "billing.confirm_charges",
     ],
     system: true,
   },
@@ -769,6 +806,7 @@ const DEFAULT_ROLES: AdminRole[] = [
       "trust.view",
       "kyc.view",
       "kyc.review",
+      "kyc.documents",
       "tax.view",
       "tax.edit",
       "discounts.view",
@@ -785,10 +823,62 @@ const DEFAULT_ROLES: AdminRole[] = [
     system: true,
   },
   {
+    id: "role_marketing",
+    name: "Marketing Admin",
+    description: "Marketing pages, traffic and links, campaign pages, landing pages, homepage, short links and referrals.",
+    permissions: [
+      "marketing.view",
+      "marketing.edit",
+      "marketing.accounts",
+      "campaign_pages.view",
+      "campaign_pages.review",
+      "campaign_pages.manage",
+      "landing.view",
+      "landing.edit",
+      "homepage.view",
+      "homepage.edit",
+      "shortlinks.view",
+      "shortlinks.edit",
+      "referrals.view",
+      "referrals.edit",
+      "invitations.view",
+    ],
+    system: true,
+  },
+  {
+    id: "role_support",
+    name: "Support Admin",
+    description: "Support tickets, with read access to accounts, KYC status, contracts and proposals.",
+    permissions: [
+      "support.view",
+      "support.reply",
+      "accounts.view",
+      "kyc.view",
+      "contracts.view",
+      "collaborations.view",
+    ],
+    system: true,
+  },
+  {
+    id: "role_contracts",
+    name: "Contracts Admin",
+    description: "Agreements, templates, contract messages, amendments and voiding (not deleting drafts).",
+    permissions: [
+      "contracts.view",
+      "contracts.templates",
+      "contracts.message",
+      "contracts.manage",
+      "contracts.void",
+      "collaborations.view",
+      "signing.view",
+    ],
+    system: true,
+  },
+  {
     id: "role_readonly",
-    name: "Read-only Admin",
-    description: "View site content settings only, no edits.",
-    permissions: ["banners.view", "cards.view", "homepage.view", "landing.view", "faq.view", "site_stats.view", "wallet.view"],
+    name: "Read-only (all areas)",
+    description: "Can open every admin area without changing anything. KYC documents, the accounts export and admin activity stay separate.",
+    permissions: READ_ONLY_PERMISSIONS,
     system: true,
   },
 ];
@@ -1182,7 +1272,9 @@ export async function loginAdmin(email: string, password: string): Promise<
   if (!user || !verifyPassword(password, user.passwordSalt, user.passwordHash)) {
     return { ok: false, error: "Invalid email or password" };
   }
-  const role = store.roles.find((r) => r.id === user.roleId) ?? DEFAULT_ROLES[0];
+  // A missing role never falls back to another role's permissions.
+  const role = store.roles.find((r) => r.id === user.roleId);
+  if (!role) return { ok: false, error: "This admin has no access level. Ask a Super Admin to set one." };
   const session: AdminSession = {
     userId: user.id,
     email: user.email,
@@ -1206,7 +1298,8 @@ export async function adminSessionTokenFor(userId: string, permissionVersion: nu
   const store = await ensureStore();
   const user = store.users.find((u) => u.id === userId && u.active);
   if (!user || user.permissionVersion !== permissionVersion) return null;
-  const role = store.roles.find((r) => r.id === user.roleId) ?? DEFAULT_ROLES[0];
+  const role = store.roles.find((r) => r.id === user.roleId);
+  if (!role) return null;
   const session: AdminSession = {
     userId: user.id,
     email: user.email,
@@ -1265,6 +1358,13 @@ export function hasPermission(
   permission: AdminPermission,
 ): boolean {
   return Boolean(session?.permissions.includes(permission));
+}
+
+/** Access levels and Admin users: any access permission except reading the activity log. */
+export const ACCESS_ADMIN_PERMISSIONS: AdminPermission[] = ["access.manage_roles", "access.manage_users", "access.security"];
+
+export function canOpenAccessAdmin(session: AdminSession | null | undefined): boolean {
+  return ACCESS_ADMIN_PERMISSIONS.some((permission) => hasPermission(session, permission));
 }
 
 export function canAccessModule(

@@ -131,6 +131,7 @@ export default async function AdminAccountsPage({
       planOptions={planOptions}
       roleOptions={roleOptions}
       canEdit={canEdit}
+      canExport={hasPermission(session, "accounts.export")}
       initialEditing={params.mode === "edit"}
       flash={{ saved: params.saved, error: params.error, reset: params.reset }}
       policy={{
