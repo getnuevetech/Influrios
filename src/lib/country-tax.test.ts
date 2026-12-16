@@ -527,7 +527,7 @@ describe("saved tax rule identity", () => {
     assert.match(action, /policyId/);
     assert.equal(client.includes("COUNTRY_TAX_FIELDS.appliesTo"), false);
     assert.match(client, /COUNTRY_TAX_FIELDS\.productOrCharge/);
-    assert.match(client, /actionDeleteTaxRule/);
+    assert.match(client, /actionSaveCountryTaxRules/);
     assert.match(client, /fixed inset-0 z-50 flex items-center justify-center/);
     assert.match(client, /Edit tax rule/);
     assert.match(client, /Add tax rule/);
@@ -629,8 +629,8 @@ describe("saved tax rule identity", () => {
     const page = readFileSync("src/app/admin/payment-settings/page.tsx", "utf8");
     const settings = readFileSync("src/lib/tax-settings.ts", "utf8");
     assert.equal(client.includes("unlinked"), false);
-    assert.match(client, /actionDeleteTaxRule/);
-    assert.match(client, /COUNTRY_TAX_FIELDS\.confirmDelete/);
+    assert.match(client, /actionSaveCountryTaxRules/);
+    assert.match(client, /Delete country tax/);
     assert.match(client, /canEdit \? <button/);
     const actionBody = sourceOf(action, "export async function actionDeleteTaxRule");
     assert.match(actionBody, /hasPermission\(session, "tax\.edit"\)/);
