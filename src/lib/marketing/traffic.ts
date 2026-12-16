@@ -123,6 +123,36 @@ export function decodeTouch(value: string | null | undefined): (Touch & { page: 
 }
 
 // ---------------------------------------------------------------------------
+// Landing page cookie
+// ---------------------------------------------------------------------------
+
+/**
+ * The landing page of each funnel this browser last visited, so a later save or signup counts for the admin-made
+ * page it came through: "card.{id}|influencer." (an empty id is the built-in page). Holds page ids only.
+ */
+export const LANDING_COOKIE = "influrios_mkt_lp";
+export const LANDING_COOKIE_DAYS = 30;
+
+const PAGE_ID = /^[a-z0-9]{0,40}$/;
+
+export function decodeLandingCookie(value: string | null | undefined): Partial<Record<TrafficPage, string>> {
+  const out: Partial<Record<TrafficPage, string>> = {};
+  if (!value || value.length > 400) return out;
+  for (const part of value.split("|")) {
+    const [funnel, id = ""] = part.split(".");
+    if (trafficPage(funnel) && PAGE_ID.test(id)) out[funnel as TrafficPage] = id;
+  }
+  return out;
+}
+
+export function encodeLandingCookie(current: Partial<Record<TrafficPage, string>>, funnel: TrafficPage, pageId: string) {
+  const next = { ...current, [funnel]: PAGE_ID.test(pageId) ? pageId : "" };
+  return Object.entries(next)
+    .map(([key, id]) => `${key}.${id}`)
+    .join("|");
+}
+
+// ---------------------------------------------------------------------------
 // Tracked links
 // ---------------------------------------------------------------------------
 
@@ -139,12 +169,13 @@ export function randomLinkCode(random: () => number = Math.random) {
   return out;
 }
 
-export function trackedPath(input: { page: TrafficPage; source: string; medium: string; campaign: string }) {
+/** `path` opens an admin-made landing page ("/{slug}") instead of the funnel's built-in page. */
+export function trackedPath(input: { page: TrafficPage; source: string; medium: string; campaign: string; path?: string }) {
   const page = trafficPage(input.page);
   const params = new URLSearchParams({ utm_source: input.source });
   if (input.medium) params.set("utm_medium", input.medium);
   if (input.campaign) params.set("utm_campaign", input.campaign);
-  return `${page?.path ?? "/"}?${params.toString()}`;
+  return `${input.path || page?.path || "/"}?${params.toString()}`;
 }
 
 export function shortPath(code: string) {

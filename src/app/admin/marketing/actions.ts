@@ -106,50 +106,13 @@ export async function actionTestMarketingEmail(formData: FormData) {
 /** Saves one landing page's copy, slides and examples (Marketing › Landing pages). */
 export async function actionSaveLandingContent(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
-  const { introFromForm, isLandingPageKey, normalizeContent, parseExampleLines, saveLandingContent, slidesFromRows, MAX_SLIDES } = await import("@/lib/marketing/content");
-  const { saveUploadedImage } = await import("@/lib/cms");
+  const { isLandingPageKey, saveLandingContent } = await import("@/lib/marketing/content");
+  const { contentFromForm } = await import("@/lib/marketing/landing-form");
   const page = String(formData.get("page") ?? "");
   if (!isLandingPageKey(page)) back("/admin/marketing/pages", { error: "Unknown page." });
-  const rows = [];
-  try {
-    for (let index = 0; index <= MAX_SLIDES; index += 1) {
-      if (!formData.has(`slide${index}_image`) && !formData.has(`slide${index}_file`)) continue;
-      const uploaded = await saveUploadedImage(formData.get(`slide${index}_file`));
-      rows.push({
-        image: uploaded ?? String(formData.get(`slide${index}_image`) ?? ""),
-        alt: String(formData.get(`slide${index}_alt`) ?? ""),
-        tags: String(formData.get(`slide${index}_tags`) ?? ""),
-        order: Number(formData.get(`slide${index}_order`) ?? index + 1) || index + 1,
-        remove: formData.get(`slide${index}_remove`) === "on",
-      });
-    }
-  } catch (error) {
-    back("/admin/marketing/pages", { error: error instanceof Error ? error.message : "Could not save the image.", page });
-  }
-  // Intro example photos: an upload wins over the typed path.
-  const introImages: string[] = [];
-  try {
-    for (let index = 0; index < MAX_SLIDES; index += 1) {
-      const uploaded = await saveUploadedImage(formData.get(`intro_ex${index}_file`));
-      introImages.push(uploaded ?? String(formData.get(`intro_ex${index}_image`) ?? ""));
-    }
-  } catch (error) {
-    back("/admin/marketing/pages", { error: error instanceof Error ? error.message : "Could not save the image.", page });
-  }
-  const slides = slidesFromRows(rows);
-  if (!slides.length) back("/admin/marketing/pages", { error: "Keep at least one slide with an image.", page });
-  const content = normalizeContent(page, {
-    slides,
-    intervalSeconds: Number(formData.get("intervalSeconds")),
-    headline: formData.get("headline"),
-    headlineAccent: String(formData.get("headlineAccent") ?? ""),
-    subheading: formData.get("subheading"),
-    ctaLabel: formData.get("ctaLabel"),
-    examplesTitle: formData.get("examplesTitle"),
-    examples: parseExampleLines(String(formData.get("examples") ?? "")),
-    intro: introFromForm(page, (key) => String(formData.get(key) ?? ""), introImages),
-  });
-  await saveLandingContent(page, content, session.email);
+  const read = await contentFromForm(page, formData);
+  if (!read.ok) back("/admin/marketing/pages", { error: read.problem, page });
+  await saveLandingContent(page, read.content, session.email);
   revalidatePath("/admin/marketing/pages");
   back("/admin/marketing/pages", { saved: page, page });
 }

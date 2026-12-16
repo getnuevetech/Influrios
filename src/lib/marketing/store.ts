@@ -19,7 +19,7 @@ import {
 import { renderMarketingEmail, type MarketingEmailVars } from "@/lib/marketing/emails";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { unsubscribeToken } from "@/lib/marketing/unsubscribe";
-import { attributionFor, currentTouch } from "@/lib/marketing/traffic-store";
+import { attributionFor, currentLandingPageId, currentTouch } from "@/lib/marketing/traffic-store";
 
 export const MARKETING_SESSION_COOKIE = "influrios_marketing";
 export const MARKETING_SESSION_DAYS = 30;
@@ -655,11 +655,14 @@ export async function recordMarketingEvent(
     const touch = await currentTouch();
     if (touch) input = { ...input, ...touch };
   }
+  // A step taken after a visit to an admin-made landing page counts for that page too.
+  const landingPageId = await currentLandingPageId(funnel);
   await prisma.marketingEvent
     .create({
       data: {
         funnel,
         eventType,
+        landingPageId,
         dedupeKey: input.dedupeKey ?? null,
         source: (input.source ?? "").slice(0, 80),
         campaign: (input.campaign ?? "").slice(0, 80),

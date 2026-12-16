@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import { cleanSlug, LANDING_TYPES, normalizePresets, RESERVED_SLUGS, singleSegment, slugProblem } from "@/lib/marketing/landing-types";
+import { decodeLandingCookie, encodeLandingCookie, trackedPath } from "@/lib/marketing/traffic";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -73,4 +75,36 @@ test("admin pages show only when live, or to admins as a preview, and never inde
 test("the first-channel cookie gives only the channel, so forms after a tracked visit save", () => {
   // The cookie also keeps the first page; spreading that into marketing rows broke every form after a tracked link.
   assert.match(read("src/lib/marketing/traffic-store.ts"), /return touch \? \{ source: touch\.source, medium: touch\.medium, campaign: touch\.campaign \} : null;/);
+});
+
+test("a form starts with the link's values, else the page's starting choices", () => {
+  const landing = { presets: { specialty: "fitness", country: "NG" } } as unknown as LandingView;
+  assert.equal(startValue({}, landing, "specialty"), "fitness");
+  assert.equal(startValue({ specialty: "food" }, landing, "specialty"), "food");
+  assert.equal(startValue({}, landing, "city"), "");
+  for (const type of LANDING_TYPES) assert.match(read(`src/app${type.path}/view.tsx`), /startValue\(params, landing, "specialty"\)/, type.path);
+});
+
+test("visits and saves count for the admin page the browser came through", () => {
+  const cookie = encodeLandingCookie(decodeLandingCookie("card.|influencer.abc123"), "business", "xyz789");
+  assert.deepEqual(decodeLandingCookie(cookie), { card: "", influencer: "abc123", business: "xyz789" });
+  assert.deepEqual(decodeLandingCookie("influencer.bad id|nope.x"), {});
+  assert.equal(encodeLandingCookie({}, "global", "BAD!"), "global.");
+  assert.equal(trackedPath({ page: "influencer", source: "instagram", medium: "social", campaign: "", path: "/fitness-lagos" }), "/fitness-lagos?utm_source=instagram&utm_medium=social");
+  assert.equal(trackedPath({ page: "influencer", source: "qr", medium: "", campaign: "" }), "/collab-ideas?utm_source=qr");
+  assert.match(read("src/lib/marketing/store.ts"), /const landingPageId = await currentLandingPageId\(funnel\);/);
+  const visit = read("src/app/api/marketing-visit/route.ts");
+  assert.match(visit, /landing && landing\.status === "live" && landingType\(landing\.type\)\?\.funnel === page\.key/);
+  assert.match(read("src/app/lp/[slug]/page.tsx"), /preview \|\| framed \? null : <TrafficBeacon page=\{landingType\(page\.type\)!\.funnel\} landing=\{page\.id\} \/>/);
+});
+
+test("only admins who can edit marketing change landing pages, and the preview frame is same-site only", () => {
+  const actions = read("src/app/admin/marketing/pages/landing-actions.ts");
+  const exported = actions.match(/export async function \w+\(formData: FormData\) \{\n  const session = await requireAdminAction\("marketing\.edit"\);/g) ?? [];
+  assert.equal(exported.length, (actions.match(/export async function /g) ?? []).length);
+  assert.match(actions, /text\(formData, "confirm", 10\)\.toLowerCase\(\) !== "delete"/);
+  const config = read("next.config.ts");
+  assert.match(config, /has: \[\{ type: "query", key: "admin_preview" \}\]/);
+  assert.match(config, /\{ key: "X-Frame-Options", value: "SAMEORIGIN" \}/);
+  assert.match(config, /\{ key: "X-Frame-Options", value: "DENY" \}/);
 });

@@ -34,7 +34,21 @@ const nextConfig: NextConfig = {
   // Do not advertise the framework (X-Powered-By: Next.js).
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      {
+        // The landing page editor (Marketing > Landing pages) shows the page in a frame on the same site.
+        source: "/:slug([a-z0-9]+(?:-[a-z0-9]+)*)",
+        has: [{ type: "query", key: "admin_preview" }],
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          {
+            key: "Content-Security-Policy-Report-Only",
+            value: SECURITY_HEADERS.find((header) => header.key === "Content-Security-Policy-Report-Only")!.value.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+          },
+        ],
+      },
+    ];
   },
   // Required for lean Docker image (copies .next/standalone)
   output: "standalone",

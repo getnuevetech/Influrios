@@ -88,3 +88,119 @@ export async function actionLandingPath(type: LandingPageKey): Promise<string> {
   // Drafts are only opened by admins on the preview link; their forms still return to the draft.
   return `/${page.slug}`;
 }
+
+// ---- Admin side (Marketing > Landing pages) ----
+
+export async function listLandingPages(): Promise<LandingPageRow[]> {
+  const rows = await prisma.marketingLandingPage.findMany({ orderBy: { createdAt: "asc" } }).catch(() => []);
+  return rows.map(rowFrom).filter((row): row is LandingPageRow => Boolean(row));
+}
+
+export async function landingPageById(id: string): Promise<LandingPageRow | null> {
+  if (!id) return null;
+  const row = await prisma.marketingLandingPage.findUnique({ where: { id } }).catch(() => null);
+  return row ? rowFrom(row) : null;
+}
+
+async function audit(actor: string, action: string, id: string) {
+  await prisma.auditLog.create({ data: { actor, action, objectType: "MarketingLandingPage", objectId: id } }).catch(() => undefined);
+}
+
+/** The address is free when no other admin page has it and it isn't reserved. */
+export async function slugTaken(slug: string, exceptId = ""): Promise<boolean> {
+  const row = await prisma.marketingLandingPage.findUnique({ where: { slug }, select: { id: true } }).catch(() => null);
+  return Boolean(row && row.id !== exceptId);
+}
+
+export type LandingPageInput = {
+  type: LandingPageKey;
+  name: string;
+  slug: string;
+  content: LandingContent;
+  presets: LandingPresets;
+  seoTitle?: string;
+  seoDescription?: string;
+  audience?: string;
+};
+
+function json(value: unknown) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+/** A new page starts as a draft; only admins see it until it is published. */
+export async function createLandingPage(input: LandingPageInput, actor: string) {
+  const row = await prisma.marketingLandingPage.create({
+    data: {
+      type: input.type,
+      name: input.name.slice(0, 80),
+      slug: input.slug,
+      status: "draft",
+      content: json(input.content),
+      presets: json(input.presets),
+      seoTitle: (input.seoTitle ?? "").slice(0, 70),
+      seoDescription: (input.seoDescription ?? "").slice(0, 160),
+      audience: (input.audience ?? "").slice(0, 600),
+      createdBy: actor,
+      updatedBy: actor,
+    },
+  });
+  await audit(actor, "marketing_landing_page_created", row.id);
+  return row.id;
+}
+
+export async function updateLandingPage(id: string, input: Omit<LandingPageInput, "type">, actor: string) {
+  await prisma.marketingLandingPage.update({
+    where: { id },
+    data: {
+      name: input.name.slice(0, 80),
+      slug: input.slug,
+      content: json(input.content),
+      presets: json(input.presets),
+      seoTitle: (input.seoTitle ?? "").slice(0, 70),
+      seoDescription: (input.seoDescription ?? "").slice(0, 160),
+      ...(input.audience === undefined ? {} : { audience: input.audience.slice(0, 600) }),
+      updatedBy: actor,
+    },
+  });
+  await audit(actor, "marketing_landing_page_saved", id);
+}
+
+export async function setLandingPageStatus(id: string, status: LandingStatus, actor: string) {
+  await prisma.marketingLandingPage.update({
+    where: { id },
+    data: { status, updatedBy: actor, ...(status === "live" ? { publishedAt: new Date() } : {}) },
+  });
+  await audit(actor, `marketing_landing_page_${status === "live" ? "published" : status === "off" ? "turned_off" : "unpublished"}`, id);
+}
+
+/** Deletes the page. Its visits and saves stay in the funnel counts of its type. */
+export async function deleteLandingPage(id: string, actor: string) {
+  await prisma.marketingLandingPage.delete({ where: { id } });
+  await prisma.marketingTrackedLink.updateMany({ where: { landingPageId: id }, data: { archived: true } }).catch(() => undefined);
+  await audit(actor, "marketing_landing_page_deleted", id);
+}
+
+/** Visits and saves per admin page over the last `days` days, from the funnel events. */
+export async function landingPageStats(days = 30, now = new Date()): Promise<Map<string, { visits: number; saved: number }>> {
+  const since = new Date(now.getTime() - days * 86_400_000);
+  const grouped = await prisma.marketingEvent
+    .groupBy({ by: ["landingPageId", "eventType"], where: { landingPageId: { not: "" }, createdAt: { gte: since } }, _count: { _all: true } })
+    .catch(() => []);
+  const out = new Map<string, { visits: number; saved: number }>();
+  for (const row of grouped) {
+    const entry = out.get(row.landingPageId) ?? { visits: 0, saved: 0 };
+    if (row.eventType === "visit") entry.visits += row._count._all;
+    else if (SAVED_EVENTS.has(row.eventType)) entry.saved += row._count._all;
+    out.set(row.landingPageId, entry);
+  }
+  return out;
+}
+
+/** The "saved" step of each funnel (Card saved, ideas saved, brief saved, concept saved). */
+const SAVED_EVENTS = new Set(["saved", "ideas_saved", "brief_saved", "concept_saved"]);
+
+/** A form's starting value: the one in the link, else the admin page's starting choice, else "". */
+export function startValue(params: Record<string, string | string[] | undefined>, landing: LandingView, key: keyof LandingPresets): string {
+  const value = params[key];
+  return ((Array.isArray(value) ? value[0] : value) ?? "") || landing.presets[key] || "";
+}

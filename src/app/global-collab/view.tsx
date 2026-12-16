@@ -1,4 +1,4 @@
-import type { LandingView } from "@/lib/marketing/landing-pages";
+import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CountrySelect } from "@/components/country-select";
@@ -241,7 +241,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             ))}
             <ErrorNote message={error} />
             <Label text="Home country" htmlFor="gc-home">
-              <CountrySelect id="gc-home" name="homeCountry" valueKind="code" required placeholder="Select country" defaultValue={one(params, "homeCountry")} className={darkControl} />
+              <CountrySelect id="gc-home" name="homeCountry" valueKind="code" required placeholder="Select country" defaultValue={(one(params, "homeCountry") || landing.presets.country || "")} className={darkControl} />
             </Label>
             <fieldset>
               <legend className="text-base font-semibold text-white">Target countries</legend>
@@ -253,7 +253,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
               </div>
             </fieldset>
             <Label text="Specialty" htmlFor="gc-specialty">
-              <select id="gc-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""} className={darkControl}>
+              <select id="gc-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={darkControl}>
                 <option value="" disabled>
                   Select specialty
                 </option>

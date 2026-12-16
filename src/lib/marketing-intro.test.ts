@@ -101,7 +101,8 @@ test("the admin form sets intro copy, steps, examples and card details", () => {
 });
 
 test("the admin page edits the intro and the save action reads it", () => {
-  const admin = read("src/app/admin/marketing/pages/page.tsx");
+  const admin = read("src/app/admin/marketing/pages/content-fields.tsx");
   for (const name of ["intro_headline", "intro_headlineAccent", "intro_subheading", "intro_ctaLabel", "intro_exampleLabel", "intro_step${index}_title", "intro_ex${index}_title"]) assert.ok(admin.includes(name), name);
-  assert.match(read("src/app/admin/marketing/actions.ts"), /introFromForm\(page/);
+  assert.match(read("src/lib/marketing/landing-form.ts"), /introFromForm\(type/);
+  assert.match(read("src/app/admin/marketing/actions.ts"), /contentFromForm\(page, formData\)/);
 });

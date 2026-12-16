@@ -1,4 +1,4 @@
-import type { LandingView } from "@/lib/marketing/landing-pages";
+import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CountrySelect } from "@/components/country-select";
@@ -228,7 +228,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             ))}
             <ErrorNote message={error} />
             <Field label="Social platform" icon="platform" htmlFor="ci-platform">
-              <select id="ci-platform" name="platform" required defaultValue={IDEAS_PLATFORMS.some(([value]) => value === one(params, "platform")) ? one(params, "platform") : ""} className={control}>
+              <select id="ci-platform" name="platform" required defaultValue={IDEAS_PLATFORMS.some(([value]) => value === startValue(params, landing, "platform")) ? startValue(params, landing, "platform") : ""} className={control}>
                 <option value="" disabled>
                   Choose a platform
                 </option>
@@ -243,7 +243,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
               <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" defaultValue={one(params, "handle")} className={control} />
             </Field>
             <Field label="Specialty" icon="spark" htmlFor="ci-specialty">
-              <select id="ci-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""} className={control}>
+              <select id="ci-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
                 <option value="" disabled>
                   Choose your specialty
                 </option>
@@ -256,10 +256,10 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Country" icon="pin" htmlFor="ci-country">
-                <CountrySelect id="ci-country" name="country" valueKind="code" required defaultValue={one(params, "country")} className={control} />
+                <CountrySelect id="ci-country" name="country" valueKind="code" required defaultValue={startValue(params, landing, "country")} className={control} />
               </Field>
               <Field label="City (optional)" icon="pin" htmlFor="ci-city">
-                <input id="ci-city" name="city" placeholder="Your city" defaultValue={one(params, "city")} className={control} />
+                <input id="ci-city" name="city" placeholder="Your city" defaultValue={startValue(params, landing, "city")} className={control} />
               </Field>
             </div>
             <button type="submit" className={`w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>

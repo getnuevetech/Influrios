@@ -1,4 +1,4 @@
-import type { LandingView } from "@/lib/marketing/landing-pages";
+import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -323,7 +323,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             </label>
             <label className={label}>
               Industry
-              <select name="specialty" required defaultValue="" className={field}>
+              <select name="specialty" required defaultValue={startValue(params, landing, "specialty")} className={field}>
                 <option value="" disabled>
                   Select your industry
                 </option>
@@ -337,11 +337,11 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className={label}>
                 Business location
-                <CountrySelect name="country" valueKind="code" required placeholder="Select location" className={field} />
+                <CountrySelect name="country" valueKind="code" required placeholder="Select location" defaultValue={startValue(params, landing, "country")} className={field} />
               </label>
               <label className={label}>
                 City (optional)
-                <input name="city" placeholder="e.g. Mombasa" className={field} />
+                <input name="city" placeholder="e.g. Mombasa" defaultValue={startValue(params, landing, "city")} className={field} />
               </label>
             </div>
             <label className={label}>

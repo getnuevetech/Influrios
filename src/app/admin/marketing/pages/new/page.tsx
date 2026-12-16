@@ -1,0 +1,101 @@
+import Link from "next/link";
+import { requireAdminPage } from "@/app/admin/guard";
+import { actionCreateLandingPage } from "@/app/admin/marketing/pages/landing-actions";
+import { PresetFields } from "@/app/admin/marketing/pages/preset-fields";
+import { hasPermission } from "@/lib/admin-auth";
+import { getLandingContent } from "@/lib/marketing/content";
+import { LANDING_TYPES, isLandingPageType } from "@/lib/marketing/landing-types";
+import { appOrigin } from "@/lib/marketing/store";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Admin · New landing page" };
+
+const input = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal text-indigo";
+const label = "block text-sm font-semibold text-indigo";
+
+type Params = { type?: string; name?: string; slug?: string; audience?: string; error?: string };
+
+export default async function NewLandingPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const session = await requireAdminPage("marketing");
+  const canEdit = hasPermission(session, "marketing.edit");
+  const params = await searchParams;
+  const picked = params.type && isLandingPageType(params.type) ? params.type : "collab";
+  const thumbs = await Promise.all(LANDING_TYPES.map(async (type) => (await getLandingContent(type.key)).slides[0]?.image ?? ""));
+  const host = appOrigin().replace(/^https?:\/\//, "");
+  return (
+    <div className="max-w-5xl space-y-5">
+      <div>
+        <Link href="/admin/marketing/pages" className="text-sm text-violet underline">
+          ← All landing pages
+        </Link>
+        <h1 className="font-display text-2xl font-bold text-indigo">New landing page</h1>
+        <p className="mt-1 text-sm text-muted">
+          Pick the kind of page. It works exactly like the built-in one: intro, form steps, results, temporary account and signup. It starts as a
+          draft that only admins can open; nothing is public until you publish it.
+        </p>
+      </div>
+      {params.error ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{params.error}</p> : null}
+      <form action={actionCreateLandingPage} className="space-y-5">
+        <fieldset disabled={!canEdit} className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {LANDING_TYPES.map((type, index) => (
+              <label key={type.key} className="group cursor-pointer overflow-hidden rounded-2xl border-2 border-border bg-white has-[:checked]:border-violet has-[:checked]:ring-4 has-[:checked]:ring-[#EDE9FE]">
+                <input type="radio" name="type" value={type.key} defaultChecked={type.key === picked} className="sr-only" />
+                {thumbs[index] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={thumbs[index]} alt="" className="h-32 w-full object-cover" />
+                ) : (
+                  <span className="block h-32 bg-[#F4F1FB]" />
+                )}
+                <span className="block p-3">
+                  <span className="block font-semibold text-indigo">{type.label}</span>
+                  <span className="block text-xs text-muted">{type.line}</span>
+                  <span className="mt-1 block text-xs text-muted">Like {type.path}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="card-surface grid gap-4 p-5 md:grid-cols-2">
+            <label className={label}>
+              Name (for admins)
+              <input name="name" required maxLength={80} defaultValue={params.name ?? ""} placeholder="Fitness creators in Lagos" className={input} />
+            </label>
+            <label className={label}>
+              Address
+              <span className="mt-1 flex items-center rounded-lg border border-border bg-white px-3 text-sm font-normal text-indigo">
+                <span className="text-muted">{host}/</span>
+                <input name="slug" required maxLength={60} defaultValue={params.slug ?? ""} placeholder="fitness-lagos" className="w-full py-2 outline-none" />
+              </span>
+              <span className="mt-1 block text-xs font-normal text-muted">One part only: lower case letters, numbers and dashes.</span>
+            </label>
+            <label className={`${label} md:col-span-2`}>
+              Who is this page for, and what should it say?
+              <textarea
+                name="audience"
+                rows={3}
+                maxLength={600}
+                defaultValue={params.audience ?? ""}
+                placeholder="Fitness and wellness influencers in Lagos who want to work with local gyms, juice bars and sportswear shops."
+                className={input}
+              />
+              <span className="mt-1 block text-xs font-normal text-muted">Kept with the page as your note for later edits.</span>
+            </label>
+            <PresetFields presets={{}} />
+            <fieldset className="md:col-span-2">
+              <legend className={label}>Start from</legend>
+              <label className="mt-2 flex items-center gap-2 text-sm text-indigo">
+                <input type="radio" name="start" value="current" defaultChecked /> The built-in page&apos;s current words and photos
+              </label>
+              <label className="mt-1 flex items-center gap-2 text-sm text-indigo">
+                <input type="radio" name="start" value="defaults" /> The original built-in words and photos
+              </label>
+            </fieldset>
+          </div>
+          <button type="submit" className="btn-primary">
+            Create draft
+          </button>
+        </fieldset>
+      </form>
+    </div>
+  );
+}
