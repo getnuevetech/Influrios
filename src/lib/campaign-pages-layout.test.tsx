@@ -63,6 +63,7 @@ test("growth landing pages use the focused layout: logo, no site menu, slim foot
   const { FocusedLandingLayout } = await import("../components/marketing/focused-layout");
   const html = renderToStaticMarkup(<FocusedLandingLayout><p>Create my Influrios Card</p></FocusedLandingLayout>);
   assert.match(html, /Influrios/);
+  assert.match(html, /<header[^>]*><div class="[^"]*justify-center[^"]*"><a[^>]*href="\/"/, "the logo sits in the centre of the top bar");
   assert.match(html, /href="\/legal\/privacy-policy"/);
   assert.match(html, /href="\/legal\/terms-of-service"/);
   for (const nav of ["Pricing", "Discover", "Categories", "Join Influrios", "Log in"]) assert.doesNotMatch(html, new RegExp(nav));
