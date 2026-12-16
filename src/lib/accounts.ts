@@ -203,7 +203,7 @@ export async function loginAccount(email: string, password: string) {
     (error as Error & { code?: string }).code = "unverified";
     throw error;
   }
-  await setAccountSession(user.id);
+  await setAccountSession(user.id, { newSignIn: true });
   await attachOnboarding(user.id);
   return user;
 }
@@ -236,7 +236,7 @@ export async function verifyAccountEmail(email: string, code: string) {
     where: { id: user.id },
     data: { emailVerifiedAt: new Date() },
   });
-  await setAccountSession(verified.id);
+  await setAccountSession(verified.id, { newSignIn: true });
   await attachOnboarding(verified.id);
   if (firstVerification) {
     const { sendWelcome } = await import("@/lib/email-live");
@@ -353,7 +353,7 @@ export async function ensureAccountFromClaimDraft(input: {
   const current = existing?.passwordHash ? await getAccountSession().catch(() => null) : null;
   const signedIn = !existing?.passwordHash || current?.id === existing.id;
   if (signedIn) {
-    await setAccountSession(user.id);
+    await setAccountSession(user.id, { newSignIn: true });
     await attachOnboarding(user.id);
   }
   return Object.assign(user, { signedIn });
@@ -406,8 +406,16 @@ export function sessionVersionMatches(tokenVersion: unknown, accountVersion: num
   return version === accountVersion;
 }
 
-export async function setAccountSession(userId: string) {
-  const current = await prisma.user.findUnique({ where: { id: userId }, select: { sessionVersion: true } });
+/**
+ * Start a session on this device. A new sign-in (newSignIn) ends every other session of the account when
+ * Admin users > Sign-in security allows one device at a time (src/lib/session-policy.ts).
+ */
+export async function setAccountSession(userId: string, options?: { newSignIn?: boolean }) {
+  const { oneDeviceAtATime } = await import("@/lib/session-policy");
+  const current =
+    options?.newSignIn && (await oneDeviceAtATime())
+      ? await prisma.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } }, select: { sessionVersion: true } })
+      : await prisma.user.findUnique({ where: { id: userId }, select: { sessionVersion: true } });
   const token = accountSessionToken(userId, undefined, current?.sessionVersion ?? 0);
   const jar = await cookies();
   const headerStore = await headers();

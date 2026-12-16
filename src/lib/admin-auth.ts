@@ -1318,6 +1318,21 @@ export async function adminSessionTokenFor(userId: string, permissionVersion: nu
 }
 
 /**
+ * The session to set at the end of a sign-in. When Admin users > Sign-in security allows one device at a
+ * time, it ends the admin's other sessions first (bumps permissionVersion), then issues the new one.
+ */
+export async function startAdminSession(userId: string, permissionVersion: number) {
+  const issued = await adminSessionTokenFor(userId, permissionVersion);
+  if (!issued) return null;
+  const { oneDeviceAtATime } = await import("@/lib/session-policy");
+  if (!(await oneDeviceAtATime())) return issued;
+  await endAdminSessions(userId);
+  const store = await ensureStore();
+  const user = store.users.find((u) => u.id === userId);
+  return user ? adminSessionTokenFor(userId, user.permissionVersion) : null;
+}
+
+/**
  * Re-check the signed cookie against live AdminUser / AdminRole.
  * Demote, deactivate, or a permissionVersion bump invalidates the session
  * without waiting for exp. Live role permissions replace the cookie copy.

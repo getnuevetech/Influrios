@@ -14,6 +14,7 @@ import {
   endAdminSessions,
   getAdminSession,
   loginAdmin,
+  startAdminSession,
   requireAdminSession,
   setAdminUserActive,
   type AdminPermission,
@@ -85,8 +86,11 @@ export async function actionAdminLogin(formData: FormData) {
     await writeAccessAudit(email, "admin.login_password_ok", result.session.userId, { ip, step });
     redirect("/admin/login/verify");
   }
+  // One device at a time (when set) ends this admin's other sessions as this one starts.
+  const issued = await startAdminSession(result.session.userId, result.session.permissionVersion ?? 1);
+  if (!issued) redirect(`/admin/login?error=${encodeURIComponent("Sign in again.")}&next=${encodeURIComponent(next)}`);
   await writeAccessAudit(email, "admin.login", result.session.userId, { ip });
-  jar.set(ADMIN_COOKIE, result.token, await adminCookieOptions());
+  jar.set(ADMIN_COOKIE, issued.token, await adminCookieOptions());
   redirect(safeNext);
 }
 

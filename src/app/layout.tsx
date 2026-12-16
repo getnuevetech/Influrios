@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { ChromeFrame } from "@/components/chrome-frame";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { MemberSessionWatch } from "@/components/member-session-watch";
 import "./globals.css";
 
 // Shipped files, not next/font/google. The image build must not call
@@ -55,6 +56,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ChromeFrame header={<SiteHeader />} footer={<SiteFooter />}>
           {children}
         </ChromeFrame>
+        <MemberSessionWatch />
       </body>
     </html>
   );
