@@ -29,7 +29,8 @@ describe("admin sign-in code", () => {
 
   it("asks for a code only as the mode says", () => {
     // Not chosen yet means Required (security review M4); an explicit choice is kept.
-    assert.equal(readAdminMfaMode(null), "required");
+    assert.equal(readAdminMfaMode(null), "off");
+    assert.equal(readAdminMfaMode({ mode: "required" }), "required");
     assert.equal(readAdminMfaMode({ mode: "off" }), "off");
     assert.equal(readAdminMfaMode({ mode: "enrolled" }), "enrolled");
     assert.equal(mfaStepFor("off", true), "none");

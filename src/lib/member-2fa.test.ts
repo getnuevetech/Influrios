@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { safeReturnPath, stepUpToken, stepUpTokenValid } from "./member-2fa";
+import { readMemberTwoFactorMode, safeReturnPath, stepUpToken, stepUpTokenValid } from "./member-2fa";
 
 const KEY = "step-up-test-key";
 const read = (path: string) => readFileSync(path, "utf8");
@@ -70,5 +70,23 @@ describe("member two-step verification (security review M8)", () => {
     assert.match(actions, /recordAuthFailure\("member-2fa"/);
     assert.equal(actions.includes("resetMemberAuthenticator"), false);
     assert.match(read("src/app/admin/accounts/actions.ts"), /export async function actionResetMemberTwoFactor[\s\S]{0,120}requireAdminSession\("accounts\.edit"\)/);
+  });
+});
+
+describe("member two-step verification switch", () => {
+  it("is off until an admin turns it on", () => {
+    assert.equal(readMemberTwoFactorMode(null), "off");
+    assert.equal(readMemberTwoFactorMode({ mode: "off" }), "off");
+    assert.equal(readMemberTwoFactorMode({ mode: "bogus" }), "off");
+    assert.equal(readMemberTwoFactorMode({ mode: "required" }), "required");
+  });
+  it("the gate checks the switch after sign-in and before asking for a code", () => {
+    const src = read("src/lib/member-2fa.ts");
+    const gate = src.slice(src.indexOf("export async function requireSensitiveStepUp"));
+    assert.ok(gate.indexOf("getMemberTwoFactorMode()") > gate.indexOf("/login?next="));
+    assert.ok(gate.indexOf("getMemberTwoFactorMode()") < gate.indexOf("memberTwoFactorStatus("));
+  });
+  it("only access.security admins can change it, and it is audited", () => {
+    assert.match(read("src/app/admin/mfa-actions.ts"), /actionSaveMemberTwoFactorMode[\s\S]{0,120}requireAdminAction\("access\.security"\)[\s\S]{0,300}member\.2fa_mode/);
   });
 });

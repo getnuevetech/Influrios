@@ -19,6 +19,32 @@ export const STEP_UP_COOKIE = "influrios_step_up";
 export const STEP_UP_MINUTES = 10;
 export const TWO_FACTOR_PATH = "/account/two-factor";
 export const CONFIRM_PATH = "/account/confirm";
+export const MEMBER_2FA_KEY = "member.2fa";
+
+/**
+ * Whether sensitive member actions ask for a code. An admin switch (Admin users > Sign-in security) so it can
+ * stay off during development and be turned on before launch without a code change. Not chosen yet means Off.
+ */
+export type MemberTwoFactorMode = "off" | "required";
+export const MEMBER_2FA_MODE_LABEL: Record<MemberTwoFactorMode, string> = {
+  off: "Off (no code asked)",
+  required: "Required for every sensitive action",
+};
+
+export function readMemberTwoFactorMode(value: unknown): MemberTwoFactorMode {
+  const mode = value && typeof value === "object" ? (value as { mode?: unknown }).mode : null;
+  return mode === "required" ? "required" : "off";
+}
+
+export async function getMemberTwoFactorMode(): Promise<MemberTwoFactorMode> {
+  const row = await prisma.platformSetting.findUnique({ where: { key: MEMBER_2FA_KEY } }).catch(() => null);
+  return readMemberTwoFactorMode(row?.value);
+}
+
+export async function saveMemberTwoFactorMode(mode: MemberTwoFactorMode) {
+  const value = { mode };
+  await prisma.platformSetting.upsert({ where: { key: MEMBER_2FA_KEY }, create: { key: MEMBER_2FA_KEY, value }, update: { value } });
+}
 
 type StepUpClaims = { u: string; v: number; exp: number };
 
@@ -166,6 +192,7 @@ export async function requireSensitiveStepUp(input?: { returnTo?: string; fallba
   const session = await getAccountSession();
   const back = input?.returnTo ? safeReturnPath(input.returnTo) : await returnPathFromReferer(input?.fallback ?? "/account?tab=security");
   if (!session) redirect(`/login?next=${encodeURIComponent(back)}`);
+  if ((await getMemberTwoFactorMode()) === "off") return session;
   const status = await memberTwoFactorStatus(session.id);
   if (!status.enabled) redirect(`${TWO_FACTOR_PATH}?required=1&next=${encodeURIComponent(back)}`);
   if (!(await hasFreshStepUp(session.id))) redirect(`${CONFIRM_PATH}?next=${encodeURIComponent(back)}`);
