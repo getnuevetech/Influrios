@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/contract-document";
 
 export async function actionSignNativeContract(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const documentId = String(formData.get("documentId") ?? "").trim();
   const account = await getAccountSession().catch(() => null);
   if (!account) {

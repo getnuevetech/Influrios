@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
 import { getWorkspace } from "@/lib/business";
@@ -8,6 +9,7 @@ import { BUSINESS_DOCUMENT_KINDS, readPeople, submitBusinessVerification, type B
 const field = (formData: FormData, name: string, max = 200) => String(formData.get(name) ?? "").trim().slice(0, max);
 
 export async function actionSubmitBusinessVerification(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/business/verification");
   if (account.role !== "BUSINESS" && account.role !== "AGENCY") redirect("/creator");

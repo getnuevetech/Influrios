@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
@@ -20,6 +21,7 @@ function fail(fundingId: string, message: string): never {
 }
 
 export async function actionApproveAndRelease(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account || !isBusinessRole(account.role)) fail(String(formData.get("dealId") ?? ""), "Only the business can approve this version.");
   const fundingId = String(formData.get("dealId") ?? "").trim();

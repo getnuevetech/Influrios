@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
 
@@ -50,6 +51,7 @@ export async function actionDeclineSplit(formData: FormData) {
 }
 
 export async function actionSignAndPay(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account) redirect("/login");
   const id = String(formData.get("id") ?? "");

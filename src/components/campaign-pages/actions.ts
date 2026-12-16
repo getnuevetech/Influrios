@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
@@ -220,6 +221,7 @@ export async function actionRequestCampaignImage(_prev: ImageRequestState, formD
 
 /** Buy one extra page: off to Stripe Checkout; the credit appears when Stripe confirms the payment. */
 export async function actionBuyCampaignPage(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const found = await currentOwner(formData.get("audience"));
   if (!found) redirect("/login");
   const base = campaignBasePath(found.audience);

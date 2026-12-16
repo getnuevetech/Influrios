@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { clientIpFrom } from "@/lib/client-ip";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -295,6 +296,7 @@ export async function actionSaveEmailPreference(formData: FormData) {
 }
 
 export async function actionSaveCommPreference(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const session = await getAccountSession();
   if (!session) redirect("/login?next=/account");
   try {
@@ -311,6 +313,7 @@ export async function actionSaveCommPreference(formData: FormData) {
 }
 
 export async function actionSavePersonalDetails(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const session = await getAccountSession();
   if (!session) redirect("/login?next=/account?tab=account");
   const name = String(formData.get("name") ?? "").trim();
@@ -325,6 +328,7 @@ export async function actionSavePersonalDetails(formData: FormData) {
 }
 
 export async function actionSaveCountry(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const session = await getAccountSession();
   if (!session) redirect("/login?next=/account?tab=account");
   const country = String(formData.get("country") ?? "").trim();
@@ -345,6 +349,7 @@ export async function actionSaveCountry(formData: FormData) {
 }
 
 export async function actionReplacePassword(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const session = await getAccountSession();
   if (!session) redirect("/login?next=/account?tab=security");
   const password = String(formData.get("password") ?? "");

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import {
   actionSaveAccountPolicy,
   actionSaveMember,
+  actionResetMemberTwoFactor,
   actionSendPasswordReset,
   actionSetInfluencerIdentityKyc,
 } from "@/app/admin/accounts/actions";
@@ -321,6 +322,19 @@ export function AdminAccountSection({
                       className="rounded-xl bg-[#F1ECFF] px-3 py-2 text-sm font-semibold text-violet hover:bg-[#E8E0FF]"
                     >
                       Email password reset link
+                    </button>
+                  </form>
+                ) : null}
+                {canEdit ? (
+                  <form action={actionResetMemberTwoFactor} className="mt-3">
+                    <input type="hidden" name="userId" value={user.id} />
+                    <input type="hidden" name="section" value={kind} />
+                    <button
+                      type="submit"
+                      className="rounded-xl border border-[#E4EBFF] px-3 py-2 text-sm font-semibold text-indigo"
+                      title="Only after confirming the member's identity. Signs them out everywhere."
+                    >
+                      Reset two-step verification
                     </button>
                   </form>
                 ) : null}
