@@ -13,6 +13,14 @@ until node -e "require('net').connect(5432,'postgres',()=>process.exit(0)).on('e
 done
 echo "OK: Postgres port open"
 
+# Security review L4: warn loudly when the database password or search key is still the built-in default.
+if [ -z "${POSTGRES_PASSWORD:-}" ] || [ "${POSTGRES_PASSWORD:-}" = "influrios" ]; then
+  echo "WARNING: POSTGRES_PASSWORD is unset or the default. Set a strong one in .env and rotate the database password."
+fi
+if [ -z "${MEILI_API_KEY:-}" ] || [ "${MEILI_API_KEY:-}" = "influrios-meili-dev-key" ]; then
+  echo "WARNING: MEILI_API_KEY is unset or the default. Set a strong one in .env."
+fi
+
 mkdir -p /app/data /app/public/uploads/banners /app/src/app/myfiles
 chown -R nextjs:nodejs /app/data /app/public/uploads /app/src/app/myfiles
 
