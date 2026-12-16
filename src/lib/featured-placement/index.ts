@@ -20,6 +20,8 @@ import {
 
 export const FEATURED_PURPOSE = "featured_placement";
 export const FEATURED_CURRENCY = "USD";
+/** Merchant order reference on the gateway: feat_<placement id>. */
+const ORDER_PREFIX = "feat_";
 /** An unpaid checkout older than this is closed. */
 const PENDING_HOURS = 48;
 
@@ -240,54 +242,6 @@ export async function startFreePlanDays(input: { userId: string; now?: Date }) {
 
 type Opened = { ok: true; gateway: string; ref: string; url: string } | { ok: false; error: string };
 
-async function openStripe(input: { id: string; amountCents: number; title: string; email: string; successUrl: string; backUrl: string; userId: string }): Promise<Opened> {
-  const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
-  const creds = await stripeCredentials().catch(() => null);
-  if (!creds?.ok) return { ok: false, error: "Stripe is not connected. Nothing was charged." };
-  const opened = await openStripeOneTimeCheckout({
-    secret: creds.secret,
-    mode: creds.mode,
-    amountCents: input.amountCents,
-    name: input.title.slice(0, 120),
-    successUrl: input.successUrl,
-    cancelUrl: `${input.backUrl}?featuredError=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
-    customerEmail: input.email || undefined,
-    metadata: { purpose: FEATURED_PURPOSE, placementId: input.id, userId: input.userId },
-  });
-  return opened.ok ? { ok: true, gateway: "stripe", ref: opened.id, url: opened.url } : opened;
-}
-
-async function airwallexSession() {
-  const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
-  const settings = await loadAirwallexConfig().catch(() => null);
-  if (!settings) return { ok: false as const, error: "Airwallex is not connected. Nothing was charged." };
-  const { airwallexToken } = await import("@/lib/providers/airwallex");
-  const login = await airwallexToken({ baseUrl: settings.baseUrl, clientId: settings.clientId, apiKey: settings.apiKey, loginAs: settings.holdingAccountId || undefined });
-  if (!login.ok) return login;
-  return { ok: true as const, baseUrl: settings.baseUrl, token: login.token };
-}
-
-async function openAirwallex(input: { id: string; amountCents: number; title: string; successUrl: string; backUrl: string }): Promise<Opened> {
-  const session = await airwallexSession();
-  if (!session.ok) return session;
-  const { checkoutSessionBody, createAirwallexCheckoutSession, getAirwallexMainAccountId } = await import("@/lib/providers/airwallex");
-  const main = await getAirwallexMainAccountId(session);
-  if (!main.ok) return main;
-  const base = checkoutSessionBody({
-    holdingAccountId: main.accountId,
-    requestId: `feat_${input.id}_${Date.now().toString(36)}`.slice(0, 64),
-    fundingId: `feat_${input.id}`,
-    amountMinor: input.amountCents,
-    currency: FEATURED_CURRENCY,
-    title: input.title,
-    successUrl: input.successUrl,
-    backUrl: input.backUrl,
-  });
-  const created = await createAirwallexCheckoutSession({ ...session, body: { ...base, metadata: { featuredPlacementId: input.id } } as unknown as typeof base });
-  if (!created.ok) return created;
-  return { ok: true, gateway: "airwallex", ref: created.sessionId, url: created.url };
-}
-
 /**
  * Open the routed gateway's payment page for one package. The run is booked only when the payment is
  * confirmed; the start date shown before paying is a quote and is worked out again at confirmation.
@@ -327,11 +281,17 @@ export async function startFeaturedPurchase(input: {
       await recordBlockedPayment({ countryCode: creator.locationCountry, flow: "ONE_OFF", error: choice.error, reference: `featured_${row.id}` });
       opened = { ok: false, error: choice.error };
     } else {
-      const { gatewayFamily } = await import("@/lib/payment-flows");
-      const family = gatewayFamily(choice.code);
-      if (family === "stripe") opened = await openStripe({ id: row.id, amountCents: pkg.priceCents, title, email: input.email, successUrl, backUrl: input.returnUrl, userId: input.userId });
-      else if (family === "airwallex") opened = await openAirwallex({ id: row.id, amountCents: pkg.priceCents, title, successUrl, backUrl: input.returnUrl });
-      else opened = { ok: false, error: `${choice.name} can't take this payment yet. Nothing was charged.` };
+      const { openOrderCheckout } = await import("@/lib/providers");
+      opened = await openOrderCheckout(choice.code, {
+        orderRef: `${ORDER_PREFIX}${row.id}`,
+        metadata: { purpose: FEATURED_PURPOSE, placementId: row.id, userId: input.userId },
+        amountCents: pkg.priceCents,
+        currency: FEATURED_CURRENCY,
+        title,
+        email: input.email,
+        successUrl,
+        backUrl: `${input.returnUrl}?featuredError=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
+      });
     }
   }
   if (!opened.ok) {
@@ -403,40 +363,23 @@ export async function confirmFeaturedPayment(input: {
   return { ok: true, duplicate: result.duplicate };
 }
 
-/** Ask the gateway whether a pending checkout was paid (the payer came back, or the hourly sweep). */
+/** Ask the gateway whether a pending checkout was paid (the payer came back, the webhook, or the hourly sweep). */
 export async function confirmFeaturedCheckout(placementId: string) {
   const row = await prisma.featuredPlacement.findUnique({ where: { id: placementId } });
-  if (!row || row.status !== "pending" || !row.paymentRef) return { ok: true as const, result: row?.status ?? "unknown" };
-  if (row.gateway === "stripe") {
-    const { stripeCredentials, readStripeCheckoutSession } = await import("@/lib/stripe-admin");
-    const creds = await stripeCredentials().catch(() => null);
-    if (!creds?.ok) return { ok: false as const, result: "not_connected" };
-    const session = await readStripeCheckoutSession(creds.secret, row.paymentRef);
-    if (!session) return { ok: false as const, result: "unreadable" };
-    if (session.paymentStatus !== "paid" || session.metadata.placementId !== row.id) return { ok: true as const, result: "unpaid" };
-    const done = await confirmFeaturedPayment({ placementId: row.id, gateway: "stripe", paymentRef: session.id, amountCents: session.amountTotal ?? 0, currency: session.currency ?? FEATURED_CURRENCY });
-    return { ok: done.ok, result: done.ok ? "paid" : "refused" };
-  }
-  if (row.gateway === "airwallex") {
-    const session = await airwallexSession();
-    if (!session.ok) return { ok: false as const, result: "not_connected" };
-    const { getAirwallexCheckoutSession, getAirwallexPaymentIntent, captureAirwallexPaymentIntent } = await import("@/lib/providers/airwallex");
-    const page = await getAirwallexCheckoutSession({ ...session, sessionId: row.paymentRef });
-    if (!page.ok) return { ok: false as const, result: "unreadable" };
-    if (!page.paymentIntentId) return { ok: true as const, result: "unpaid" };
-    let intent = await getAirwallexPaymentIntent({ ...session, paymentIntentId: page.paymentIntentId });
-    if (!intent.ok) return { ok: false as const, result: "unreadable" };
-    if (intent.status === "REQUIRES_CAPTURE") {
-      const captured = await captureAirwallexPaymentIntent({ ...session, paymentIntentId: intent.id, amountCents: row.amountCents, currency: row.currency, requestId: `featcap_${row.id}` });
-      if (!captured.ok) return { ok: false as const, result: "capture_failed" };
-      intent = await getAirwallexPaymentIntent({ ...session, paymentIntentId: intent.id });
-      if (!intent.ok) return { ok: false as const, result: "unreadable" };
-    }
-    if (intent.status !== "SUCCEEDED") return { ok: true as const, result: "unpaid" };
-    const done = await confirmFeaturedPayment({ placementId: row.id, gateway: "airwallex", paymentRef: row.paymentRef, paymentId: intent.id, amountCents: intent.amountCents, currency: intent.currency || row.currency });
-    return { ok: done.ok, result: done.ok ? "paid" : "refused" };
-  }
-  return { ok: true as const, result: "not_supported" };
+  if (!row || row.status !== "pending" || !row.paymentRef || !row.gateway) return { ok: true as const, result: row?.status ?? "unknown" };
+  const { readOrderCheckout } = await import("@/lib/providers");
+  const read = await readOrderCheckout(row.gateway, {
+    ref: row.paymentRef,
+    amountCents: row.amountCents,
+    currency: row.currency,
+    captureKey: `featcap_${row.id}`,
+    orderKey: "placementId",
+    orderId: row.id,
+  });
+  if (!read.ok) return { ok: false as const, result: read.result };
+  if (!read.paid) return { ok: true as const, result: "unpaid" };
+  const done = await confirmFeaturedPayment({ placementId: row.id, gateway: row.gateway, paymentRef: row.paymentRef, paymentId: read.paymentId, amountCents: read.amountCents, currency: read.currency });
+  return { ok: done.ok, result: done.ok ? "paid" : "refused" };
 }
 
 /** The member came back from the payment page: confirm their open checkouts. */
@@ -458,22 +401,14 @@ export async function sweepFeaturedPayments(now = new Date()) {
   await prisma.featuredPlacement.updateMany({ where: { status: "pending", paymentRef: "", createdAt: { lt: cutoff } }, data: { status: "cancelled" } });
 }
 
-/** Airwallex webhook: a succeeded payment for a featured checkout (merchant order feat_<id>). */
-export async function applyAirwallexFeaturedEvent(body: string) {
-  let parsed: { id?: unknown; name?: unknown; data?: { object?: Record<string, unknown> } };
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return { handled: false as const };
-  }
-  const object = parsed.data?.object ?? {};
-  const metadata = (object.metadata ?? {}) as Record<string, unknown>;
-  const order = String(object.merchant_order_id ?? "");
-  const id = String(metadata.featuredPlacementId ?? (order.startsWith("feat_") ? order.slice(5) : ""));
-  if (!id || !String(parsed.name ?? "").startsWith("payment_intent.")) return { handled: false as const };
-  if (parsed.name !== "payment_intent.succeeded") return { handled: true as const, result: "ignored" };
-  // The amount comes from Airwallex, read again, not from the event body alone.
-  const checked = await confirmFeaturedCheckout(id).catch(() => ({ ok: false, result: "error" }));
+/** Marketplace webhook: a payment event for a featured checkout (merchant order feat_<id>). */
+export async function applyGatewayFeaturedEvent(body: string) {
+  const { orderFromGatewayEvent } = await import("@/lib/providers");
+  const event = await orderFromGatewayEvent(body, { prefix: ORDER_PREFIX, metadataKey: "placementId" });
+  if (!event) return { handled: false as const };
+  if (!event.succeeded) return { handled: true as const, result: "ignored" };
+  // The amount is read back from the gateway, not taken from the event body.
+  const checked = await confirmFeaturedCheckout(event.id).catch(() => ({ ok: false, result: "error" }));
   return { handled: true as const, result: checked.result };
 }
 

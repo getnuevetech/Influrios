@@ -233,8 +233,9 @@ test("payments are wired to both gateways and the hourly sweep", () => {
   const jobs = readFileSync("src/lib/jobs.ts", "utf8");
   const lib = readFileSync("src/lib/featured-placement/index.ts", "utf8");
   assert.match(stripe, /purpose === "featured_placement"/);
-  assert.match(airwallex, /applyAirwallexFeaturedEvent/);
+  assert.match(airwallex, /applyGatewayFeaturedEvent/);
   assert.match(jobs, /sweepFeaturedPayments/);
   assert.match(lib, /resolveGatewayFor\(\{[^}]*flow: "ONE_OFF"/);
   assert.match(lib, /moveOneOffFee\(/);
+  assert.match(lib, /openOrderCheckout\(/);
 });
