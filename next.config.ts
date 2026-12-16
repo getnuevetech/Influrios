@@ -4,8 +4,9 @@ import type { NextConfig } from "next";
 const dockerBuild = process.env.DOCKER_BUILD === "1";
 
 /**
- * Browser security headers (the live site sent none). CSP starts report-only so nothing
- * breaks while the allowed sources are confirmed; frame-ancestors is enforced by X-Frame-Options.
+ * Browser security headers. The Content-Security-Policy is enforced (security review M5): scripts only from
+ * this site and Stripe, frames only from this site and Stripe, no plugins, and forms post only to this site
+ * or HTTPS payment pages. 'unsafe-inline' stays for scripts because Next.js writes inline bootstrap scripts.
  */
 const SECURITY_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
@@ -14,15 +15,17 @@ const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(self)" },
   {
-    key: "Content-Security-Policy-Report-Only",
+    key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
       "img-src 'self' data: blob: https:",
+      "media-src 'self' blob: data:",
       "script-src 'self' 'unsafe-inline' https://js.stripe.com",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
       "connect-src 'self' https://api.stripe.com",
-      "frame-src https://js.stripe.com https://hooks.stripe.com",
+      "frame-src 'self' https://js.stripe.com https://hooks.stripe.com",
+      "object-src 'none'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self' https:",
@@ -43,8 +46,8 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           {
-            key: "Content-Security-Policy-Report-Only",
-            value: SECURITY_HEADERS.find((header) => header.key === "Content-Security-Policy-Report-Only")!.value.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+            key: "Content-Security-Policy",
+            value: SECURITY_HEADERS.find((header) => header.key === "Content-Security-Policy")!.value.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
           },
         ],
       },

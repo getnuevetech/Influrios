@@ -9,7 +9,7 @@ const read = (file: string) => readFileSync(file, "utf8");
 describe("web hardening from the live audit", () => {
   it("sends browser security headers and hides the framework", () => {
     const config = read("next.config.ts");
-    for (const header of ["Strict-Transport-Security", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "Content-Security-Policy-Report-Only"]) {
+    for (const header of ["Strict-Transport-Security", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "Content-Security-Policy"]) {
       assert.match(config, new RegExp(header), header);
     }
     assert.match(config, /poweredByHeader: false/);
