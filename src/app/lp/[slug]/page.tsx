@@ -62,6 +62,8 @@ export default async function AdminLandingPage({ params, searchParams }: { param
   if (!loaded) notFound();
   const { page, preview } = loaded;
   const View = VIEWS[page.type];
+  // The editor's preview frame (?admin_preview=1) is not a visit.
+  const framed = Boolean(one(await searchParams, "admin_preview"));
   return (
     <>
       {preview ? (
@@ -70,7 +72,7 @@ export default async function AdminLandingPage({ params, searchParams }: { param
         </p>
       ) : null}
       <View searchParams={searchParams} landing={viewFor(page)} />
-      {preview ? null : <TrafficBeacon page={landingType(page.type)!.funnel} />}
+      {preview || framed ? null : <TrafficBeacon page={landingType(page.type)!.funnel} landing={page.id} />}
     </>
   );
 }

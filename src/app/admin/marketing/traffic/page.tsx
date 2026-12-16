@@ -10,6 +10,8 @@ import {
   TRAFFIC_PAGES,
   type TrafficRow,
 } from "@/lib/marketing/traffic";
+import { listLandingPages } from "@/lib/marketing/landing-pages";
+import { landingType } from "@/lib/marketing/landing-types";
 import { listChannels, trafficCounts } from "@/lib/marketing/traffic-store";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +43,13 @@ export default async function AdminMarketingTrafficPage({ searchParams }: { sear
   const range = dayRange(params.from, params.to);
   const pageFilter = trafficPage(params.page ?? "")?.key;
   const byCampaign = params.group === "campaign";
-  const [channels, counts] = await Promise.all([listChannels(), trafficCounts(range, pageFilter)]);
+  const [channels, counts, landingPages] = await Promise.all([listChannels(), trafficCounts(range, pageFilter), listLandingPages()]);
+  // Pages made in Marketing > Landing pages: each also counts in its funnel above, and on its own here.
+  const madePages = await Promise.all(
+    landingPages
+      .filter((page) => !pageFilter || landingType(page.type)?.funnel === pageFilter)
+      .map(async (page) => ({ page, total: sumRows(trafficRows(await trafficCounts(range, landingType(page.type)!.funnel, page.id))) })),
+  );
   const rows = trafficRows(counts, { byCampaign });
   const byChannel = new Map<string, TrafficRow>();
   for (const row of trafficRows(counts)) {
@@ -65,7 +73,7 @@ export default async function AdminMarketingTrafficPage({ searchParams }: { sear
       <div>
         <h1 className="font-display text-2xl font-bold text-indigo">Traffic by channel</h1>
         <p className="mt-1 text-sm text-muted">
-          Visits and results on the four landing pages by the channel that brought them: a tracked link&apos;s tags, else the referring site. Saves
+          Visits and results on the landing pages by the channel that brought them (each funnel includes the pages made from it in Landing pages): a tracked link&apos;s tags, else the referring site. Saves
           and signups count for the visitor&apos;s first channel, even days later. Make links to post in{" "}
           <Link href="/admin/marketing/links" className="text-violet underline">Tracked links</Link>.
         </p>
@@ -187,6 +195,35 @@ export default async function AdminMarketingTrafficPage({ searchParams }: { sear
           </section>
         );
       })}
+      {madePages.length ? (
+        <section className="card-surface p-5">
+          <h2 className="font-semibold text-indigo">Pages made in Landing pages</h2>
+          <p className="mt-1 text-xs text-muted">Each page on its own, for the same period. Its numbers are also in its funnel above.</p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted">
+                  <th className="py-2 pr-3">Page</th>
+                  {HEAD.map((head) => (
+                    <th key={head} className="py-2 pr-3 text-right">{head}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {madePages.map(({ page, total }) => (
+                  <tr key={page.id} className="border-t border-border">
+                    <td className="py-2 pr-3">
+                      <Link href={`/admin/marketing/pages/${page.id}`} className="font-semibold text-indigo underline">{page.name}</Link>
+                      <div className="text-xs text-muted">/{page.slug} · {landingType(page.type)?.label}</div>
+                    </td>
+                    <Numbers row={total} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveAppOrigin } from "@/lib/billing";
 import { trackedPath, type TrafficPage } from "@/lib/marketing/traffic";
+import { landingPageById } from "@/lib/marketing/landing-pages";
 import { openShortLink } from "@/lib/marketing/traffic-store";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +13,11 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest, context: { params: Promise<{ code: string }> }) {
   const { code } = await context.params;
   const link = await openShortLink(code);
+  // A link to an admin-made page opens it while it is live, else the built-in page of its funnel.
+  const landing = link?.landingPageId ? await landingPageById(link.landingPageId) : null;
+  const path = landing?.status === "live" ? `/${landing.slug}` : undefined;
   const target = link
-    ? trackedPath({ page: link.page as TrafficPage, source: link.channelKey, medium: link.medium, campaign: link.campaign })
+    ? trackedPath({ page: link.page as TrafficPage, source: link.channelKey, medium: link.medium, campaign: link.campaign, path })
     : "/";
   // Behind the proxy request.nextUrl.origin is the container address (https://0.0.0.0:3000), so the
   // redirect uses the public site origin, as the other redirects do.

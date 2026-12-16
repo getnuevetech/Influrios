@@ -18,9 +18,21 @@ async function audit(actor: string, action: string, objectType: string, objectId
 
 export async function actionCreateTrackedLink(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
+  // "lp:{id}" is an admin-made landing page; the link counts for that page within its funnel.
+  let page = String(formData.get("page") ?? "");
+  let landingPageId = "";
+  if (page.startsWith("lp:")) {
+    const { landingPageById } = await import("@/lib/marketing/landing-pages");
+    const { landingType } = await import("@/lib/marketing/landing-types");
+    const landing = await landingPageById(page.slice(3));
+    if (!landing) back({ error: "That landing page no longer exists." });
+    page = landingType(landing.type)!.funnel;
+    landingPageId = landing.id;
+  }
   const result = await createTrackedLink(
     {
-      page: formData.get("page"),
+      page,
+      landingPageId,
       channelKey: formData.get("channel"),
       campaign: formData.get("campaign"),
       code: formData.get("code"),

@@ -5,6 +5,8 @@ import { CopyTextButton } from "@/components/copy-text-button";
 import { hasPermission } from "@/lib/admin-auth";
 import { appOrigin } from "@/lib/marketing/store";
 import { channelLabel, percent, shortPath, trackedPath, trafficPage, trafficRows, TRAFFIC_PAGES, type TrafficPage } from "@/lib/marketing/traffic";
+import { listLandingPages } from "@/lib/marketing/landing-pages";
+import { landingType } from "@/lib/marketing/landing-types";
 import { listChannels, listTrackedLinks, trafficCounts } from "@/lib/marketing/traffic-store";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +25,17 @@ export default async function AdminTrackedLinksPage({
   const params = await searchParams;
   const showArchived = params.show === "archived";
   const origin = appOrigin();
-  const [channels, links] = await Promise.all([listChannels(), listTrackedLinks({ archived: showArchived })]);
+  const [channels, links, landingPages] = await Promise.all([listChannels(), listTrackedLinks({ archived: showArchived }), listLandingPages()]);
   const oldest = links.reduce((min, link) => (link.createdAt < min ? link.createdAt : min), new Date());
-  const counts = links.length ? await trafficCounts({ start: oldest, endExclusive: new Date(Date.now() + 86_400_000) }) : [];
-  const rows = trafficRows(counts, { byCampaign: true });
-  const statsFor = (page: string, source: string, campaign: string) =>
-    rows.find((row) => row.page === page && row.source === source && row.campaign === campaign);
+  const range = { start: oldest, endExclusive: new Date(Date.now() + 86_400_000) };
+  // A link counts the visits of its own page: the built-in page, or the admin-made page it opens.
+  const pageIds = [...new Set(links.map((link) => link.landingPageId))];
+  const rowsByPage = new Map(
+    await Promise.all(pageIds.map(async (id) => [id, trafficRows(await trafficCounts(range, undefined, id), { byCampaign: true })] as const)),
+  );
+  const statsFor = (landingPageId: string, page: string, source: string, campaign: string) =>
+    rowsByPage.get(landingPageId)?.find((row) => row.page === page && row.source === source && row.campaign === campaign);
+  const landingById = new Map(landingPages.map((page) => [page.id, page]));
   const activeChannels = channels.filter((channel) => channel.active);
 
   return (
@@ -60,6 +67,13 @@ export default async function AdminTrackedLinksPage({
                     {page.label} ({page.path})
                   </option>
                 ))}
+                {landingPages
+                  .filter((page) => page.status !== "off")
+                  .map((page) => (
+                    <option key={page.id} value={`lp:${page.id}`}>
+                      {page.name} (/{page.slug}){page.status === "draft" ? " · draft" : ""}
+                    </option>
+                  ))}
               </select>
             </label>
             <label className={label}>
@@ -121,14 +135,16 @@ export default async function AdminTrackedLinksPage({
               <tbody>
                 {links.map((link) => {
                   const page = trafficPage(link.page);
-                  const full = `${origin}${trackedPath({ page: link.page as TrafficPage, source: link.channelKey, medium: link.medium, campaign: link.campaign })}`;
+                  const landing = link.landingPageId ? landingById.get(link.landingPageId) : undefined;
+                  const path = landing ? `/${landing.slug}` : undefined;
+                  const full = `${origin}${trackedPath({ page: link.page as TrafficPage, source: link.channelKey, medium: link.medium, campaign: link.campaign, path })}`;
                   const short = `${origin}${shortPath(link.code)}`;
-                  const stats = statsFor(link.page, link.channelKey, link.campaign);
+                  const stats = statsFor(link.landingPageId, link.page, link.channelKey, link.campaign);
                   return (
                     <tr key={link.id} className="border-t border-border align-top">
                       <td className="py-3 pr-3">
-                        <div className="font-semibold text-indigo">{page?.label ?? link.page}</div>
-                        <div className="text-xs text-muted">{page?.path}</div>
+                        <div className="font-semibold text-indigo">{landing ? landing.name : link.landingPageId ? "Deleted page" : page?.label ?? link.page}</div>
+                        <div className="text-xs text-muted">{landing ? `/${landing.slug} · ${landingType(landing.type)?.label ?? ""}` : page?.path}</div>
                       </td>
                       <td className="py-3 pr-3">{channelLabel(link.channelKey, channels)}</td>
                       <td className="py-3 pr-3">

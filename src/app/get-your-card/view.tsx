@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { LandingView } from "@/lib/marketing/landing-pages";
+import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import { notFound } from "next/navigation";
 import { TemporaryCard } from "@/components/marketing/temporary-card";
 import { CountrySelect } from "@/components/country-select";
@@ -388,7 +388,7 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
   const networks = settings.socialConnectEnabled ? await marketingSocialNetworks().catch(() => []) : [];
   const content = landing.content;
   const examples = await landingExamples(content);
-  const showLocation = Boolean(one(params, "city") || one(params, "country"));
+  const showLocation = Boolean(startValue(params, landing, "city") || startValue(params, landing, "country"));
   const slides = content.slides;
   return (
     <div className="text-white" style={{ background: PLUM }}>
@@ -426,7 +426,7 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
                   <select
                     name="platform"
                     className={`${darkInput} [&>option]:text-[#1B1464]`}
-                    defaultValue={PLATFORMS.some(([value]) => value === one(params, "platform")) ? one(params, "platform") : "INSTAGRAM"}
+                    defaultValue={PLATFORMS.some(([value]) => value === startValue(params, landing, "platform")) ? startValue(params, landing, "platform") : "INSTAGRAM"}
                   >
                     {PLATFORMS.map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
@@ -441,7 +441,7 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
                   name="specialty"
                   required
                   className={`${darkInput} [&>option]:text-[#1B1464]`}
-                  defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === one(params, "specialty")) ? one(params, "specialty") : ""}
+                  defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
                 >
                   <option value="" disabled>Choose your specialty</option>
                   {SPECIALTY_TAXONOMY.map((row) => (
@@ -456,11 +456,11 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
                   <span className="hidden group-open:inline">Location (optional)</span>
                 </summary>
                 <div className="mt-3 grid gap-3 pb-2 sm:grid-cols-2">
-                  {field("City", <input name="city" placeholder="Optional" defaultValue={one(params, "city")} className={darkInput} />)}
+                  {field("City", <input name="city" placeholder="Optional" defaultValue={startValue(params, landing, "city")} className={darkInput} />)}
                   <label className="block text-base font-semibold text-white">
                     Country
                     <div className="mt-1.5 [&_input]:rounded-xl [&_input]:py-3 [&_select]:rounded-xl [&_select]:py-3">
-                      <CountrySelect name="country" placeholder="Optional" defaultValue={resolveCountry(one(params, "country"))?.name ?? ""} />
+                      <CountrySelect name="country" placeholder="Optional" defaultValue={resolveCountry(startValue(params, landing, "country"))?.name ?? ""} />
                     </div>
                   </label>
                 </div>

@@ -102,3 +102,7 @@ export function normalizePresets(value: unknown): LandingPresets {
   }
   return out;
 }
+
+export function isLandingPageType(value: string): value is LandingPageKey {
+  return LANDING_TYPES.some((type) => type.key === value);
+}

@@ -3904,9 +3904,12 @@ model MarketingEvent {
   source    String   @default("")
   campaign  String   @default("")
   medium    String   @default("")
+  /// The admin-made landing page (MarketingLandingPage.id) the visitor came through; "" for the built-in page.
+  landingPageId String @default("")
   createdAt DateTime @default(now())
 
   @@index([funnel, eventType, createdAt])
+  @@index([landingPageId, createdAt])
 }
 
 /// Switches, retention and AI limits for the marketing pages. One row, edited in Marketing admin.
@@ -4193,6 +4196,8 @@ model MarketingTrackedLink {
   code       String   @unique
   /// card | influencer | business | global
   page       String
+  /// An admin-made landing page of that funnel (MarketingLandingPage.id); "" for the built-in page.
+  landingPageId String @default("")
   channelKey String
   /// utm_medium, copied from the channel when the link is made.
   medium     String   @default("")

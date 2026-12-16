@@ -11,8 +11,10 @@ import {
   cleanLinkCode,
   cleanTag,
   DEFAULT_CHANNELS,
+  decodeLandingCookie,
   decodeTouch,
   detectTouch,
+  LANDING_COOKIE,
   randomLinkCode,
   trafficPage,
   type ChannelDef,
@@ -101,11 +103,12 @@ export async function deleteChannel(key: string) {
 // ---------------------------------------------------------------------------
 
 export async function createTrackedLink(
-  input: { page: unknown; channelKey: unknown; campaign: unknown; code: unknown; label: unknown },
+  input: { page: unknown; channelKey: unknown; campaign: unknown; code: unknown; label: unknown; landingPageId?: string },
   actor: string,
 ) {
   const page = trafficPage(String(input.page ?? ""));
   if (!page) return { ok: false as const, problem: "Pick a landing page." };
+  const landingPageId = input.landingPageId ?? "";
   const channelKey = cleanTag(input.channelKey, 40);
   const channel = (await listChannels()).find((item) => item.key === channelKey && item.active);
   if (!channel) return { ok: false as const, problem: "Pick a channel." };
@@ -114,7 +117,7 @@ export async function createTrackedLink(
   const wanted = typed ? cleanLinkCode(typed) : "";
   if (typed && !wanted) return { ok: false as const, problem: "Use 2 to 40 letters, numbers or dashes for the short link." };
   const duplicate = await prisma.marketingTrackedLink.findFirst({
-    where: { page: page.key, channelKey, campaign, archived: false },
+    where: { page: page.key, landingPageId, channelKey, campaign, archived: false },
     select: { code: true },
   });
   if (duplicate) {
@@ -124,7 +127,7 @@ export async function createTrackedLink(
     const code = wanted || randomLinkCode();
     try {
       const row = await prisma.marketingTrackedLink.create({
-        data: { code, page: page.key, channelKey, medium: channel.medium, campaign, label: String(input.label ?? "").trim().slice(0, 80), createdBy: actor },
+        data: { code, page: page.key, landingPageId, channelKey, medium: channel.medium, campaign, label: String(input.label ?? "").trim().slice(0, 80), createdBy: actor },
       });
       return { ok: true as const, id: row.id, code };
     } catch (error) {
@@ -191,6 +194,16 @@ export async function currentTouch(): Promise<Touch | null> {
   }
 }
 
+/** The admin-made landing page this browser last visited for a funnel ("" for the built-in page or outside a request). */
+export async function currentLandingPageId(funnel: TrafficPage): Promise<string> {
+  try {
+    const { cookies } = await import("next/headers");
+    return decodeLandingCookie((await cookies()).get(LANDING_COOKIE)?.value)[funnel] ?? "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Attribution saved on a new draft, intake, brief or concept: the first channel this browser came from,
  * or else the UTM tags in the page's own form, normalized the same way.
@@ -213,6 +226,8 @@ function dayKey(now: Date) {
  */
 export async function recordVisit(input: {
   page: TrafficPage;
+  /** The admin-made landing page visited; "" or missing for the built-in page. */
+  landingPageId?: string;
   guestKeyHash: string;
   utmSource?: unknown;
   utmMedium?: unknown;
@@ -234,12 +249,13 @@ export async function recordVisit(input: {
     await listChannels(),
   );
   const touch = detected.source ? detected : input.firstTouch ?? detected;
-  const visitor = createHash("sha256").update(`${input.guestKeyHash}|${input.page}|${dayKey(now)}`).digest("hex").slice(0, 32);
+  const visitor = createHash("sha256").update(`${input.guestKeyHash}|${input.page}|${input.landingPageId ? `${input.landingPageId}|` : ""}${dayKey(now)}`).digest("hex").slice(0, 32);
   await prisma.marketingEvent
     .create({
       data: {
         funnel: input.page,
         eventType: "visit",
+        landingPageId: input.landingPageId ?? "",
         dedupeKey: input.guestKeyHash ? `visit:${visitor}` : null,
         source: touch.source.slice(0, 80),
         campaign: touch.campaign.slice(0, 80),
@@ -255,7 +271,8 @@ export async function recordVisit(input: {
 // Dashboard
 // ---------------------------------------------------------------------------
 
-export async function trafficCounts(range: { start: Date; endExclusive: Date }, page?: TrafficPage): Promise<EventCount[]> {
+/** `landingPageId`: only one admin-made page ("" for the built-in pages alone); left out, every page of the funnel. */
+export async function trafficCounts(range: { start: Date; endExclusive: Date }, page?: TrafficPage, landingPageId?: string): Promise<EventCount[]> {
   const grouped = await prisma.marketingEvent
     .groupBy({
       by: ["funnel", "eventType", "source", "campaign"],
@@ -263,6 +280,7 @@ export async function trafficCounts(range: { start: Date; endExclusive: Date }, 
         createdAt: { gte: range.start, lt: range.endExclusive },
         eventType: { in: TRAFFIC_EVENT_TYPES },
         ...(page ? { funnel: page } : {}),
+        ...(landingPageId === undefined ? {} : { landingPageId }),
       },
       _count: { _all: true },
     })

@@ -2,7 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookieIsSecure } from "@/lib/admin-auth";
 import { guestKeyHash } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { decodeTouch, encodeTouch, looksLikeBot, TOUCH_COOKIE, TOUCH_COOKIE_DAYS, trafficPage, type TrafficPage } from "@/lib/marketing/traffic";
+import { landingPageById } from "@/lib/marketing/landing-pages";
+import { landingType } from "@/lib/marketing/landing-types";
+import {
+  decodeLandingCookie,
+  decodeTouch,
+  encodeLandingCookie,
+  encodeTouch,
+  LANDING_COOKIE,
+  LANDING_COOKIE_DAYS,
+  looksLikeBot,
+  TOUCH_COOKIE,
+  TOUCH_COOKIE_DAYS,
+  trafficPage,
+  type TrafficPage,
+} from "@/lib/marketing/traffic";
 import { recordVisit } from "@/lib/marketing/traffic-store";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +30,8 @@ const SWITCH: Record<TrafficPage, "cardIntakeEnabled" | "influencerIntakeEnabled
 
 /**
  * One landing-page visit, sent by the page itself after it loads (link previews and crawlers do not run it).
- * Body: { page, utm_source?, utm_medium?, utm_campaign?, referrer? }. Keeps the browser's first channel in
+ * Body: { page, landing?, utm_source?, utm_medium?, utm_campaign?, referrer? }; landing is an admin-made page's id,
+ * counted only while that page is live and of the same funnel. Keeps the browser's first channel in
  * a cookie so a later save or signup still counts for it. Stores no address, email or browser id.
  */
 export async function POST(request: NextRequest) {
@@ -33,8 +48,12 @@ export async function POST(request: NextRequest) {
   const settings = await getIntakeSettings().catch(() => null);
   if (!settings?.[SWITCH[page.key]]) return done();
   const firstTouch = decodeTouch(request.cookies.get(TOUCH_COOKIE)?.value);
+  const landingId = String(body.landing ?? "").slice(0, 40);
+  const landing = landingId ? await landingPageById(landingId).catch(() => null) : null;
+  const landingPageId = landing && landing.status === "live" && landingType(landing.type)?.funnel === page.key ? landing.id : "";
   const result = await recordVisit({
     page: page.key,
+    landingPageId,
     guestKeyHash: await guestKeyHash().catch(() => ""),
     utmSource: body.utm_source,
     utmMedium: body.utm_medium,
@@ -44,10 +63,14 @@ export async function POST(request: NextRequest) {
     firstTouch,
   }).catch(() => null);
   const response = done();
+  const secure = cookieIsSecure(request.headers.get("x-forwarded-proto"));
+  // Remember which page of this funnel the browser came through, so a later save counts for it.
+  const landingCookie = encodeLandingCookie(decodeLandingCookie(request.cookies.get(LANDING_COOKIE)?.value), page.key, landingPageId);
+  response.cookies.set(LANDING_COOKIE, landingCookie, { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: LANDING_COOKIE_DAYS * 86_400 });
   if (result?.setCookie) {
     response.cookies.set(TOUCH_COOKIE, encodeTouch({ ...result.touch, page: page.key }), {
       httpOnly: true,
-      secure: cookieIsSecure(request.headers.get("x-forwarded-proto")),
+      secure,
       sameSite: "lax",
       path: "/",
       maxAge: TOUCH_COOKIE_DAYS * 86_400,
