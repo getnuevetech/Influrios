@@ -23,12 +23,14 @@ describe("web hardening from the live audit", () => {
     assert.equal((middleware.match(/secure: secureCookie/g) ?? []).length, 2);
   });
 
-  it("publishes robots.txt and a sitemap that keep private areas out", () => {
+  it("publishes robots.txt and a sitemap that keep private areas out", async () => {
     const rules = robots().rules;
     const list = Array.isArray(rules) ? rules : [rules];
     const disallow = list.flatMap((rule) => (Array.isArray(rule.disallow) ? rule.disallow : [rule.disallow ?? ""]));
     for (const path of ["/admin", "/api", "/claim/", "/payments"]) assert.ok(disallow.includes(path), path);
-    assert.ok(sitemap().some((row) => row.url === "https://influrios.com/discover"));
+    const entries = await sitemap();
+    assert.ok(entries.some((row) => row.url === "https://influrios.com/discover"));
+    assert.ok(!entries.some((row) => /\/(admin|api|lp)\b/.test(new URL(row.url).pathname)));
   });
 
   it("closes the small route leaks", () => {

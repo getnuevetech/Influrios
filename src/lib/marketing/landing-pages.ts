@@ -8,7 +8,7 @@ import { headers } from "next/headers";
 
 import { prisma } from "@/lib/db";
 import { getLandingContent, normalizeContent, type LandingContent, type LandingPageKey } from "@/lib/marketing/content";
-import { landingType, normalizePresets, singleSegment, type LandingPresets, type LandingStatus, isLandingStatus } from "@/lib/marketing/landing-types";
+import { landingType, normalizePresets, RESERVED_SLUGS, singleSegment, type LandingPresets, type LandingStatus, isLandingStatus } from "@/lib/marketing/landing-types";
 
 export type LandingView = {
   type: LandingPageKey;
@@ -97,6 +97,21 @@ export async function actionLandingPath(type: LandingPageKey): Promise<string> {
 export async function listLandingPages(): Promise<LandingPageRow[]> {
   const rows = await prisma.marketingLandingPage.findMany({ orderBy: { createdAt: "asc" } }).catch(() => []);
   return rows.map(rowFrom).filter((row): row is LandingPageRow => Boolean(row));
+}
+
+/** Live admin pages whose type is switched on, for the sitemap. Empty when the database can't be read. */
+export async function sitemapLandingPages(): Promise<{ path: string; updatedAt: Date }[]> {
+  const rows = await prisma.marketingLandingPage
+    .findMany({ where: { status: "live" }, select: { slug: true, type: true, updatedAt: true }, orderBy: { createdAt: "asc" } })
+    .catch(() => []);
+  if (!rows.length) return [];
+  const { getIntakeSettings } = await import("@/lib/marketing/settings");
+  const settings = await getIntakeSettings().catch(() => null);
+  if (!settings) return [];
+  return rows.flatMap((row) => {
+    const type = landingType(row.type);
+    return type && settings[type.switchKey] && !RESERVED_SLUGS.has(row.slug) ? [{ path: `/${row.slug}`, updatedAt: row.updatedAt }] : [];
+  });
 }
 
 export async function landingPageById(id: string): Promise<LandingPageRow | null> {
