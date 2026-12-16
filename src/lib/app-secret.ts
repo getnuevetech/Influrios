@@ -33,7 +33,14 @@ export function requireAuthSecret(purpose: "admin" | "account" | "provider", env
  * (an admin 2FA step, a setup link, a member session) can never be accepted as another. The Edge
  * middleware derives the admin-session key the same way (admin-session-edge.ts).
  */
-export type KeyPurpose = "admin-session" | "admin-mfa" | "admin-setup" | "account-session" | "creator-session" | "agency-context";
+export type KeyPurpose =
+  | "admin-session"
+  | "admin-mfa"
+  | "admin-setup"
+  | "account-session"
+  | "creator-session"
+  | "agency-context"
+  | "member-step-up";
 
 export function purposeKeyFrom(secret: string, purpose: KeyPurpose): string {
   return createHmac("sha256", secret).update(`influrios-key:${purpose}`).digest("hex");

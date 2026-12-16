@@ -140,6 +140,16 @@ export function AccountSettings({
               Forgot password
             </Link>
           </p>
+          <div className="max-w-md space-y-2 rounded-2xl border border-[#E6ECF7] bg-white p-4">
+            <h2 className="font-display text-base font-bold text-indigo">Two-step verification</h2>
+            <p className="text-sm text-muted">
+              A code from an authenticator app is needed before payments, payouts, bank details, identity checks and changes to
+              your personal details.
+            </p>
+            <Link href="/account/two-factor" className="btn-secondary inline-flex w-fit !py-2 text-sm">
+              Manage two-step verification
+            </Link>
+          </div>
           <form action={actionSignOutEverywhere} className="max-w-md space-y-2 rounded-2xl border border-[#E6ECF7] bg-white p-4">
             <h2 className="font-display text-base font-bold text-indigo">Signed-in devices</h2>
             <p className="text-sm text-muted">

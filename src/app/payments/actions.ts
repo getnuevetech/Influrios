@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
@@ -142,6 +143,7 @@ export async function actionCreateDeal() {
 }
 
 export async function actionOpenFundingCheckout(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requirePaymentsAccount();
   const fundingId = String(formData.get("dealId") ?? "").trim();
   const access = requireBusinessFundingAccess(await assertFundingAccess(account, fundingId));
@@ -188,6 +190,7 @@ export async function actionOpenFundingCheckout(formData: FormData) {
 }
 
 export async function actionStartFundingDeposit(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requirePaymentsAccount();
   const fundingId = String(formData.get("fundingId") ?? "").trim();
   const access = requireBusinessFundingAccess(await assertFundingAccess(account, fundingId));
@@ -217,6 +220,7 @@ export async function actionStartFundingDeposit(formData: FormData) {
 
 /** Close the open Stripe checkout so the business can choose another method. */
 export async function actionChangeFundingMethod(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requirePaymentsAccount();
   const fundingId = String(formData.get("fundingId") ?? "").trim();
   const access = requireBusinessFundingAccess(await assertFundingAccess(account, fundingId));
@@ -390,6 +394,7 @@ export async function actionAddDeliverableFiles(formData: FormData): Promise<Wor
 }
 
 export async function actionApproveMilestone(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requirePaymentsAccount();
   const fundingId = String(formData.get("dealId") ?? "");
   const milestoneId = String(formData.get("milestoneId") ?? "");
@@ -430,6 +435,7 @@ export async function actionApproveMilestone(formData: FormData) {
 }
 
 export async function actionCancelPrefund(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requirePaymentsAccount();
   const fundingId = String(formData.get("dealId") ?? "");
   const access = requireBusinessFundingAccess(await assertFundingAccess(account, fundingId));
@@ -491,6 +497,7 @@ export async function actionRequestCancellation(formData: FormData) {
 }
 
 export async function actionAcceptSettlement(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requirePaymentsAccount();
   const fundingId = String(formData.get("dealId") ?? "");
   const access = await assertFundingAccess(account, fundingId);

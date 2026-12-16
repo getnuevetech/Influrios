@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
@@ -27,6 +28,7 @@ async function currentCreator() {
 
 /** The influencer accepts Airwallex's terms; when, from which IP address and browser is passed to Airwallex. */
 export async function actionAcceptAirwallexTerms(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const { account, creator } = await currentCreator();
   if (formData.get("agree") !== "1") redirect(`${PAGE}?error=${encodeURIComponent("Tick the box to accept the terms.")}`);
   const list = await headers();
@@ -50,6 +52,7 @@ export async function actionAcceptAirwallexTerms(formData: FormData) {
 }
 
 export async function actionContinueAirwallexIdentity() {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const { creator } = await currentCreator();
   const result = await reopenAirwallexIdentityCheck(creator.id);
   if (!result.ok) redirect(`${PAGE}?error=${encodeURIComponent(result.error.slice(0, 280))}`);
@@ -57,6 +60,7 @@ export async function actionContinueAirwallexIdentity() {
 }
 
 export async function actionSaveAirwallexBank(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const { creator } = await currentCreator();
   let nameCheck = "";
   try {

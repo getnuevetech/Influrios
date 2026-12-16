@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { actionSubmitDocumentKyc } from "@/app/dashboard/kyc/actions";
 import { getCreatorSessionDraft } from "@/lib/claim";
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
@@ -17,6 +18,8 @@ const inputClass = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-s
 type Props = { searchParams: Promise<{ saved?: string; error?: string }> };
 
 export default async function DashboardKycPage({ searchParams }: Props) {
+  // Bank, identity and verification details are shown and changed only after two-step verification (M8).
+  await requireSensitiveStepUp({ returnTo: "/dashboard/kyc" });
   let draft: Awaited<ReturnType<typeof getCreatorSessionDraft>> = null;
   let params: { saved?: string; error?: string } = {};
   try {

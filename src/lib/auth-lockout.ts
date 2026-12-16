@@ -16,7 +16,9 @@ export type AuthLockScope =
   | "intelligence-export"
   /** Code emails sent: each send counts, so an email or a visitor gets at most a few codes per window. */
   | "verify-send"
-  | "claim-send";
+  | "claim-send"
+  /** Codes from a member authenticator app, per account. */
+  | "member-2fa";
 
 type Bucket = {
   fails: number;

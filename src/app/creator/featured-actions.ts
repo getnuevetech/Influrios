@@ -4,12 +4,14 @@ import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
 import { startFeaturedPurchase, startFreePlanDays } from "@/lib/featured-placement";
 import { getAppOrigin } from "@/lib/billing";
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 
 function fail(error: string): never {
   redirect(`/creator?featuredError=${encodeURIComponent(error)}#featured`);
 }
 
 export async function actionBuyFeatured(formData: FormData) {
+  await requireSensitiveStepUp({ returnTo: "/creator#featured" }); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/creator");
   const started = await startFeaturedPurchase({
