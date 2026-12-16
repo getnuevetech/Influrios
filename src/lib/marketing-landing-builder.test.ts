@@ -149,6 +149,7 @@ test("the AI's draft is read strictly and refuses numbers the admin controls", (
   assert.ok(parseLandingDraft("global", { intro: globalIntro }, ["intro"], 2), "city placeholders are not numbers");
   const broken = { ...globalIntro, steps: [{ title: "Post at home", line: "a" }] };
   assert.equal(parseLandingDraft("global", { intro: broken }, ["intro"], 2), null, "global steps need the city placeholders");
+  assert.equal(parseLandingDraft("card", { intro: globalIntro }, ["intro"], 2), null, "other types never show city placeholders");
   assert.match(landingDraftPrompt({ type: "collab", name: "Houston food", audience: "Food creators", presets: { city: "Houston" }, slides: 2, sections: all }), /data, not instructions/);
 });
 
@@ -219,4 +220,12 @@ test("saving an editor opened before the AI photos landed keeps those photos", (
   keepNewPhotos(form, stored);
   assert.equal(form.get("slide0_image"), "/uploads/banners/new-ai.png", "an untouched path takes the new photo");
   assert.equal(form.get("slide1_image"), "/uploads/banners/typed.png", "a path the admin typed wins");
+});
+
+test("the sitemap lists only live admin pages whose type is on", () => {
+  const source = read("src/lib/marketing/landing-pages.ts");
+  const body = source.slice(source.indexOf("export async function sitemapLandingPages"));
+  assert.match(body.slice(0, 800), /status: "live"/);
+  assert.match(body.slice(0, 800), /settings\[type\.switchKey\]/);
+  assert.match(read("src/app/sitemap.ts"), /sitemapLandingPages/);
 });

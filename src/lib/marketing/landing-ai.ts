@@ -264,6 +264,8 @@ export function parseLandingDraft(type: LandingPageKey, json: Record<string, unk
     if (!intro.headline || !intro.subheading || !intro.ctaLabel || !intro.exampleLabel) return null;
     if (fields.examples !== "none" && !intro.examples.length) return null;
     if (type === "global" && intro.steps.length && !intro.steps.every((step, index) => step.title.includes(`{${index + 1}}`))) return null;
+    // Only global pages fill in city placeholders; elsewhere "{1}" would show as it is.
+    if (type !== "global" && /\{\d\}/.test(JSON.stringify(intro))) return null;
     draft.intro = intro;
     const slides = list(json.slides)
       .slice(0, slideCount)
