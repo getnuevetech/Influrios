@@ -1,10 +1,19 @@
-import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import { passwordError } from "@/lib/account-policy";
 import { cookieIsSecure } from "@/lib/admin-auth";
 import { requireAuthSecret } from "@/lib/app-secret";
 import { getSiteConfig } from "@/lib/site-config";
+import {
+  VERIFY_CODE_MAX_ATTEMPTS,
+  VERIFY_CODE_TTL_MS,
+  hashVerifyCode,
+  newVerifyCode,
+  normalizeEnteredCode,
+  storedCodeState,
+  verifyCodeMatches,
+} from "@/lib/verify-codes";
 
 const COOKIE = "influrios_account";
 const SESSION_DAYS = 14;
@@ -52,13 +61,12 @@ function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-function verificationCode() {
-  return String(randomInt(100000, 1000000));
+export function normalizeVerificationCode(code: string) {
+  return normalizeEnteredCode(code);
 }
 
-export function normalizeVerificationCode(code: string) {
-  return code.trim().replace(/\s+/g, "");
-}
+/** Same words whether the email has no account, is already verified, or the code is wrong: nothing leaks. */
+export const VERIFY_CODE_INVALID = "That verification code is not valid. Check the latest email, or resend a new code.";
 
 async function activeEmailChallenge(userId: string) {
   return prisma.emailChallenge.findFirst({
@@ -67,21 +75,24 @@ async function activeEmailChallenge(userId: string) {
   });
 }
 
-/** Stores a code only after SMTP accepts the verification job. The page never reads it. */
-async function issueEmailChallenge(userId: string, opts?: { force?: boolean }) {
+/**
+ * Stores a code only after SMTP accepts the verification job. Only its HMAC is stored; the page never reads
+ * it. Returns true when a usable code is in the inbox (a new one, or the unused one sent earlier).
+ */
+async function issueEmailChallenge(userId: string, opts?: { force?: boolean }): Promise<boolean> {
   const { mailReady } = await import("@/lib/mail");
-  if (!(await mailReady())) return null;
+  if (!(await mailReady())) return false;
   if (!opts?.force) {
     const existing = await activeEmailChallenge(userId);
-    if (existing) return existing.demoCode;
+    if (existing && existing.attempts < VERIFY_CODE_MAX_ATTEMPTS) return true;
   }
-  const code = verificationCode();
+  const code = newVerifyCode();
   await prisma.emailChallenge.deleteMany({ where: { userId, usedAt: null } });
   const challenge = await prisma.emailChallenge.create({
     data: {
       userId,
-      demoCode: code,
-      expiresAt: new Date(Date.now() + 1000 * 60 * 30),
+      codeHash: hashVerifyCode("account-verify", userId, code),
+      expiresAt: new Date(Date.now() + VERIFY_CODE_TTL_MS),
     },
   });
   try {
@@ -89,25 +100,30 @@ async function issueEmailChallenge(userId: string, opts?: { force?: boolean }) {
     const queued = await enqueueVerificationEmail(userId, code);
     if (!queued.queued) {
       await prisma.emailChallenge.delete({ where: { id: challenge.id } });
-      return null;
+      return false;
     }
   } catch (error) {
     await prisma.emailChallenge.delete({ where: { id: challenge.id } }).catch(() => undefined);
     console.error("verification mail skipped", error);
-    return null;
+    return false;
   }
-  return code;
+  return true;
 }
 
-/** Force a new code and email. Used by the verify-page resend control. */
+/**
+ * Force a new code and email. Used by the verify-page resend control. An unknown or already verified email
+ * gets the same answer as a real one, so the control cannot be used to find out who has an account.
+ */
 export async function resendAccountVerification(email: string) {
   const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!user) throw new Error("Account not found.");
-  if (user.emailVerifiedAt) throw new Error("This email is already verified. Log in.");
-  const code = await issueEmailChallenge(user.id, { force: true });
-  if (!code) throw new Error("Could not send a verification code. Check SMTP and try again.");
+  if (!user || user.emailVerifiedAt) return { sent: true as const };
+  const sent = await issueEmailChallenge(user.id, { force: true });
+  if (!sent) throw new Error("Could not send a verification code. Try again in a few minutes.");
   return { sent: true as const };
 }
+
+/** Thrown by registerAccount when the email already has a verified account; the owner is emailed instead. */
+export const ACCOUNT_EXISTS_NOTIFIED = "account_exists_notified";
 
 export async function registerAccount(input: {
   email: string;
@@ -128,8 +144,14 @@ export async function registerAccount(input: {
   const passwordHash = hashAccountPassword(input.password);
   const role = input.role ?? "CREATOR";
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing?.passwordHash && existing.emailVerifiedAt) {
-    throw new Error("An account with that email already exists. Log in.");
+  if (existing?.emailVerifiedAt) {
+    // A verified account is never changed by a sign-up form, with or without a password (claim and
+    // growth-page members have none yet). The owner gets a link to set or reset the password instead,
+    // and the visitor sees the same "check your email" screen as a new sign-up.
+    await requestPasswordReset(email).catch(() => null);
+    const error = new Error("Check your email to continue.") as Error & { code?: string };
+    error.code = ACCOUNT_EXISTS_NOTIFIED;
+    throw error;
   }
 
   const user = existing
@@ -188,13 +210,27 @@ export async function loginAccount(email: string, password: string) {
 
 export async function verifyAccountEmail(email: string, code: string) {
   const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!user) throw new Error("Account not found.");
+  if (!user) throw new Error(VERIFY_CODE_INVALID);
   const challenge = await activeEmailChallenge(user.id);
-  if (!challenge) throw new Error("Nothing was sent. Nothing was verified. Use Resend code if you need a new email.");
-  if (challenge.demoCode !== normalizeVerificationCode(code)) {
-    throw new Error("That verification code is not valid. Check the latest email, or resend a new code.");
+  const state = storedCodeState({ stored: challenge?.codeHash, expiresAt: challenge?.expiresAt, attempts: challenge?.attempts });
+  if (!challenge || state === "missing" || state === "expired") {
+    throw new Error("That code has expired or was replaced. Use Resend code for a new one.");
   }
-  await prisma.emailChallenge.update({ where: { id: challenge.id }, data: { usedAt: new Date() } });
+  if (state === "attempts") throw new Error("Too many wrong codes. Use Resend code for a new one.");
+  if (!verifyCodeMatches(challenge.codeHash, { purpose: "account-verify", subjectId: user.id, code })) {
+    const attempts = challenge.attempts + 1;
+    await prisma.emailChallenge.update({
+      where: { id: challenge.id },
+      // The last allowed wrong entry ends the code.
+      data: { attempts, ...(attempts >= VERIFY_CODE_MAX_ATTEMPTS ? { usedAt: new Date() } : {}) },
+    });
+    throw new Error(
+      attempts >= VERIFY_CODE_MAX_ATTEMPTS ? "Too many wrong codes. Use Resend code for a new one." : VERIFY_CODE_INVALID,
+    );
+  }
+  // Redeem once: a second tab or double submit with the same code finds it already used.
+  const redeemed = await prisma.emailChallenge.updateMany({ where: { id: challenge.id, usedAt: null }, data: { usedAt: new Date() } });
+  if (redeemed.count !== 1) throw new Error(VERIFY_CODE_INVALID);
   const firstVerification = !user.emailVerifiedAt;
   const verified = await prisma.user.update({
     where: { id: user.id },
@@ -254,7 +290,9 @@ export async function setAccountPassword(userId: string, password: string) {
 
 /**
  * After claim email verification: create/link the member User, mark email verified permanently,
- * and open the account session so nav no longer bounces to login.
+ * and open the account session so nav no longer bounces to login. An account that already has a
+ * password is opened only by that password: a 6-digit claim code links the Card to it but does not
+ * sign the visitor in (signedIn false), unless they are already signed in to that account.
  */
 export async function ensureAccountFromClaimDraft(input: {
   draftId: string;
@@ -287,9 +325,13 @@ export async function ensureAccountFromClaimDraft(input: {
     where: { id: input.draftId },
     data: { userId: user.id },
   });
-  await setAccountSession(user.id);
-  await attachOnboarding(user.id);
-  return user;
+  const current = existing?.passwordHash ? await getAccountSession().catch(() => null) : null;
+  const signedIn = !existing?.passwordHash || current?.id === existing.id;
+  if (signedIn) {
+    await setAccountSession(user.id);
+    await attachOnboarding(user.id);
+  }
+  return Object.assign(user, { signedIn });
 }
 
 export async function passwordResetUsable(token: string) {

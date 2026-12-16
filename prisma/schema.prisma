@@ -1380,7 +1380,10 @@ model EmailChallenge {
   id        String    @id @default(cuid())
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  demoCode  String
+  /// HMAC of the mailed code ("h1:<hex>", src/lib/verify-codes.ts). The column keeps its old name.
+  codeHash  String    @map("demoCode")
+  /// Wrong entries for this code. At VERIFY_CODE_MAX_ATTEMPTS the code stops working.
+  attempts  Int       @default(0)
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())

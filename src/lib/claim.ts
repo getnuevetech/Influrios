@@ -2,8 +2,16 @@
  * Phase 8 / Phase K — Creator Claim & Activation
  * Draft → claim → verify → publish. OnboardingSession in Postgres is authoritative.
  */
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { requireAuthSecret } from "@/lib/app-secret";
+import {
+  VERIFY_CODE_MAX_ATTEMPTS,
+  VERIFY_CODE_TTL_MS,
+  hashVerifyCode,
+  newVerifyCode,
+  storedCodeState,
+  verifyCodeMatches,
+} from "@/lib/verify-codes";
 import { decideCount, normalizePlanCode, planLabel, storedCreatorPlan } from "@/lib/entitlements";
 import { creatorPlanLadder, entitlementsForCreatorSlug } from "@/lib/entitlements-db";
 import { prisma } from "@/lib/db";
@@ -64,8 +72,12 @@ export type ClaimDraft = {
   gender: ProfileGender;
   email?: string;
   ownerName?: string;
-  /** Mailed verification code. Absent until SMTP accepts the message. */
+  /** HMAC of the mailed verification code (src/lib/verify-codes.ts). Absent until SMTP accepts the message. */
   verifyCode?: string;
+  /** When the mailed code stops working (ISO). A code with no expiry was sent before expiry existed and no longer works. */
+  verifyExpiresAt?: string;
+  /** Wrong entries for the current code. */
+  verifyAttempts?: number;
   /** email after SMTP accepts the code. demo is a stored legacy value and does not verify. */
   verificationDelivery?: "demo" | "email" | "unsent";
   verifiedAt?: string;
@@ -114,6 +126,8 @@ type SessionPayload = {
   stage: ClaimStage;
   attribution: string;
   verifyCode?: string;
+  verifyExpiresAt?: string;
+  verifyAttempts?: number;
   verificationDelivery?: "demo" | "email" | "unsent";
   planTier?: string;
 };
@@ -384,6 +398,8 @@ function readPayload(raw: Prisma.JsonValue): SessionPayload {
     stage,
     attribution: typeof value.attribution === "string" ? value.attribution : "ORGANIC_SIGNUP",
     verifyCode: typeof value.verifyCode === "string" ? value.verifyCode : undefined,
+    verifyExpiresAt: typeof value.verifyExpiresAt === "string" ? value.verifyExpiresAt : undefined,
+    verifyAttempts: typeof value.verifyAttempts === "number" ? value.verifyAttempts : undefined,
     verificationDelivery:
       value.verificationDelivery === "email" ? "email" : value.verificationDelivery === "unsent" ? "unsent" : "demo",
     planTier: normalizePlanCode(typeof value.planTier === "string" ? value.planTier : "") ?? undefined,
@@ -421,6 +437,8 @@ function sessionPayload(draft: ClaimDraft): SessionPayload {
     stage: draft.stage,
     attribution: draft.attribution,
     verifyCode: draft.verifyCode,
+    verifyExpiresAt: draft.verifyExpiresAt,
+    verifyAttempts: draft.verifyAttempts,
     verificationDelivery: draft.verificationDelivery ?? "unsent",
     planTier: draft.planTier,
   };
@@ -495,6 +513,8 @@ export function draftFromSession(row: OnboardingSession): ClaimDraft {
     email: row.email ?? undefined,
     ownerName: row.ownerName ?? undefined,
     verifyCode: payload.verifyCode,
+    verifyExpiresAt: payload.verifyExpiresAt,
+    verifyAttempts: payload.verifyAttempts,
     verificationDelivery:
       row.verifyMethod === "EMAIL" || payload.verificationDelivery === "email"
         ? "email"
@@ -858,27 +878,49 @@ export async function claimDraft(input: {
   draft.stage = claimed.stage;
   draft.updatedAt = new Date().toISOString();
 
-  const { mailReady } = await import("@/lib/mail");
-  const canMail = await mailReady();
-  draft.verifyCode = canMail ? String(randomInt(100000, 1000000)) : undefined;
-  draft.verificationDelivery = canMail ? "email" : "unsent";
   await writeDraft(draft);
-
   const { recordClaim } = await import("@/lib/claim-persist");
   await recordClaim(draft);
-
-  if (canMail && draft.verifyCode) {
-    const { enqueueClaimVerificationEmail } = await import("@/lib/jobs");
-    const queued = await enqueueClaimVerificationEmail(email, draft.verifyCode);
-    if (!queued.queued) {
-      draft.verifyCode = undefined;
-      draft.verificationDelivery = "unsent";
-      draft.updatedAt = new Date().toISOString();
-      await writeDraft(draft);
-    }
-  }
+  await mailClaimCode(draft);
 
   await noteInvitation(draft.id, "claimed");
+  return draft;
+}
+
+/**
+ * Mail a new claim code for the draft's email. Only its HMAC is stored, with a 30-minute expiry and a fresh
+ * wrong-entry count; any earlier code stops working. Send limits per email and visitor are applied by the
+ * caller (claim-send lockout scope), which knows the visitor's address.
+ */
+async function mailClaimCode(draft: ClaimDraft) {
+  const { mailReady } = await import("@/lib/mail");
+  const canMail = Boolean(draft.email) && (await mailReady());
+  const code = canMail ? newVerifyCode() : null;
+  draft.verifyCode = code ? hashVerifyCode("claim-verify", draft.id, code) : undefined;
+  draft.verifyExpiresAt = code ? new Date(Date.now() + VERIFY_CODE_TTL_MS).toISOString() : undefined;
+  draft.verifyAttempts = code ? 0 : undefined;
+  draft.verificationDelivery = code ? "email" : "unsent";
+  draft.updatedAt = new Date().toISOString();
+  await writeDraft(draft);
+  if (!code || !draft.email) return;
+  const { enqueueClaimVerificationEmail } = await import("@/lib/jobs");
+  const queued = await enqueueClaimVerificationEmail(draft.email, code);
+  if (!queued.queued) {
+    draft.verifyCode = undefined;
+    draft.verifyExpiresAt = undefined;
+    draft.verifyAttempts = undefined;
+    draft.verificationDelivery = "unsent";
+    draft.updatedAt = new Date().toISOString();
+    await writeDraft(draft);
+  }
+}
+
+/** Send a new code to the email already on a claimed draft. Only the draft's own visitor or account may ask. */
+export async function resendClaimCode(draftId: string): Promise<ClaimDraft> {
+  await assertCanMutateDraft(draftId);
+  const draft = await getDraft(draftId);
+  if (!draft || draft.stage !== "claimed" || !draft.email) throw new Error("There is no code to resend for this claim.");
+  await mailClaimCode(draft);
   return draft;
 }
 
@@ -887,7 +929,7 @@ export async function verifyDraft(draftId: string, code: string): Promise<ClaimD
   if (!draft) throw new Error("Draft not found");
   const verified = advanceClaimStage(draft.stage, "verify");
   if (!verified.ok) throw new Error(verified.error);
-  if (!claimEmailCanVerify(draft.verificationDelivery) || !draft.verifyCode) {
+  if (!claimEmailCanVerify(draft.verificationDelivery) || !draft.verifyCode || !draft.email) {
     const { recordVerificationAttempt } = await import("@/lib/claim-persist");
     await recordVerificationAttempt({
       draft,
@@ -897,8 +939,15 @@ export async function verifyDraft(draftId: string, code: string): Promise<ClaimD
     });
     throw new Error("SMTP is not configured. Nothing was verified.");
   }
-  const entered = code.trim().replace(/\s+/g, "");
-  if (entered !== draft.verifyCode) {
+  const state = storedCodeState({ stored: draft.verifyCode, expiresAt: draft.verifyExpiresAt, attempts: draft.verifyAttempts });
+  if (state === "expired" || state === "missing") throw new Error("That code has expired. Send a new code.");
+  if (state === "attempts") throw new Error("Too many wrong codes. Send a new code.");
+  if (!verifyCodeMatches(draft.verifyCode, { purpose: "claim-verify", subjectId: draft.id, code })) {
+    draft.verifyAttempts = (draft.verifyAttempts ?? 0) + 1;
+    // The last allowed wrong entry ends the code.
+    if (draft.verifyAttempts >= VERIFY_CODE_MAX_ATTEMPTS) draft.verifyCode = undefined;
+    draft.updatedAt = new Date().toISOString();
+    await writeDraft(draft);
     const { recordVerificationAttempt } = await import("@/lib/claim-persist");
     await recordVerificationAttempt({
       draft,
@@ -906,8 +955,11 @@ export async function verifyDraft(draftId: string, code: string): Promise<ClaimD
       success: false,
       detail: "invalid verification code",
     });
-    throw new Error("Invalid verification code");
+    throw new Error(draft.verifyCode ? "Invalid verification code" : "Too many wrong codes. Send a new code.");
   }
+  draft.verifyCode = undefined;
+  draft.verifyExpiresAt = undefined;
+  draft.verifyAttempts = undefined;
   draft.stage = verified.stage;
   draft.verifiedAt = new Date().toISOString();
   draft.updatedAt = draft.verifiedAt;
