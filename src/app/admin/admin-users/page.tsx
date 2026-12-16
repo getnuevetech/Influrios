@@ -6,7 +6,8 @@ import {
   getAdminSession,
   hasPermission,
 } from "@/lib/admin-auth";
-import { actionSaveAdminMfaMode } from "@/app/admin/mfa-actions";
+import { actionSaveAdminMfaMode, actionSaveMemberTwoFactorMode } from "@/app/admin/mfa-actions";
+import { MEMBER_2FA_MODE_LABEL, getMemberTwoFactorMode, type MemberTwoFactorMode } from "@/lib/member-2fa";
 import { ADMIN_MFA_MODE_LABEL, adminMfaPresentation, adminMfaStatuses, getAdminMfaMode, type AdminMfaMode } from "@/lib/admin-mfa";
 import { prisma } from "@/lib/db";
 
@@ -39,7 +40,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
   const store = await getAdminAuthStore();
   const roleById = new Map(store.roles.map((r) => [r.id, r]));
 
-  const [mfaMode, mfaEnrolled] = await Promise.all([getAdminMfaMode(), adminMfaStatuses()]);
+  const [mfaMode, mfaEnrolled, memberMode] = await Promise.all([getAdminMfaMode(), adminMfaStatuses(), getMemberTwoFactorMode()]);
   const users = store.users.map((u) => {
     const role = roleById.get(u.roleId);
     const mfa = adminMfaPresentation({ offered: true, enabled: Boolean(mfaEnrolled.get(u.id)), mode: mfaMode });
@@ -127,6 +128,28 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                 {(Object.keys(ADMIN_MFA_MODE_LABEL) as AdminMfaMode[]).map((mode) => (
                   <option key={mode} value={mode}>
                     {ADMIN_MFA_MODE_LABEL[mode]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" className="btn-primary w-fit !py-2 text-sm">
+              Save
+            </button>
+          </form>
+        ) : null}
+        <p className="max-w-3xl pt-2 text-sm text-muted">
+          Members (creator, business and agency accounts) can be asked for a code from their authenticator app before money, payout,
+          verification, signing and personal-details actions. Current setting:{" "}
+          <span className="font-semibold text-indigo">{MEMBER_2FA_MODE_LABEL[memberMode]}</span>.
+        </p>
+        {canSecurity ? (
+          <form action={actionSaveMemberTwoFactorMode} className="flex flex-wrap items-end gap-3">
+            <label className="text-xs font-semibold text-muted">
+              Member two-step verification
+              <select name="mode" defaultValue={memberMode} className="mt-1 block rounded-lg border border-border px-3 py-2 text-sm text-indigo">
+                {(Object.keys(MEMBER_2FA_MODE_LABEL) as MemberTwoFactorMode[]).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {MEMBER_2FA_MODE_LABEL[mode]}
                   </option>
                 ))}
               </select>

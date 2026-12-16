@@ -17,6 +17,7 @@ import {
 } from "@/lib/admin-mfa";
 import { lockoutMessage, recordAuthFailure, recordAuthSuccess, AUTH_LOCKOUT_GENERIC_MESSAGE } from "@/lib/auth-lockout";
 import { prisma } from "@/lib/db";
+import { saveMemberTwoFactorMode, type MemberTwoFactorMode } from "@/lib/member-2fa";
 
 async function audit(actor: string, action: string, objectId: string, after?: unknown) {
   await prisma.auditLog.create({ data: { actor, action, objectType: "AdminAccess", objectId, after: after as never } }).catch(() => null);
@@ -86,4 +87,13 @@ export async function actionSaveAdminMfaMode(formData: FormData) {
   await saveAdminMfaMode(mode);
   await audit(session.email, "admin.mfa_mode", "admin.mfa", { mode });
   redirect(`/admin/admin-users?notice=${encodeURIComponent("Sign-in security saved.")}`);
+}
+
+/** Member two-step verification for sensitive actions: Off or Required (security review M8). */
+export async function actionSaveMemberTwoFactorMode(formData: FormData) {
+  const session = await requireAdminAction("access.security");
+  const mode: MemberTwoFactorMode = String(formData.get("mode") ?? "off") === "required" ? "required" : "off";
+  await saveMemberTwoFactorMode(mode);
+  await audit(session.email, "member.2fa_mode", "member.2fa", { mode });
+  redirect(`/admin/admin-users?notice=${encodeURIComponent("Member two-step verification saved.")}`);
 }
