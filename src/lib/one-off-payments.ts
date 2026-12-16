@@ -1,15 +1,21 @@
 /**
- * One-off payments (paired collaboration fees, paid mentorship, extra campaign pages) land in the
+ * One-off payments (paired collaboration fees, paid mentorship, extra campaign pages, featured placements) land in the
  * gateway's main account and the fee then moves to its Operations account. These have no tax line of
  * their own today, so nothing moves to Tax. Earlier payments that never moved are listed as owing.
  */
 import { prisma } from "@/lib/db";
 
-export type OneOffKind = "mentorship" | "campaign_credit";
+export type OneOffKind = "mentorship" | "campaign_credit" | "featured_placement";
 
 export function oneOffRef(kind: OneOffKind, id: string) {
   return `${kind}:${id}`;
 }
+
+const ONE_OFF_LABELS: Record<OneOffKind, string> = {
+  mentorship: "Mentorship fee",
+  campaign_credit: "Campaign page fee",
+  featured_placement: "Featured placement fee",
+};
 
 /** Move one paid fee from the main account to Operations. Safe to repeat: the key makes it run once. */
 export async function moveOneOffFee(input: {
@@ -35,7 +41,7 @@ export async function moveOneOffFee(input: {
     currency: input.currency,
     ref,
     key: `oneoff_${input.kind}_${input.id}`.slice(0, 120),
-    reference: `${input.kind === "mentorship" ? "Mentorship fee" : "Campaign page fee"} ${input.id}`.slice(0, 140),
+    reference: `${ONE_OFF_LABELS[input.kind]} ${input.id}`.slice(0, 140),
     chargeId: input.chargeId,
   });
 }
@@ -44,7 +50,7 @@ export type OwingFee = { kind: OneOffKind; id: string; gateway: string; amountCe
 
 /** Paid one-off fees whose move to Operations never went out. */
 export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
-  const [mentorship, credits] = await Promise.all([
+  const [mentorship, credits, featured] = await Promise.all([
     prisma.mentorshipRequest.findMany({
       where: { paymentStatus: "paid", amountCents: { gt: 0 } },
       select: { id: true, paymentProvider: true, amountCents: true, updatedAt: true },
@@ -54,6 +60,12 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
     prisma.campaignPageCredit.findMany({
       where: { checkoutSessionId: { not: null }, amountCents: { gt: 0 }, NOT: { status: "refunded" } },
       select: { id: true, amountCents: true, currency: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+    prisma.featuredPlacement.findMany({
+      where: { source: "purchase", status: "scheduled", amountCents: { gt: 0 }, gateway: { notIn: ["", "none"] } },
+      select: { id: true, gateway: true, amountCents: true, currency: true, paidAt: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take,
     }),
@@ -74,6 +86,14 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       amountCents: row.amountCents,
       currency: row.currency.toUpperCase(),
       paidAt: row.createdAt,
+    })),
+    ...featured.map((row) => ({
+      kind: "featured_placement" as const,
+      id: row.id,
+      gateway: row.gateway.toLowerCase(),
+      amountCents: row.amountCents,
+      currency: row.currency.toUpperCase(),
+      paidAt: row.paidAt ?? row.createdAt,
     })),
   ];
   if (all.length === 0) return [];

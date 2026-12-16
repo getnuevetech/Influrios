@@ -1,6 +1,7 @@
 import { BILLING_CATALOG } from "@/lib/billing";
 import { isCampaignPlanKey } from "@/lib/campaign-pages/rules";
 import { campaignPagesOn } from "@/lib/campaign-pages/settings";
+import { getFeaturedSettings } from "@/lib/featured-placement";
 import {
   BUSINESS_ENTITLEMENTS,
   BUSINESS_FEATURE_KEYS,
@@ -78,9 +79,12 @@ const HIDDEN_FEATURE_KEYS = new Set<string>([
   ...UNOFFERED_BUSINESS_FEATURE_KEYS,
 ]);
 
-/** Campaign Pages rows are shown only while the admin master switch is on. */
-function hiddenKey(key: string, campaignPages: boolean) {
-  return HIDDEN_FEATURE_KEYS.has(key) || (!campaignPages && isCampaignPlanKey(key));
+/** The featured-days row is shown only while the featured placement add-on is on. */
+const FEATURED_PLAN_KEY = "card.featured_days.monthly";
+
+/** Campaign Pages rows are shown only while the admin master switch is on; the featured row likewise. */
+function hiddenKey(key: string, campaignPages: boolean, featured: boolean) {
+  return HIDDEN_FEATURE_KEYS.has(key) || (!campaignPages && isCampaignPlanKey(key)) || (!featured && key === FEATURED_PLAN_KEY);
 }
 
 function decorate(
@@ -88,11 +92,12 @@ function decorate(
   allPlans: Omit<PlanColumn, "highlights" | "recommended">[],
   campaignPages = false,
   wording?: PlanLineWording,
+  featured = false,
 ): PlanMatrix {
   const plans = allPlans
     .filter((plan) => !HIDDEN_PLAN_CODES.has(plan.code))
-    .map((plan) => ({ ...plan, features: plan.features.filter((row) => !hiddenKey(row.featureKey, campaignPages)) }));
-  const keys = (KEYS[audience] as readonly string[]).filter((key) => !hiddenKey(key, campaignPages)) as unknown as (typeof KEYS)[typeof audience];
+    .map((plan) => ({ ...plan, features: plan.features.filter((row) => !hiddenKey(row.featureKey, campaignPages, featured)) }));
+  const keys = (KEYS[audience] as readonly string[]).filter((key) => !hiddenKey(key, campaignPages, featured)) as unknown as (typeof KEYS)[typeof audience];
   const recommended = recommendedPlanCode(plans);
   const columns: PlanColumn[] = plans.map((plan) => ({
     ...plan,
@@ -151,6 +156,7 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
   const wording = await planLineWording().catch(() => undefined);
   try {
     const campaignPages = await campaignPagesOn().catch(() => false);
+    const featured = await getFeaturedSettings().then((row) => row.enabled).catch(() => false);
     const saved = await prisma.entitlementPlan.findMany({
       where: { active: true, publicListing: true, audience },
       include: { features: true },
@@ -172,6 +178,7 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
       })),
       campaignPages,
       wording,
+      featured,
     );
   } catch (error) {
     console.error("plan matrix", error);

@@ -15,7 +15,8 @@ import { getDirectory, recordDirectoryEvent, searchDirectory } from "@/lib/direc
 import { COMMERCIAL_MODE, CONTENT_STYLE, listDiscoveryFacets } from "@/lib/discovery-facets";
 import { demoCreators, publicPagesUseLive } from "@/lib/presentation-demo";
 import { filterCreators, formatFollowers, languageOptionsFor, specialtyLabel, totalFollowers } from "@/lib/seed-data";
-import { listActiveSponsoredSlugs, splitSponsoredPlacements } from "@/lib/sponsored-placement";
+import { featuredSlugs } from "@/lib/featured-placement";
+import { splitSponsoredPlacements } from "@/lib/sponsored-placement";
 import { canonicalSpecialty } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -178,8 +179,8 @@ export default async function DiscoverPage({ searchParams }: Props) {
   const commercialModeOptions = facetCatalog
     .filter((row) => row.kind === COMMERCIAL_MODE && row.active)
     .map((row) => ({ value: row.slug, label: row.name }));
-  const placementSlugs = await listActiveSponsoredSlugs().catch(() => []);
-  const { sponsored, organic } = splitSponsoredPlacements(results, placementSlugs);
+  const featuredRow = await featuredSlugs("discover").catch(() => ({ label: "Featured", slugs: [] as string[] }));
+  const { sponsored, organic } = splitSponsoredPlacements(results, featuredRow.slugs);
   const returnTo = discoverReturnPath({
     ...params,
     specialty: specialties,
@@ -297,13 +298,13 @@ export default async function DiscoverPage({ searchParams }: Props) {
           <DiscoverSort defaultValue={sort} />
         </div>
         {sponsored.length ? (
-          <section aria-label="Sponsored" className="mt-6">
-            <h2 className="font-display text-xl font-bold text-indigo">Sponsored</h2>
+          <section aria-label={featuredRow.label} className="mt-6">
+            <h2 className="font-display text-xl font-bold text-indigo">{featuredRow.label}</h2>
             <p className="mt-1 text-sm text-muted">These placements are labeled and are not part of the organic search ranking.</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {sponsored.map((creator) => (
                 <div key={creator.slug}>
-                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-violet">Sponsored</p>
+                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-violet">{featuredRow.label}</p>
                   <CreatorCard creator={creator} layout="discover" showTitle showViewProfile features={{ showStatus: false, showHeart: livePages }} />
                 </div>
               ))}

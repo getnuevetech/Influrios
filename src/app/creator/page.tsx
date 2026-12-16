@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DashboardInfluencerCard } from "@/app/creator/dashboard-card";
+import { FeaturedCard } from "@/app/creator/featured-card";
+import { confirmFeaturedCheckoutsFor, featuredOfferFor } from "@/lib/featured-placement";
+import { getWording } from "@/lib/wording/store";
 import { IconHandshake, IconMail, IconWallet } from "@/components/icons";
 import { dashboardEarningsLabel, openSetupReminders } from "@/lib/account-nav";
 import { getAccountSession } from "@/lib/accounts";
@@ -19,14 +22,18 @@ function moneyLabel(cents: number, currency: string, failed: boolean) {
 export default async function CreatorHomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ welcome?: string; published?: string }>;
+  searchParams: Promise<{ welcome?: string; published?: string; featured?: string; featuredError?: string }>;
 }) {
   const params = await searchParams;
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/creator");
-  const [home, unreadMessages] = await Promise.all([
+  // Back from a featured payment page: ask the gateway now rather than wait for its webhook.
+  if (params.featured === "paid") await confirmFeaturedCheckoutsFor(account.id).catch(() => undefined);
+  const [home, unreadMessages, featuredOffer, wording] = await Promise.all([
     loadCreatorHome(account.id),
     unreadNoticeCount(account.id),
+    featuredOfferFor(account.id).catch(() => null),
+    getWording(),
   ]);
   const connected = home.socials.filter((social) => social.status === "connected").length;
   const shareUrl = home.shortLabel
@@ -228,6 +235,9 @@ export default async function CreatorHomePage({
             shareUrl={shareUrl}
             identityVerified={home.identityVerified}
           />
+          {featuredOffer ? (
+            <FeaturedCard offer={featuredOffer} wording={wording} notice={params.featured} error={params.featuredError?.slice(0, 200)} />
+          ) : null}
         </div>
       </div>
     </div>

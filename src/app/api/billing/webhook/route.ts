@@ -32,6 +32,7 @@ type StripeObject = {
     depositId?: string;
     fundingId?: string;
     ownerKey?: string;
+    placementId?: string;
   } | null;
   subscription?: string | { id?: string } | null;
   status?: string | null;
@@ -342,6 +343,27 @@ export async function POST(req: NextRequest) {
       await rememberStripeCustomer(object.metadata.userId, customerIdOf(object));
       await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: "campaign_page_credit" });
       return NextResponse.json({ received: true, campaignCredit: true });
+    }
+
+    if (
+      (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") &&
+      object.metadata?.purpose === "featured_placement"
+    ) {
+      const placementId = object.metadata.placementId?.trim() ?? "";
+      if (!placementId || !object.id) return NextResponse.json({ received: false, pending: true }, { status: 503 });
+      // A delayed payment waits for async_payment_succeeded.
+      if (object.payment_status !== "paid") return NextResponse.json({ received: true, featured: "pending" });
+      const { confirmFeaturedPayment } = await import("@/lib/featured-placement");
+      const confirmed = await confirmFeaturedPayment({
+        placementId,
+        gateway: "stripe",
+        paymentRef: object.id,
+        amountCents: object.amount_total ?? 0,
+        currency: object.currency ?? "usd",
+      });
+      // A refused payment is in the audit log for a refund; retrying would not change it.
+      await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: confirmed.ok ? "featured_placement" : "featured_refused" });
+      return NextResponse.json({ received: true, featured: confirmed.ok });
     }
 
     if (event.type === "checkout.session.completed" && object.metadata?.purpose === "mentorship") {

@@ -6,7 +6,7 @@
 import { PLAN_FEATURE_META, planCountLineDefault } from "@/lib/plan-presentation";
 import { placeholdersIn } from "@/lib/wording/render";
 
-export type WordingArea = "plans" | "limits" | "marketing";
+export type WordingArea = "plans" | "limits" | "marketing" | "featured";
 
 export type WordingSpec = {
   area: WordingArea;
@@ -29,6 +29,10 @@ export const WORDING_AREAS: Record<WordingArea, { title: string; intro: string }
   marketing: {
     title: "Landing pages",
     intro: "Lines on the marketing landing pages that show the temporary account days set in Marketing settings.",
+  },
+  featured: {
+    title: "Featured placement",
+    intro: "The Get featured card on the influencer dashboard. Prices, days and dates come from Marketing > Featured placement.",
   },
 };
 
@@ -156,6 +160,57 @@ const MARKETING_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
   },
 };
 
+const FEATURED_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
+  "featured.intro": {
+    label: "Card introduction",
+    where: "Get featured card on the influencer dashboard",
+    placeholders: ["label", "slots"],
+    default: "Show your card in the {label} row on Discover and the homepage. Up to {slots|# influencer is|# influencers are} featured at once, and every spot is labelled {label}.",
+  },
+  "featured.package": {
+    label: "Package line",
+    where: "Each package on the Get featured card",
+    placeholders: ["name", "days", "price"],
+    default: "{name}: {days|# day|# days} for {price}",
+  },
+  "featured.startsNow": {
+    label: "Starts now",
+    where: "Under a package when a spot is free",
+    placeholders: ["days"],
+    default: "Starts as soon as your payment is confirmed and runs {days|# day|# days}.",
+  },
+  "featured.startsLater": {
+    label: "Starts later",
+    where: "Under a package when every spot is taken, or you are already featured",
+    placeholders: ["days", "start"],
+    default: "The next free spot starts on {start}. Your run would last {days|# day|# days} from then.",
+  },
+  "featured.active": {
+    label: "Featured now",
+    where: "Get featured card while the influencer is featured",
+    placeholders: ["end", "label"],
+    default: "You're in the {label} row until {end}.",
+  },
+  "featured.queued": {
+    label: "Next run booked",
+    where: "Get featured card when a later run is paid",
+    placeholders: ["start", "end"],
+    default: "Your next featured run is booked from {start} to {end}.",
+  },
+  "featured.freeDays": {
+    label: "Free plan days",
+    where: "Get featured card when the plan includes featured days",
+    placeholders: ["left", "allowance"],
+    default: "Your plan includes {allowance|# free featured day|# free featured days} a month. {left|# day is|# days are} left this month.",
+  },
+  "featured.freeDaysButton": {
+    label: "Free days button",
+    where: "Button that starts the free plan days",
+    placeholders: ["left"],
+    default: "Use {left|# free day|# free days}",
+  },
+};
+
 function planSpecs(): Record<string, WordingSpec> {
   const out: Record<string, WordingSpec> = {};
   for (const [key, meta] of Object.entries(PLAN_FEATURE_META)) {
@@ -170,6 +225,7 @@ export const WORDING_SPECS: Record<string, WordingSpec> = {
   ...planSpecs(),
   ...Object.fromEntries(Object.entries(LIMIT_SPECS).map(([key, spec]) => [key, { area: "limits" as const, max: 300, ...spec }])),
   ...Object.fromEntries(Object.entries(MARKETING_SPECS).map(([key, spec]) => [key, { area: "marketing" as const, max: 300, ...spec }])),
+  ...Object.fromEntries(Object.entries(FEATURED_SPECS).map(([key, spec]) => [key, { area: "featured" as const, max: 300, ...spec }])),
 };
 
 export const WORDING_KEYS = Object.keys(WORDING_SPECS);
@@ -223,4 +279,10 @@ export const WORDING_SAMPLE: Record<string, number | string> = {
   feature: "collaboration.proposals.max",
   upgrade: " Upgrade to Pro to raise collaboration.proposals.max.",
   host: "inflr.me",
+  label: "Featured",
+  slots: 6,
+  allowance: 7,
+  price: "$19",
+  start: "3 Jan 2027",
+  end: "10 Jan 2027",
 };
