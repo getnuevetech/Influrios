@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   PAYOUT_RETURNED_NOTE,
+  noticeReturnPath,
   businessAttentionDrafts,
   noticeActor,
   noticeEventLabel,
@@ -59,4 +60,14 @@ describe("notification centre filters", () => {
     assert.equal(drafts[0]?.title, "2 responses to review");
     assert.equal(businessAttentionDrafts({ pendingResponses: 0, contracts: [], funding: [], reviews: [] }).length, 0);
   });
+});
+
+it("notice actions only return to notification pages, without the open notice", () => {
+  assert.equal(noticeReturnPath("/creator/notifications?filter=work&open=abc"), "/creator/notifications?filter=work");
+  assert.equal(noticeReturnPath("/collaboration/inbox?tab=resolved&type=funding"), "/collaboration/inbox?tab=resolved&type=funding");
+  assert.equal(noticeReturnPath("/notifications"), "/notifications");
+  assert.equal(noticeReturnPath("https://evil.example/notifications"), "/notifications");
+  assert.equal(noticeReturnPath("//evil.example"), "/notifications");
+  assert.equal(noticeReturnPath("/admin"), "/notifications");
+  assert.equal(noticeReturnPath(null), "/notifications");
 });

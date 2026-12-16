@@ -124,3 +124,21 @@ export function businessAttentionDrafts(input: {
   }
   return drafts.filter((draft) => draft.href.startsWith("/") && draft.sourceId.length > 0);
 }
+
+/** Pages a notice action may return to. Anything else goes to the notification centre. */
+const NOTICE_RETURN_PATHS = ["/creator/notifications", "/notifications", "/collaboration/inbox"];
+
+export function noticeReturnPath(value: unknown): string {
+  const raw = typeof value === "string" ? value : "";
+  const [path, query = ""] = raw.split("?", 2);
+  if (!NOTICE_RETURN_PATHS.includes(path)) return "/notifications";
+  const params = new URLSearchParams(query);
+  params.delete("open");
+  const kept = new URLSearchParams();
+  for (const key of ["filter", "tab", "q", "type"]) {
+    const v = params.get(key);
+    if (v) kept.set(key, v.slice(0, 80));
+  }
+  const rest = kept.toString();
+  return rest ? `${path}?${rest}` : path;
+}

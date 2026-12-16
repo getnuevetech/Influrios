@@ -115,7 +115,6 @@ export function AdminTopBar({
             aria-label="Notifications"
           >
             <IconBell size={18} />
-            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-violet" />
           </button>
 
           <div className="hidden items-center gap-2 rounded-full border border-[#E4EBFF] bg-white py-1 pl-1 pr-3 sm:flex">

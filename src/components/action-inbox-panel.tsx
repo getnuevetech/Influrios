@@ -10,6 +10,7 @@ import {
   type InboxTypeFilter,
 } from "@/lib/action-inbox";
 import type { InboxNotice } from "@/lib/action-inbox-load";
+import { actionMarkAllNoticesRead } from "@/app/notifications/actions";
 
 const TABS: { id: InboxTab; label: string }[] = [
   { id: "assigned", label: "Assigned to me" },
@@ -136,7 +137,17 @@ export function ActionInboxPanel({
         </p>
       </section>
       <aside className="space-y-3 rounded-2xl border border-[#E4E9F5] bg-white p-4">
-        <h2 className="font-display text-lg font-bold text-indigo">Notifications</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-bold text-indigo">Notifications</h2>
+          {!noticesFailed && notices.some((notice) => !notice.read) ? (
+            <form action={actionMarkAllNoticesRead}>
+              <input type="hidden" name="back" value={inboxHref({ tab: selectedTab, q: query, type: selectedType })} />
+              <button type="submit" className="text-xs font-semibold text-[#6D4AFF] hover:underline">
+                Mark all as read
+              </button>
+            </form>
+          ) : null}
+        </div>
         {noticesFailed ? (
           <div className="text-sm text-amber-950">
             <p>Could not load notifications. This is not zero. Reference {incident}.</p>
@@ -160,9 +171,10 @@ export function ActionInboxPanel({
                 ) : (
                   <p className="mt-1 text-xs text-[#667085]">Opening this notification does not complete the task.</p>
                 )}
-                <Link href={notice.href} className="mt-2 inline-flex text-sm font-semibold text-[#6D4AFF]">
+                {/* Plain link: the route marks the notice read, then a full load redraws the bell with the new count. */}
+                <a href={`/notifications/${encodeURIComponent(notice.id)}`} className="mt-2 inline-flex text-sm font-semibold text-[#6D4AFF]">
                   Open
-                </Link>
+                </a>
               </li>
             ))}
           </ul>

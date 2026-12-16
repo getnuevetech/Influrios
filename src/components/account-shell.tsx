@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MemberMobileNav } from "@/components/member-mobile-nav";
+import { NotificationBell } from "@/components/notification-bell";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
@@ -279,18 +280,10 @@ export async function MemberFrame({
             </label>
           </form>
           <div className="ml-auto flex items-center gap-3">
-            <Link
+            <NotificationBell
               href={audience === "creator" ? "/creator/notifications" : "/collaboration/inbox"}
-              aria-label={unreadNotices > 0 ? `Notifications, ${unreadNotices} unread` : "Notifications"}
-              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E6ECF7] text-[#4E5872]"
-            >
-              <IconBell size={18} />
-              {unreadNotices > 0 ? (
-                <span className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#6D4AFF] px-1 text-[10px] font-bold text-white">
-                  {unreadNotices > 9 ? "9+" : unreadNotices}
-                </span>
-              ) : null}
-            </Link>
+              initialCount={unreadNotices}
+            />
             <div className="flex items-center gap-2">
               <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#EDE7FF] text-sm font-bold text-violet">
                 {primaryName.slice(0, 1).toUpperCase()}
