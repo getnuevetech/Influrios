@@ -31,6 +31,8 @@ export type LandingPageRow = {
   seoTitle: string;
   seoDescription: string;
   audience: string;
+  /** Editor fields the AI wrote and nobody changed since. */
+  aiFields: string[];
   publishedAt: Date | null;
   updatedAt: Date;
   updatedBy: string;
@@ -52,6 +54,7 @@ export function rowFrom(row: NonNullable<DbRow>): LandingPageRow | null {
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
     audience: row.audience,
+    aiFields: Array.isArray(row.aiFields) ? row.aiFields.filter((key): key is string => typeof key === "string").slice(0, 400) : [],
     publishedAt: row.publishedAt,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
@@ -148,7 +151,7 @@ export async function createLandingPage(input: LandingPageInput, actor: string) 
   return row.id;
 }
 
-export async function updateLandingPage(id: string, input: Omit<LandingPageInput, "type">, actor: string) {
+export async function updateLandingPage(id: string, input: Omit<LandingPageInput, "type"> & { aiFields?: string[] }, actor: string) {
   await prisma.marketingLandingPage.update({
     where: { id },
     data: {
@@ -159,6 +162,7 @@ export async function updateLandingPage(id: string, input: Omit<LandingPageInput
       seoTitle: (input.seoTitle ?? "").slice(0, 70),
       seoDescription: (input.seoDescription ?? "").slice(0, 160),
       ...(input.audience === undefined ? {} : { audience: input.audience.slice(0, 600) }),
+      ...(input.aiFields === undefined ? {} : { aiFields: input.aiFields.slice(0, 400) }),
       updatedBy: actor,
     },
   });

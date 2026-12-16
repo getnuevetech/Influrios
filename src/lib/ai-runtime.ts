@@ -93,6 +93,8 @@ type AiCallOptions = {
   images?: AiImage[];
   /** Wait at least this long for each AI, whatever the task's own timeout (vision answers are slow). */
   minTimeoutMs?: number;
+  /** Allow at least this many answer tokens, whatever the task's own limit (long JSON answers). */
+  minMaxTokens?: number;
 };
 
 export type AiImage = { mime: string; base64: string };
@@ -428,7 +430,8 @@ async function providerJson<T = Record<string, unknown>>(
     let value: T | null = null;
     try {
       const timeoutMs = Math.max(route.timeoutMs || 8000, options?.minTimeoutMs ?? 0);
-      const raw = await postChat({ ...route, timeoutMs, prompt, fetchImpl: options?.fetchImpl, images: options?.images });
+      const maxTokens = Math.max(route.maxTokens || 0, options?.minMaxTokens ?? 0) || route.maxTokens;
+      const raw = await postChat({ ...route, timeoutMs, maxTokens, prompt, fetchImpl: options?.fetchImpl, images: options?.images });
       const json = jsonFromAssistant(raw);
       if (!json || typeof json !== "object") {
         outcome = "invalid";
@@ -807,6 +810,21 @@ export async function draftCampaignCopy(
   return { ok: true, draft: answer.value.draft, role: answer.role };
 }
 
+/**
+ * Ask for an admin-made landing page's words (Marketing > Landing pages). The prompt and the check of the answer
+ * live in marketing/landing-ai.ts. Until "Landing page words" has its own AI, the Campaign page copy AI answers.
+ */
+export async function askLandingCopy<T>(
+  prompt: string,
+  accept: (json: Record<string, unknown>) => T | null,
+  options?: AiCallOptions,
+): Promise<{ ok: true; value: T; role: string } | { ok: false; unassigned: boolean }> {
+  const long = { minMaxTokens: 3000, minTimeoutMs: 45_000, ...options };
+  let answer = await providerJson<T>("landing_page_copy", prompt, long, accept);
+  if (!answer.ok && answer.unassigned && !options?.routes && options?.route === undefined) answer = await providerJson<T>("campaign_page_copy", prompt, long, accept);
+  return answer.ok ? { ok: true, value: answer.value, role: answer.role } : { ok: false, unassigned: answer.unassigned };
+}
+
 /** Why a task has no AI it can call, for the message a person sees. Null when it can't be read. */
 export async function aiSetupProblem(functionKey: string): Promise<string | null> {
   const route = await prisma.aiFunctionRoute
@@ -858,15 +876,20 @@ export function imageRequestBody(model: string, prompt: string, endpoint = ""): 
  * secondOption asks the secondary first. Returns the image bytes or a message.
  */
 export async function generateCampaignImage(
-  input: { prompt: string; secondOption?: boolean },
+  input: { prompt: string; secondOption?: boolean; functionKey?: "campaign_page_image" | "landing_page_image" },
   options?: Pick<AiCallOptions, "fetchImpl" | "routes" | "route">,
-): Promise<{ ok: true; mime: string; bytes: Buffer; role: string } | { ok: false; message: string }> {
-  const routes = await resolveAiRoutes("campaign_page_image", options);
+): Promise<{ ok: true; mime: string; bytes: Buffer; role: string } | { ok: false; message: string; unassigned?: boolean }> {
+  const functionKey = input.functionKey ?? "campaign_page_image";
+  const routes = await resolveAiRoutes(functionKey, options);
   const order = attemptOrder({ hasPrimary: Boolean(routes.primary), hasSecondary: Boolean(routes.secondary), secondOption: Boolean(input.secondOption), skipPrimary: false });
   if (!order.length) {
-    const problem = options?.routes || options?.route !== undefined ? null : await aiSetupProblem("campaign_page_image");
-    if (problem) await failureRecorder("campaign_page_image", `Not set up: ${problem}`);
-    return { ok: false, message: `AI images aren't set up yet${problem ? ` (Campaign page image: ${problem})` : ""}. Upload your own image.` };
+    const problem = options?.routes || options?.route !== undefined ? null : await aiSetupProblem(functionKey);
+    if (problem) await failureRecorder(functionKey, `Not set up: ${problem}`);
+    return {
+      ok: false,
+      unassigned: true,
+      message: `AI images aren't set up yet${problem ? ` (${AI_FUNCTIONS.find((fn) => fn.key === functionKey)?.label ?? "Campaign page image"}: ${problem})` : ""}. Upload your own image.`,
+    };
   }
   const fetchImpl = options?.fetchImpl ?? fetch;
   for (const [index, role] of order.entries()) {
@@ -898,14 +921,14 @@ export async function generateCampaignImage(
         throw new Error("No image in the answer.");
       }
       if (bytes.length < 100) throw new Error("The image was empty.");
-      await callLogger({ functionKey: "campaign_page_image", route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
+      await callLogger({ functionKey, route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
       const mime = bytes[0] === 0x89 ? "image/png" : bytes[0] === 0xff ? "image/jpeg" : "image/webp";
       return { ok: true, mime, bytes, role };
     } catch (error) {
       ({ outcome, reason } = outcomeForError(error));
       if (error instanceof Error && /can't make images/.test(error.message)) reason = error.message;
-      await callLogger({ functionKey: "campaign_page_image", route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
-      await failureRecorder("campaign_page_image", `${role === "primary" ? "Primary" : "Secondary"} AI (${route.providerCode}): ${reason}`);
+      await callLogger({ functionKey, route, role, outcome, reason, takeover: index > 0, secondOption: Boolean(input.secondOption), latencyMs: Date.now() - started });
+      await failureRecorder(functionKey, `${role === "primary" ? "Primary" : "Secondary"} AI (${route.providerCode}): ${reason}`);
     }
   }
   return { ok: false, message: "The AI couldn't make an image right now. Try again, or upload your own." };
