@@ -78,7 +78,7 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
                 placeholder="Fitness and wellness influencers in Lagos who want to work with local gyms, juice bars and sportswear shops."
                 className={input}
               />
-              <span className="mt-1 block text-xs font-normal text-muted">Kept with the page as your note for later edits.</span>
+              <span className="mt-1 block text-xs font-normal text-muted">The AI writes for these people; kept with the page as your note for later edits.</span>
             </label>
             <PresetFields presets={{}} />
             <fieldset className="md:col-span-2">
@@ -90,6 +90,16 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
                 <input type="radio" name="start" value="defaults" /> The original built-in words and photos
               </label>
             </fieldset>
+            <label className="flex items-start gap-2 rounded-xl bg-[#F3E8FF] px-3 py-2 text-sm text-indigo md:col-span-2">
+              <input type="checkbox" name="ai" defaultChecked className="mt-1" />
+              <span>
+                <span className="font-semibold">Draft the words and photos with AI</span>
+                <span className="block text-xs text-muted">
+                  The AI writes every section for the people above and makes new photos (women and men taking turns) in the background. Each line keeps an
+                  AI mark until you edit it. Untick to start from the words above only.
+                </span>
+              </span>
+            </label>
           </div>
           <button type="submit" className="btn-primary">
             Create draft

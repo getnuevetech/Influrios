@@ -245,6 +245,13 @@ async function runJob(kind: string, payload: unknown): Promise<{ externalId?: st
     await makeCampaignImage({ assetId: data.assetId, secondOption: data.secondOption === "1", month: data.month ?? "", creditId: data.creditId || null });
     return;
   }
+  if (kind === "landing_page_image") {
+    // Marketing > Landing pages: one AI photo for an admin-made page, put in place when ready.
+    if (!data.imageId) throw new Error("Landing image job is missing an image id.");
+    const { makeLandingImage } = await import("@/lib/marketing/landing-ai");
+    await makeLandingImage(data.imageId);
+    return;
+  }
   if (kind === "campaign_page_review") {
     if (!data.reviewId) throw new Error("Campaign review job is missing a review id.");
     const { runCampaignReview } = await import("@/lib/campaign-pages/review");
@@ -397,7 +404,7 @@ export async function processJobNow(id: string) {
 }
 
 /** Kinds safe to run again when a run was cut off (a restart or deploy mid-run leaves the row "running"). */
-const RECLAIMABLE_KINDS = [...SWEEP_JOB_KINDS, "campaign_page_review", "campaign_page_image"];
+const RECLAIMABLE_KINDS = [...SWEEP_JOB_KINDS, "campaign_page_review", "campaign_page_image", "landing_page_image"];
 const STALE_RUNNING_MS = 20 * 60_000;
 
 /**

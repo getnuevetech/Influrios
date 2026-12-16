@@ -3975,6 +3975,8 @@ model MarketingLandingPage {
   seoDescription String @default("")
   /// What the admin told the AI about the audience; kept for redrafts.
   audience    String    @default("")
+  /// Editor fields the AI wrote and nobody has changed since, shown with an "AI" mark.
+  aiFields    Json      @default("[]")
   createdBy   String    @default("")
   updatedBy   String    @default("")
   publishedAt DateTime?
@@ -3982,6 +3984,26 @@ model MarketingLandingPage {
   updatedAt   DateTime  @updatedAt
 
   @@index([status])
+}
+
+/// A photo the AI is making for an admin-made landing page: a hero slide or an intro example, by position.
+/// When it is ready the job puts its path into the page's content. Kept as a record of AI images made.
+model MarketingLandingImage {
+  id        String   @id @default(cuid())
+  pageId    String
+  /// slide | example
+  target    String
+  slot      Int
+  prompt    String
+  /// pending | ready | failed
+  status    String   @default("pending")
+  path      String   @default("")
+  error     String   @default("")
+  createdBy String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pageId, status])
 }
 
 /// Example influencers and businesses used only in "Possible collaborations" on the marketing pages.

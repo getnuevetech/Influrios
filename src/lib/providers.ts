@@ -79,6 +79,22 @@ export const AI_FUNCTIONS = [
     needs: "image",
     usedBy: "Campaign Pages editor: AI-generated image",
   },
+  {
+    key: "landing_page_copy",
+    label: "Landing page words",
+    description: "Draft the words of a marketing landing page an admin makes in Marketing > Landing pages (intro, steps, examples, form, search title) from the admin's note about its audience. Until it has its own AI, it uses the Campaign page copy AI.",
+    fallback: "The admin writes the words",
+    needs: "text",
+    usedBy: "Marketing > Landing pages: Draft with AI",
+  },
+  {
+    key: "landing_page_image",
+    label: "Landing page photos",
+    description: "Make the hero and example photos of an admin-made landing page (one landscape image each, medium quality). Choose a provider that can make images, for example OpenAI with gpt-image-1. Until it has its own AI, it uses the Campaign page image AI.",
+    fallback: "The admin uploads photos",
+    needs: "image",
+    usedBy: "Marketing > Landing pages: AI photos",
+  },
 ] as const;
 
 export type AiFunctionKey = (typeof AI_FUNCTIONS)[number]["key"];

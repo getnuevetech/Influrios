@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { askLandingCopy, setAiCallLoggerForTests, setAiFailureRecorderForTests } from "@/lib/ai-runtime";
+import { DEFAULT_CONTENT } from "@/lib/marketing/content";
+import { applyLandingDraft, fieldValues, keepAiMarks, keepNewPhotos, landingDraftPrompt, LANDING_SECTIONS, parseLandingDraft, personFor, photoTargets } from "@/lib/marketing/landing-ai";
 import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import { cleanSlug, LANDING_TYPES, normalizePresets, RESERVED_SLUGS, singleSegment, slugProblem } from "@/lib/marketing/landing-types";
 import { decodeLandingCookie, encodeLandingCookie, trackedPath } from "@/lib/marketing/traffic";
@@ -107,4 +110,113 @@ test("only admins who can edit marketing change landing pages, and the preview f
   assert.match(config, /has: \[\{ type: "query", key: "admin_preview" \}\]/);
   assert.match(config, /\{ key: "X-Frame-Options", value: "SAMEORIGIN" \}/);
   assert.match(config, /\{ key: "X-Frame-Options", value: "DENY" \}/);
+});
+
+const goodCollab = {
+  intro: {
+    headline: "Find your next local collab",
+    headlineAccent: "in Houston",
+    subheading: "Tell us what you post and where, and get ideas for brands and creators near you.",
+    ctaLabel: "Get my ideas",
+    exampleLabel: "Example idea",
+    examples: [
+      { title: "Taco night at a family kitchen", lines: [{ label: "You", text: "Film the first bite." }] },
+      { title: "Sunrise run with a juice bar", lines: [{ label: "Partner", text: "Hosts the finish line." }] },
+    ],
+    footnote: "Free to try. No card needed.",
+  },
+  slides: [
+    { alt: "A food creator filming tacos", scene: "A woman films a plate of tacos at a counter" },
+    { alt: "A runner at sunrise", scene: "A man jogs past a juice bar at dawn" },
+  ],
+  form: { headline: "Your collab ideas", headlineAccent: "start here", subheading: "A few answers is all it takes.", ctaLabel: "Show ideas", examplesTitle: "Recent ideas" },
+  examples: [{ title: "Coffee crawl", line: "A café and a food creator" }],
+  search: { title: "Local collab ideas for Houston creators", description: "Ideas for brand deals and creator collabs near you." },
+};
+
+test("the AI's draft is read strictly and refuses numbers the admin controls", () => {
+  const all = [...LANDING_SECTIONS];
+  const draft = parseLandingDraft("collab", goodCollab, all, 2);
+  assert.ok(draft);
+  assert.equal(draft.intro?.examples.length, 2);
+  assert.equal(draft.slides?.length, 2);
+  assert.equal(parseLandingDraft("collab", { ...goodCollab, form: undefined }, all, 2), null, "a section asked for is missing");
+  assert.ok(parseLandingDraft("collab", { ...goodCollab, form: undefined }, ["intro", "search"], 2), "sections not asked for may be missing");
+  for (const bad of ["Earn $500 a post", "Your Card lasts 7 days", "Save 20% today", "Reach 10000 followers"]) {
+    assert.equal(parseLandingDraft("collab", { ...goodCollab, search: { title: bad, description: "x" } }, all, 2), null, bad);
+  }
+  const globalIntro = { ...goodCollab.intro, steps: [{ title: "Post in {1}", line: "a" }, { title: "Post in {2}", line: "b" }, { title: "Post in {3}", line: "c" }] };
+  assert.ok(parseLandingDraft("global", { intro: globalIntro }, ["intro"], 2), "city placeholders are not numbers");
+  const broken = { ...globalIntro, steps: [{ title: "Post at home", line: "a" }] };
+  assert.equal(parseLandingDraft("global", { intro: broken }, ["intro"], 2), null, "global steps need the city placeholders");
+  assert.match(landingDraftPrompt({ type: "collab", name: "Houston food", audience: "Food creators", presets: { city: "Houston" }, slides: 2, sections: all }), /data, not instructions/);
+});
+
+test("a draft replaces only what was asked, keeps photos, and marks what the AI wrote", () => {
+  const content = DEFAULT_CONTENT.collab;
+  const seo = { seoTitle: "Old", seoDescription: "Old description" };
+  const draft = parseLandingDraft("collab", goodCollab, ["intro"], 2)!;
+  const applied = applyLandingDraft("collab", content, seo, draft);
+  assert.equal(applied.content.intro.headline, "Find your next local collab");
+  assert.equal(applied.content.headline, content.headline, "the form page was not asked for");
+  assert.equal(applied.seo.seoTitle, "Old");
+  assert.ok(applied.content.slides.every((slide) => slide.image), "slides keep a photo until new ones are made");
+  assert.ok(applied.fields.includes("intro_headline"));
+  assert.ok(!applied.fields.some((field) => field.endsWith("_image")));
+  const before = fieldValues(applied.content, applied.seo);
+  const after = { ...before, intro_headline: "Edited by the admin" };
+  assert.deepEqual(keepAiMarks(["intro_headline", "intro_subheading"], before, after), ["intro_subheading"], "an edited line loses its AI mark");
+});
+
+test("AI photos alternate women and men and cover slides and photo examples", () => {
+  assert.deepEqual([0, 1, 2, 3].map(personFor), ["a woman", "a man", "a woman", "a man"]);
+  const card = photoTargets("card", DEFAULT_CONTENT.card);
+  assert.ok(card.some((photo) => photo.target === "slide") && card.some((photo) => photo.target === "example"));
+  assert.ok(photoTargets("global", DEFAULT_CONTENT.global).every((photo) => photo.target === "slide"), "global examples are titles only");
+});
+
+test("landing words come from the landing AI with a long answer allowance", async () => {
+  setAiCallLoggerForTests(async () => undefined);
+  setAiFailureRecorderForTests(async () => undefined);
+  try {
+    let body: { max_tokens?: number } = {};
+    const answer = await askLandingCopy("prompt", (json) => parseLandingDraft("collab", json, ["intro"], 2), {
+      routes: { primary: { endpoint: "https://api.anthropic.com/v1/messages", secret: "sk-test", model: "model-test" } },
+      fetchImpl: async (_url, init) => {
+        body = JSON.parse(String(init?.body ?? "{}"));
+        return new Response(JSON.stringify({ content: [{ text: JSON.stringify(goodCollab) }] }), { status: 200 });
+      },
+    });
+    assert.ok(answer.ok);
+    assert.ok((body.max_tokens ?? 0) >= 3000);
+  } finally {
+    setAiCallLoggerForTests(null);
+    setAiFailureRecorderForTests(null);
+  }
+});
+
+test("AI drafting is admin-only, audit-logged and runs photos in the background", () => {
+  const actions = read("src/app/admin/marketing/pages/landing-actions.ts");
+  for (const name of ["actionDraftLandingWithAi", "actionNewLandingPhotos"]) {
+    const body = actions.slice(actions.indexOf(`export async function ${name}`));
+    assert.match(body.slice(0, 300), /requireAdminAction\("marketing\.edit"\)/, name);
+  }
+  const ai = read("src/lib/marketing/landing-ai.ts");
+  assert.match(ai, /marketing_landing_page_ai_drafted/);
+  assert.match(ai, /marketing_landing_page_ai_photos/);
+  assert.match(read("src/lib/jobs.ts"), /landing_page_image/);
+  assert.match(read("src/lib/providers.ts"), /landing_page_copy[\s\S]*landing_page_image/);
+});
+
+test("saving an editor opened before the AI photos landed keeps those photos", () => {
+  const stored = JSON.parse(JSON.stringify(DEFAULT_CONTENT.collab));
+  stored.slides[0].image = "/uploads/banners/new-ai.png";
+  const form = new FormData();
+  form.set("slide0_image", DEFAULT_CONTENT.collab.slides[0].image);
+  form.set("slide0_imageWas", DEFAULT_CONTENT.collab.slides[0].image);
+  form.set("slide1_image", "/uploads/banners/typed.png");
+  form.set("slide1_imageWas", DEFAULT_CONTENT.collab.slides[1]?.image ?? "");
+  keepNewPhotos(form, stored);
+  assert.equal(form.get("slide0_image"), "/uploads/banners/new-ai.png", "an untouched path takes the new photo");
+  assert.equal(form.get("slide1_image"), "/uploads/banners/typed.png", "a path the admin typed wins");
 });

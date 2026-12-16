@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireAdminAction } from "@/app/admin/guard";
 import { DEFAULT_CONTENT, getLandingContent, isLandingPageKey } from "@/lib/marketing/content";
+import { draftLandingPage, fieldValues, isLandingSection, keepAiMarks, keepNewPhotos, LANDING_SECTIONS, photoTargets, queueLandingPhotos, type LandingSection } from "@/lib/marketing/landing-ai";
 import { contentFromForm } from "@/lib/marketing/landing-form";
 import {
   createLandingPage,
@@ -59,7 +61,20 @@ export async function actionCreateLandingPage(formData: FormData) {
   const content = formData.get("start") === "defaults" ? DEFAULT_CONTENT[type] : await getLandingContent(type);
   const id = await createLandingPage({ type, name, slug, content, presets: presetsFrom(formData), audience: keep.audience }, session.email);
   revalidatePath(LIST);
-  go(`${LIST}/${id}`, { created: "1" });
+  if (formData.get("ai") !== "on") go(`${LIST}/${id}`, { created: "1" });
+  // "Draft words and photos with AI": the words now (the admin waits for one answer), the photos in the background.
+  const page = await landingPageById(id);
+  const drafted = page ? await draftLandingPage(page, { sections: [...LANDING_SECTIONS], photos: true }, session.email) : null;
+  if (drafted?.ok) runPhotoJobs();
+  go(`${LIST}/${id}`, drafted?.ok ? { created: "1", ai: "1", photos: String(drafted.photos) } : { created: "1", error: drafted?.message ?? "Could not draft the page." });
+}
+
+/** Makes queued AI photos right after the response, as Campaign Pages does; the sweep picks up any left. */
+function runPhotoJobs() {
+  after(async () => {
+    const { processDueJobs } = await import("@/lib/jobs");
+    for (let round = 0; round < 3; round += 1) await processDueJobs(8, ["landing_page_image"]).catch((error) => console.error("landing image", error));
+  });
 }
 
 /** Duplicates a built-in page ("builtin:{type}") or an admin page into a new draft. */
@@ -110,18 +125,24 @@ export async function actionSaveLandingPage(formData: FormData) {
   const slug = cleanSlug(formData.get("slug"));
   const problem = slug === page.slug ? null : await checkSlug(slug, id);
   if (problem) go(here, { error: problem });
+  keepNewPhotos(formData, page.content);
   const read = await contentFromForm(page.type, formData);
   if (!read.ok) go(here, { error: read.problem });
+  const seo = { seoTitle: text(formData, "seoTitle", 70), seoDescription: text(formData, "seoDescription", 160) };
+  const content = read.content;
+  // A field keeps its "AI" mark only while it still holds what the AI wrote.
+  const aiFields = keepAiMarks(page.aiFields, fieldValues(page.content, page), fieldValues(content, seo));
   await updateLandingPage(
     id,
     {
       name,
       slug,
-      content: read.content,
+      content,
       presets: presetsFrom(formData),
-      seoTitle: text(formData, "seoTitle", 70),
-      seoDescription: text(formData, "seoDescription", 160),
-      audience: text(formData, "audience", 600),
+      ...seo,
+      // The note lives in the "Draft with AI" box, which saves it when it drafts.
+      audience: formData.has("audience") ? text(formData, "audience", 600) : page.audience,
+      aiFields,
     },
     session.email,
   );
@@ -152,4 +173,54 @@ export async function actionDeleteLandingPage(formData: FormData) {
   await deleteLandingPage(id, session.email);
   revalidatePath(LIST);
   go(LIST, { deleted: page.name });
+}
+
+/**
+ * "Draft with AI" in the editor: the chosen sections (or one section's Redraft button), and new photos when
+ * asked. The note about the audience is saved first, as the AI reads it.
+ */
+export async function actionDraftLandingWithAi(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const id = text(formData, "id", 40);
+  const here = `${LIST}/${id}`;
+  let page = await landingPageById(id);
+  if (!page) go(LIST, { error: "That page no longer exists." });
+  if (formData.has("audience")) {
+    const audience = text(formData, "audience", 600);
+    if (audience !== page.audience) {
+      await updateLandingPage(id, { ...page, audience }, session.email);
+      page = { ...page, audience };
+    }
+  }
+  const one = text(formData, "section", 20);
+  const sections: LandingSection[] = one
+    ? isLandingSection(one)
+      ? [one]
+      : []
+    : formData
+        .getAll("sections")
+        .map(String)
+        .filter(isLandingSection);
+  const photos = !one && formData.get("photos") === "on";
+  if (!sections.length && !photos) go(here, { error: "Pick what the AI should draft." });
+  const drafted = await draftLandingPage(page, { sections: page.type === "brief" ? sections.filter((section) => section !== "examples") : sections, photos }, session.email);
+  if (!drafted.ok) go(here, { error: drafted.message });
+  if (drafted.photos) runPhotoJobs();
+  revalidatePath(LIST);
+  go(here, { ai: "1", photos: String(drafted.photos) });
+}
+
+/** New AI photos for every slide and example, or for one ("slide:2", "example:0"). */
+export async function actionNewLandingPhotos(formData: FormData) {
+  const session = await requireAdminAction("marketing.edit");
+  const id = text(formData, "id", 40);
+  const page = await landingPageById(id);
+  if (!page) go(LIST, { error: "That page no longer exists." });
+  const which = text(formData, "which", 20);
+  const all = photoTargets(page.type, page.content);
+  const targets = which ? all.filter((photo) => `${photo.target}:${photo.slot}` === which) : all;
+  if (!targets.length) go(`${LIST}/${id}`, { error: "Nothing to make a photo for." });
+  const queued = await queueLandingPhotos(page, targets, session.email);
+  runPhotoJobs();
+  go(`${LIST}/${id}`, { photos: String(queued) });
 }
