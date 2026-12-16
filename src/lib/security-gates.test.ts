@@ -95,7 +95,7 @@ describe("W0–W2 security gates", () => {
   it("verifies admin cookie HMAC at the Edge middleware (not presence alone)", () => {
     const middleware = src("src/middleware.ts");
     assert.match(middleware, /adminSessionCookieLooksValid/);
-    assert.match(middleware, /edgeAdminSessionSecret/);
+    assert.match(middleware, /edgeAdminSessionKey/);
     assert.match(middleware, /ADMIN_SESSION_COOKIE/);
     assert.equal(middleware.includes("!req.cookies.get(ADMIN_COOKIE)?.value"), false);
     assert.equal(existsSync("src/lib/admin-session-edge.ts"), true);

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   ADMIN_SESSION_COOKIE,
   adminSessionCookieLooksValid,
-  edgeAdminSessionSecret,
+  edgeAdminSessionKey,
 } from "@/lib/admin-session-edge";
 import { REFERRAL_COOKIE, referralId } from "@/lib/referral-cookie";
 import {
@@ -61,7 +61,7 @@ export async function middleware(req: NextRequest) {
     !pathname.startsWith("/admin/login/");
   if (needsAdmin) {
     const token = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
-    const secret = edgeAdminSessionSecret();
+    const secret = await edgeAdminSessionKey();
     const ok = await adminSessionCookieLooksValid(token, secret);
     if (!ok) {
       return NextResponse.redirect(

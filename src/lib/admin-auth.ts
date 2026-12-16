@@ -9,7 +9,7 @@ import { cookies, headers } from "next/headers";
 import path from "path";
 import { lastSuperAdminRemovalBlocked, permissionsOutsideDelegation } from "@/lib/access-delegation";
 import { ADMIN_SESSION_COOKIE } from "@/lib/admin-session-edge";
-import { requireAuthSecret } from "@/lib/app-secret";
+import { requirePurposeKey } from "@/lib/app-secret";
 import { prisma } from "@/lib/db";
 
 /** Granular feature permissions selectable when creating an access level. */
@@ -618,13 +618,16 @@ export type AdminSession = {
   exp: number;
   /** Optional for cookies minted before this field existed. */
   permissionVersion?: number;
+  /** Marks an admin session token; any other signed token is refused as a session. */
+  typ?: "admin-session";
 };
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const LEGACY_STORE_PATH = path.join(DATA_DIR, "admin-auth.json");
 const LEGACY_MIGRATED_PATH = path.join(DATA_DIR, "admin-auth.json.migrated");
 const COOKIE_NAME = ADMIN_SESSION_COOKIE;
-const SESSION_DAYS = 7;
+/** Admin sign-ins last 12 hours (security review M4). */
+const SESSION_HOURS = 12;
 
 /** Map legacy coarse permissions → granular set (store migration). */
 const LEGACY_PERMISSION_MAP: Record<string, AdminPermission[]> = {
@@ -883,8 +886,8 @@ export const DEFAULT_ROLES: AdminRole[] = [
   },
 ];
 
-function sessionSecret() {
-  return requireAuthSecret("admin");
+function sessionSecret(purpose: "admin-session" | "admin-mfa" | "admin-setup" = "admin-session") {
+  return requirePurposeKey(purpose);
 }
 
 function hashPassword(password: string, salt: string) {
@@ -900,8 +903,8 @@ function verifyPassword(password: string, salt: string, hash: string) {
   }
 }
 
-function signPayload(payload: string) {
-  return createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+function signPayload(payload: string, purpose: "admin-session" | "admin-mfa" | "admin-setup" = "admin-session") {
+  return createHmac("sha256", sessionSecret(purpose)).update(payload).digest("base64url");
 }
 
 function expandPermissions(raw: string[]): AdminPermission[] {
@@ -1158,7 +1161,7 @@ export async function getAdminAuthStore() {
 }
 
 export function encodeSession(session: AdminSession): string {
-  const payload = Buffer.from(JSON.stringify(session)).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ ...session, typ: "admin-session" })).toString("base64url");
   const sig = signPayload(payload);
   return `${payload}.${sig}`;
 }
@@ -1181,7 +1184,7 @@ export function issueAdminSetupToken(
       exp: now + ADMIN_SETUP_MS,
     }),
   ).toString("base64url");
-  return `${payload}.${signPayload(payload)}`;
+  return `${payload}.${signPayload(payload, "admin-setup")}`;
 }
 
 export function readAdminSetupToken(
@@ -1191,7 +1194,7 @@ export function readAdminSetupToken(
   if (!token) return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return null;
-  const expected = signPayload(payload);
+  const expected = signPayload(payload, "admin-setup");
   try {
     const left = Buffer.from(sig);
     const right = Buffer.from(expected);
@@ -1255,6 +1258,7 @@ export function decodeSession(token: string | undefined | null): AdminSession | 
   }
   try {
     const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as AdminSession;
+    if (session.typ !== "admin-session" || !Array.isArray(session.permissions)) return null;
     if (!session.exp || Date.now() > session.exp) return null;
     session.permissions = expandPermissions(session.permissions as string[]);
     return session;
@@ -1283,14 +1287,14 @@ export async function loginAdmin(email: string, password: string): Promise<
     roleName: role.name,
     permissions: expandPermissions(role.permissions as string[]),
     permissionVersion: user.permissionVersion,
-    exp: Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000,
+    exp: Date.now() + SESSION_HOURS * 60 * 60 * 1000,
   };
   return { ok: true, token: encodeSession(session), session };
 }
 
-/** Sign an arbitrary admin payload with the session secret (used by the sign-in second step). */
+/** Sign the admin 2FA sign-in step with its own key: it can never pass as a session. */
 export function signAdminPayload(payload: string) {
-  return signPayload(payload);
+  return signPayload(payload, "admin-mfa");
 }
 
 /** A fresh session token for an active admin, issued after the second sign-in step succeeds. */
@@ -1308,7 +1312,7 @@ export async function adminSessionTokenFor(userId: string, permissionVersion: nu
     roleName: role.name,
     permissions: expandPermissions(role.permissions as string[]),
     permissionVersion: user.permissionVersion,
-    exp: Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000,
+    exp: Date.now() + SESSION_HOURS * 60 * 60 * 1000,
   };
   return { token: encodeSession(session), session };
 }
@@ -1435,7 +1439,7 @@ export function cookieIsSecure(forwardedProto: string | null | undefined) {
   return proto === "https";
 }
 
-export async function adminCookieOptions(maxAgeSeconds = SESSION_DAYS * 24 * 60 * 60) {
+export async function adminCookieOptions(maxAgeSeconds = SESSION_HOURS * 60 * 60) {
   const headerStore = await headers();
   return {
     httpOnly: true,

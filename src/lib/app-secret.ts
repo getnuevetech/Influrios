@@ -3,6 +3,8 @@
  * Production refuses to sign or encrypt when AUTH_SECRET and ADMIN_SESSION_SECRET are both unset.
  */
 
+import { createHmac } from "crypto";
+
 const DEV_ADMIN = "influrios-dev-admin-secret-change-me";
 const DEV_ACCOUNT = "influrios-account-demo";
 
@@ -24,4 +26,20 @@ export function requireAuthSecret(purpose: "admin" | "account" | "provider", env
     throw new Error("AUTH_SECRET is required in production.");
   }
   return purpose === "account" ? DEV_ACCOUNT : DEV_ADMIN;
+}
+
+/**
+ * Each kind of signed token gets its own key, derived from the app secret, so a token made for one purpose
+ * (an admin 2FA step, a setup link, a member session) can never be accepted as another. The Edge
+ * middleware derives the admin-session key the same way (admin-session-edge.ts).
+ */
+export type KeyPurpose = "admin-session" | "admin-mfa" | "admin-setup" | "account-session" | "creator-session" | "agency-context";
+
+export function purposeKeyFrom(secret: string, purpose: KeyPurpose): string {
+  return createHmac("sha256", secret).update(`influrios-key:${purpose}`).digest("hex");
+}
+
+export function requirePurposeKey(purpose: KeyPurpose, env: SecretEnv = process.env): string {
+  const base = requireAuthSecret(purpose.startsWith("admin") ? "admin" : "account", env);
+  return purposeKeyFrom(base, purpose);
 }

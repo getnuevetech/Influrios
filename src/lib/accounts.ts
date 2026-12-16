@@ -3,7 +3,7 @@ import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import { passwordError } from "@/lib/account-policy";
 import { cookieIsSecure } from "@/lib/admin-auth";
-import { requireAuthSecret } from "@/lib/app-secret";
+import { requirePurposeKey } from "@/lib/app-secret";
 import { getSiteConfig } from "@/lib/site-config";
 import {
   VERIFY_CODE_MAX_ATTEMPTS,
@@ -35,7 +35,7 @@ export function homePathForRole(role: string | null | undefined): string {
 }
 
 function secret() {
-  return requireAuthSecret("account");
+  return requirePurposeKey("account-session");
 }
 
 function sign(payload: string) {

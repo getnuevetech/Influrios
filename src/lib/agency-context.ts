@@ -3,7 +3,7 @@
  * An action uses the membership it was opened with. It never falls through to a newer seat.
  */
 import { createHmac, timingSafeEqual } from "crypto";
-import { requireAuthSecret } from "@/lib/app-secret";
+import { requirePurposeKey } from "@/lib/app-secret";
 
 export const AGENCY_SEAT_ROLE_VALUES = ["owner", "manager", "member"] as const;
 export type AgencySeatRoleName = (typeof AGENCY_SEAT_ROLE_VALUES)[number];
@@ -190,7 +190,7 @@ export function campaignBoundToSealedClient(
 
 export function sealAgencyActionContext(
   input: { userId: string; workspaceId: string; clientId: string },
-  secret = requireAuthSecret("account"),
+  secret = requirePurposeKey("agency-context"),
 ): string {
   const payload = JSON.stringify({
     u: input.userId,
@@ -205,7 +205,7 @@ export function sealAgencyActionContext(
 export function readAgencyActionContext(
   token: string,
   userId: string,
-  secret = requireAuthSecret("account"),
+  secret = requirePurposeKey("agency-context"),
 ): { workspaceId: string; clientId: string } | null {
   const dot = token.indexOf(".");
   if (dot <= 0) return null;

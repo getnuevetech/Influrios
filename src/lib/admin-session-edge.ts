@@ -52,8 +52,18 @@ async function hmacSha256Base64Url(secret: string, payload: string): Promise<str
   return bufferToBase64Url(mac);
 }
 
+/** The admin-session key: HMAC(app secret, "influrios-key:admin-session") as hex, as app-secret.ts derives it. */
+export async function edgeAdminSessionKey(env: SecretEnv = process.env): Promise<string | null> {
+  const secret = edgeAdminSessionSecret(env);
+  if (!secret) return null;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("influrios-key:admin-session")));
+  return Array.from(mac, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /**
- * True when the cookie is payload.sig, HMAC matches, and exp (when present) is in the future.
+ * True when the cookie is payload.sig, HMAC matches, it is an admin session (typ), and exp is in the future.
+ * Pass the admin-session key (edgeAdminSessionKey), not the raw app secret.
  * Does not load RBAC — Node getAdminSession still revalidates permissionVersion.
  */
 export async function adminSessionCookieLooksValid(
@@ -81,7 +91,8 @@ export async function adminSessionCookieLooksValid(
       typeof atob === "function"
         ? atob(payload.replace(/-/g, "+").replace(/_/g, "/"))
         : Buffer.from(payload, "base64url").toString("utf8");
-    const session = JSON.parse(json) as { exp?: number; userId?: string };
+    const session = JSON.parse(json) as { exp?: number; userId?: string; typ?: string };
+    if (session.typ !== "admin-session") return false;
     if (!session.userId || typeof session.userId !== "string") return false;
     if (typeof session.exp !== "number" || nowMs > session.exp) return false;
   } catch {
