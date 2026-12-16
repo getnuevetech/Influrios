@@ -61,6 +61,8 @@ model User {
   passwordHash          String?
   emailVerifiedAt       DateTime?
   suspendedAt           DateTime?
+  /// Bumped to end every signed-in session: password change or reset, suspension, "Sign out of all devices".
+  sessionVersion        Int                       @default(0)
   role                  UserRole                  @default(CREATOR)
   /// Catalog code from EntitlementPlan. Admin can add codes without a schema change.
   planTier              String                    @default("STARTER")

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { actionReplacePassword, actionSaveCountry, actionSavePersonalDetails, actionSaveCommPreference, actionSaveEmailPreference } from "@/app/account/actions";
+import { actionReplacePassword, actionSignOutEverywhere, actionSaveCountry, actionSavePersonalDetails, actionSaveCommPreference, actionSaveEmailPreference } from "@/app/account/actions";
 import { actionSetAutoRenew } from "@/app/account/billing-actions";
 import { BillingPlanPanel } from "@/components/billing-plan-panel";
 import { SettingsEditors } from "@/components/settings-editors";
@@ -140,6 +140,15 @@ export function AccountSettings({
               Forgot password
             </Link>
           </p>
+          <form action={actionSignOutEverywhere} className="max-w-md space-y-2 rounded-2xl border border-[#E6ECF7] bg-white p-4">
+            <h2 className="font-display text-base font-bold text-indigo">Signed-in devices</h2>
+            <p className="text-sm text-muted">
+              Sign out of Influrios on every phone, tablet and computer, including this one. Changing your password signs out every other device.
+            </p>
+            <button type="submit" className="btn-secondary !py-2 text-sm">
+              Sign out of all devices
+            </button>
+          </form>
         </section>
       ) : null}
 
