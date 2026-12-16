@@ -59,10 +59,14 @@ export class RequestRateLimiter {
   }
 }
 
-/** The visitor address nginx sets from the connection (X-Real-IP), else the last X-Forwarded-For entry. */
-export function visitorAddress(headers: Pick<Headers, "get">): string {
+/**
+ * The visitor address nginx sets from the connection (X-Real-IP), else the last X-Forwarded-For entry.
+ * Null for a request that did not come through the proxy at all (health checks and scripts on the server
+ * itself, CI journeys): those are not counted.
+ */
+export function visitorAddress(headers: Pick<Headers, "get">): string | null {
   const real = headers.get("x-real-ip")?.trim();
   if (real) return real.slice(0, 120);
   const last = headers.get("x-forwarded-for")?.split(",").map((part) => part.trim()).filter(Boolean).pop();
-  return (last || "unknown").slice(0, 120);
+  return last ? last.slice(0, 120) : null;
 }

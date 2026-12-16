@@ -30,6 +30,7 @@ describe("browser and server hardening (security review M5, M6, L4, L5)", () => 
   it("uses the address nginx sets, not one the visitor claims", () => {
     assert.equal(visitorAddress(new Headers({ "x-real-ip": "9.9.9.9", "x-forwarded-for": "1.1.1.1, 9.9.9.9" })), "9.9.9.9");
     assert.equal(visitorAddress(new Headers({ "x-forwarded-for": "1.1.1.1, 8.8.8.8" })), "8.8.8.8");
+    assert.equal(visitorAddress(new Headers()), null, "requests from the server itself are not counted");
   });
 
   it("runs the limiter in the middleware before any page or action", () => {

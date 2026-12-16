@@ -26,7 +26,8 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   // Too many form posts or API calls from one visitor in a minute: refuse before any page or action runs.
   const bucket = rateBucketFor(req.method, pathname);
-  if (bucket && !rateLimiter.allow(bucket, visitorAddress(req.headers))) {
+  const visitor = bucket ? visitorAddress(req.headers) : null;
+  if (bucket && visitor && !rateLimiter.allow(bucket, visitor)) {
     return new NextResponse("Too many requests. Wait a minute and try again.", {
       status: 429,
       headers: { "Retry-After": "60", "Cache-Control": "no-store" },
