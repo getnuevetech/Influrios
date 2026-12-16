@@ -1,11 +1,13 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { resolveCountry } from "@/lib/countries";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
 import { updateOwnedBusinessProfile } from "@/lib/business";
 
 export async function actionSaveBusinessProfile(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/business/profile");
   if (account.role !== "BUSINESS" && account.role !== "AGENCY") {

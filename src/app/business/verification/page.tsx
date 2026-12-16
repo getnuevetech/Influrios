@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { redirect } from "next/navigation";
 import { actionSubmitBusinessVerification } from "@/app/business/verification/actions";
 import { CountrySelect } from "@/components/country-select";
@@ -20,6 +21,8 @@ const STATUS: Record<string, { title: string; detail: string; tone: string }> = 
 const input = "mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal";
 
 export default async function BusinessVerificationPage({ searchParams }: { searchParams: Promise<{ submitted?: string; error?: string }> }) {
+  // Bank, identity and verification details are shown and changed only after two-step verification (M8).
+  await requireSensitiveStepUp({ returnTo: "/business/verification" });
   const params = await searchParams;
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/business/verification");

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCreatorSessionDraft } from "@/lib/claim";
@@ -36,6 +37,7 @@ function asUploadFile(value: FormDataEntryValue | null): File | null {
 }
 
 export async function actionSubmitDocumentKyc(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const { draft, creator, countryCode, route } = await creatorContext();
   if (!countryCode) redirect("/dashboard/kyc?error=Set%20your%20country%20on%20your%20profile%20first.");
   if (route.type !== "government_id") {

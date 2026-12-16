@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { redirect } from "next/navigation";
 import { actionAcceptAirwallexTerms, actionContinueAirwallexIdentity, actionSaveAirwallexBank } from "@/app/creator/earnings/airwallex/actions";
 import { getAccountSession } from "@/lib/accounts";
@@ -27,6 +28,8 @@ const NAME_CHECK: Record<string, string> = {
 };
 
 export default async function AirwallexPayoutPage({ searchParams }: Props) {
+  // Bank, identity and verification details are shown and changed only after two-step verification (M8).
+  await requireSensitiveStepUp({ returnTo: "/creator/earnings/airwallex" });
   const params = await searchParams;
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/creator/earnings/airwallex");

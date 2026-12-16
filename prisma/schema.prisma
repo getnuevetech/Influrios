@@ -63,6 +63,13 @@ model User {
   suspendedAt           DateTime?
   /// Bumped to end every signed-in session: password change or reset, suspension, "Sign out of all devices".
   sessionVersion        Int                       @default(0)
+  /// Authenticator app (TOTP) for sensitive actions, encrypted with provider-secrets. Required before any.
+  totpSecret            String?
+  /// Secret shown during setup until the first code confirms it.
+  totpPendingSecret     String?
+  totpEnabledAt         DateTime?
+  /// Last accepted time step: a code is never accepted twice.
+  totpLastStep          Int?
   role                  UserRole                  @default(CREATOR)
   /// Catalog code from EntitlementPlan. Admin can add codes without a schema change.
   planTier              String                    @default("STARTER")

@@ -253,6 +253,23 @@ export async function actionSendPasswordReset(formData: FormData) {
 }
 
 /**
+ * Support reset of a member's authenticator app after their identity is confirmed (lost phone). Signs the
+ * member out everywhere; they set up a new authenticator before their next sensitive action.
+ */
+export async function actionResetMemberTwoFactor(formData: FormData) {
+  const session = await requireAdminSession("accounts.edit");
+  const base = sectionPath(formData);
+  const id = clean(formData.get("userId"), 80);
+  if (!id) redirect(withQuery(base, { error: "2fa" }));
+  const user = await prisma.user.findUnique({ where: { id }, select: { id: true } });
+  if (!user) redirect(withQuery(base, { error: "2fa" }));
+  const { resetMemberAuthenticator } = await import("@/lib/member-2fa");
+  await resetMemberAuthenticator(id);
+  await writeAudit({ actor: session.email, action: "accounts.two_factor_reset", objectId: id, after: { reset: true } });
+  redirect(withQuery(base, { saved: "2fa", id }));
+}
+
+/**
  * Manual identity verification on Influencer accounts.
  * Writes Creator.identityVerified and upserts a document-KYC submission row so Admin → KYC stays in sync.
  */

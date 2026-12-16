@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { redirect } from "next/navigation";
 import { getAccountSession } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
@@ -130,6 +131,8 @@ export async function actionStartCheckout(formData: FormData) {
   }
   // The profile's country decides tax; the form's country is used only when the profile has none.
   const signedIn = await getAccountSession();
+  // A signed-in member confirms with two-step verification before paying (security review M8).
+  if (signedIn) await requireSensitiveStepUp({ returnTo });
   const profileCountry = signedIn ? await accountBillingCountry(signedIn.id) : "";
   const address = {
     country: (profileCountry || String(formData.get("country") ?? "")).trim().toUpperCase(),
@@ -513,6 +516,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
 }
 
 export async function actionScheduleIntervalChange(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const returnTo = planPageReturn(formData.get("returnTo"));
   const account = await getAccountSession();
   if (!account) redirect(`/login?next=${encodeURIComponent(`${returnTo}?interval=year`)}`);
@@ -651,6 +655,7 @@ export async function actionPreviewTierChange(formData: FormData) {
 }
 
 export async function actionChangeSubscriptionPrice(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const returnTo = planPageReturn(formData.get("returnTo"));
   const account = await getAccountSession();
   if (!account) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
@@ -723,6 +728,7 @@ export async function actionChangeSubscriptionPrice(formData: FormData) {
 }
 
 export async function actionOpenPortal(formData?: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const returnTo = planPageReturn(formData?.get("returnTo"));
   const account = await getAccountSession();
   if (!account) redirect(`/login?next=${encodeURIComponent(returnTo)}&gate=portal`);
@@ -805,6 +811,7 @@ async function creatorPayoutRailGuard(userId: string) {
 }
 
 export async function actionOpenConnectedAccount() {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account) redirect(`/login?next=${encodeURIComponent(PAYOUT_SETUP_PATH)}&gate=connect`);
   const guard = await creatorPayoutRailGuard(account.id);
@@ -821,6 +828,7 @@ export async function actionOpenConnectedAccount() {
 }
 
 export async function actionOpenConnect() {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await getAccountSession();
   if (!account) redirect(`/login?next=${encodeURIComponent(PAYOUT_SETUP_PATH)}&gate=connect`);
   const guard = await creatorPayoutRailGuard(account.id);

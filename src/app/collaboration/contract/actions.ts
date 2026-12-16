@@ -1,5 +1,6 @@
 "use server";
 
+import { requireSensitiveStepUp } from "@/lib/member-2fa";
 import { countryFromLocationString } from "@/lib/countries";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -76,6 +77,7 @@ function readDrafts(formData: FormData): MilestoneDraft[] {
 }
 
 export async function actionFundSignedContract(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const account = await requireBusinessSession("/collaboration/contracts");
   const ws = await getWorkspace(account.id);
   const documentId = String(formData.get("contractDocumentId") ?? "").trim();
