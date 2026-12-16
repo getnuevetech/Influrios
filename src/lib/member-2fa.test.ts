@@ -20,6 +20,7 @@ const GATED: Record<string, string[]> = {
   "src/app/business/verification/actions.ts": ["actionSubmitBusinessVerification"],
   "src/app/business/profile/actions.ts": ["actionSaveBusinessProfile"],
   "src/components/campaign-pages/actions.ts": ["actionBuyCampaignPage"],
+  "src/app/creator/featured-actions.ts": ["actionBuyFeatured"],
   "src/app/account/actions.ts": ["actionReplacePassword", "actionSavePersonalDetails", "actionSaveCountry", "actionSaveCommPreference"],
 };
 
