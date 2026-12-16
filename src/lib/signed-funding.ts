@@ -27,6 +27,8 @@ export type SignedTermsSnapshot = {
   financialPlan: Record<string, unknown> | null;
   payoutMethod: string;
   lockedAt: string;
+  /** Plan codes used for plan-based fee rules when the agreement was drafted. */
+  feePlans?: { businessPlan?: string; influencerPlan?: string } | null;
 };
 
 export type SubmittedFundingFields = {
@@ -359,6 +361,13 @@ export function parseAmendmentMilestones(value: unknown): SignedMilestone[] {
   );
 }
 
+function readFeePlans(value: unknown): { businessPlan?: string; influencerPlan?: string } | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  return { businessPlan: text(row.businessPlan), influencerPlan: text(row.influencerPlan) };
+}
+
 export function readSignedTermsSnapshot(value: unknown): SignedTermsSnapshot | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
@@ -390,6 +399,7 @@ export function readSignedTermsSnapshot(value: unknown): SignedTermsSnapshot | n
     financialPlan: row.financialPlan && typeof row.financialPlan === "object" ? (row.financialPlan as Record<string, unknown>) : null,
     payoutMethod: String(row.payoutMethod ?? "").trim(),
     lockedAt: String(row.lockedAt ?? ""),
+    feePlans: readFeePlans(row.feePlans),
   };
 }
 

@@ -2116,6 +2116,8 @@ model CollaborationFeeRule {
   relationshipSource String   @default("*")
   /// W3.1 condition: none | sponsored | ambassador | affiliate | *
   promotionChannel   String   @default("*")
+  /// Condition: the paying side's plan code (business plan for a business fee, influencer plan for an influencer fee), or * for any plan.
+  payerPlan          String   @default("*")
   minGrossCents      Int?
   maxGrossCents      Int?
   method             String   @default("percent")

@@ -26,7 +26,8 @@ async function save(area: WordingArea, formData: FormData, actor: string) {
 /** Plan card lines and usage/limit messages describe plan limits, so they follow Plans & features. */
 export async function actionSavePlanWording(formData: FormData) {
   const session = await requireAdminAction("plans.edit");
-  const area = String(formData.get("area") ?? "") === "limits" ? "limits" : "plans";
+  const requested = String(formData.get("area") ?? "");
+  const area = requested === "limits" ? "limits" : requested === "fees" ? "fees" : "plans";
   await save(area, formData, session.email);
 }
 

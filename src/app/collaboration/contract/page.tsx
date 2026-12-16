@@ -15,6 +15,7 @@ import { collabOsV1Enabled } from "@/lib/collab-os";
 import { feeRuleRateLabel, SERVICE_LEVEL_LABELS, SERVICE_LEVELS, type ServiceLevel } from "@/lib/collaboration-fees";
 import { ContractServiceLevelField } from "@/components/contract-service-level-field";
 import { resolveNewAgreementFees } from "@/lib/agreement-fee-engine";
+import { feePlansFor, planRateNote } from "@/lib/fee-plans";
 import { disclosureFromPartyQuote, resolveAllInBudget, resolvePartyPlatformFee } from "@/lib/dual-platform-fees";
 import { resolvePaidAgreementFee } from "@/lib/paid-agreement-fee";
 import {
@@ -376,11 +377,12 @@ export default async function ContractWizardPage({ searchParams }: Props) {
   const feeServiceLevel = feeBoundary.feeServiceLevel;
   const feeLevelAllowed = availableServiceLevels.some((level) => level === feeServiceLevel);
   const disclosureServiceLevel = feeServiceLevel;
+  const feePlans = await feePlansFor({ workspaceId: ws.businessId, creatorSlugs: (params.team ?? "").trim() ? [] : [creatorSlug] });
   const quote =
     grossCents > 0 && jurisdictionCode && effectiveServiceLevel && feeLevelAllowed
       ? amountMode === "all_in"
         ? await resolveAllInBudget(
-            { jurisdiction: jurisdictionCode, serviceLevel: feeServiceLevel },
+            { jurisdiction: jurisdictionCode, serviceLevel: feeServiceLevel, ...feePlans },
             grossCents,
           ).catch(() => null)
         : await resolvePartyPlatformFee(
@@ -388,6 +390,7 @@ export default async function ContractWizardPage({ searchParams }: Props) {
               jurisdiction: jurisdictionCode,
               serviceLevel: feeServiceLevel,
               grossValueCents: grossCents,
+              ...feePlans,
             },
             "business",
           ).catch(() => null)
@@ -399,11 +402,13 @@ export default async function ContractWizardPage({ searchParams }: Props) {
             jurisdiction: jurisdictionCode,
             serviceLevel: feeServiceLevel,
             grossValueCents: quote.grossInfluencerCompensationCents,
+            ...feePlans,
           },
           enteredMilestones.map((row) => row.shareBps),
         ).catch(() => null)
       : null;
   const shownQuote = agreement && !agreement.ok ? agreement : quote;
+  const businessRateNote = quote?.ok ? await planRateNote(quote.rule) : "";
   const countryRules = jurisdictionCode ? await loadCountryRules().catch(() => []) : [];
   const fundedTax =
     quote?.ok && jurisdictionCode
@@ -695,6 +700,7 @@ export default async function ContractWizardPage({ searchParams }: Props) {
                       <dt className="text-xs text-muted">Your fee rule</dt>
                       <dd className="font-semibold text-indigo">{quote.rule.name} · v{quote.rule.version}</dd>
                       <dd className="text-xs text-muted">{feeRuleRateLabel(quote.rule)} · {formatContractMoney(quote.feeCents, plan.contractCurrency)} added on top</dd>
+                      {businessRateNote ? <dd className="text-xs font-semibold text-violet">{businessRateNote}</dd> : null}
                     </div>
                   </dl>
                   <QuoteDiscountBox

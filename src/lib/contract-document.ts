@@ -5,6 +5,7 @@
  */
 import { createHash } from "crypto";
 import { applyInfluencerFeeToTerms, resolvePartyPlatformFee } from "@/lib/dual-platform-fees";
+import { feePlansForTerms } from "@/lib/fee-plans";
 import { feeLevelForSignedTerms } from "@/lib/paid-agreement-fee";
 import { prisma } from "@/lib/db";
 import { memberDealView } from "@/lib/member-deal-money";
@@ -365,6 +366,7 @@ export async function agreementForParty(input: {
         jurisdiction: terms.jurisdictionCode,
         serviceLevel: feeLevelForSignedTerms(terms),
         grossValueCents: terms.grossCents,
+        ...(await feePlansForTerms(terms)),
       },
       "influencer",
     ).catch(() => null);
@@ -1394,6 +1396,7 @@ export async function signNativeContractParty(input: {
             grossCents: Number(snapshot?.grossCents),
           }),
           grossValueCents: Number(snapshot?.grossCents),
+          ...(await feePlansForTerms(readSignedTermsSnapshot(terms))),
         },
         "influencer",
       ).catch(() => null);

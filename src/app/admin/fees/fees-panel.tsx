@@ -12,6 +12,7 @@ import {
 import { AdminCollapse } from "@/components/admin-collapse";
 import { FeeTierFields } from "@/components/fee-tier-fields";
 import { hasPermission } from "@/lib/admin-auth";
+import { prisma } from "@/lib/db";
 import {
   feeRulePurposeLabel,
   feeRuleSide,
@@ -30,6 +31,7 @@ import {
   SERVICE_LEVEL_LABELS,
   SERVICE_LEVELS,
   serviceLevelFeeCoverage,
+  storedPlanCondition,
   type CollaborationFeeRule,
 } from "@/lib/collaboration-fees";
 
@@ -44,6 +46,11 @@ export async function AdminFeesPanel({ searchParams }: Props) {
   const canManage = hasPermission(session, "commerce.manage");
   const params = paymentSettingsParams(await searchParams);
   const store = await getFeeStore();
+  const plans = await prisma.entitlementPlan
+    .findMany({ orderBy: [{ audience: "asc" }, { sortOrder: "asc" }, { amountCents: "asc" }], select: { code: true, name: true, audience: true } })
+    .catch(() => []);
+  const businessPlans = plans.filter((plan) => plan.audience === "business");
+  const influencerPlans = plans.filter((plan) => plan.audience === "creator");
 
   return (
     <div className="space-y-6">
@@ -101,7 +108,7 @@ export async function AdminFeesPanel({ searchParams }: Props) {
         <p className="mt-1 text-xs text-muted">
           Resolve the winning rule for a commercial context before either party accepts.
         </p>
-        <form action={actionSimulateFee} className="mt-4 grid gap-3 sm:grid-cols-4">
+        <form action={actionSimulateFee} className="mt-4 grid gap-3 sm:grid-cols-3">
           <label className="text-xs font-semibold text-muted">
             Jurisdiction
             <select
@@ -146,6 +153,8 @@ export async function AdminFeesPanel({ searchParams }: Props) {
               className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
             />
           </label>
+          <PlanSelect name="businessPlan" label="Business plan" plans={businessPlans} defaultValue={params.businessPlan ?? ""} />
+          <PlanSelect name="influencerPlan" label="Influencer plan" plans={influencerPlans} defaultValue={params.influencerPlan ?? ""} />
           <div className="flex items-end">
             <button type="submit" className="btn-primary w-full !py-2 text-sm">
               Simulate fee
@@ -187,6 +196,8 @@ export async function AdminFeesPanel({ searchParams }: Props) {
                 <input type="hidden" name="jurisdiction" value={params.jurisdiction ?? ""} />
                 <input type="hidden" name="serviceLevel" value={params.serviceLevel ?? ""} />
                 <input type="hidden" name="grossUsd" value={params.grossUsd ?? ""} />
+                <input type="hidden" name="businessPlan" value={params.businessPlan ?? ""} />
+                <input type="hidden" name="influencerPlan" value={params.influencerPlan ?? ""} />
                 <button type="submit" className="btn-secondary !py-1.5 text-xs">
                   Freeze immutable snapshot
                 </button>
@@ -235,9 +246,9 @@ export async function AdminFeesPanel({ searchParams }: Props) {
             <AdminCollapse
               key={rule.id}
               title={rule.name}
-              subtitle={`${rule.active ? "Active" : "Inactive"} · ${feeRulePurposeLabel(rule)} · ${rule.jurisdiction}/${rule.serviceLevel} · v${rule.version}`}
+              subtitle={`${rule.active ? "Active" : "Inactive"} · ${feeRulePurposeLabel(rule)} · ${rule.jurisdiction}/${rule.serviceLevel}${storedPlanCondition(rule.payerPlan) === "*" ? "" : ` · ${planName(plans, rule.payerPlan)} plan`} · v${rule.version}`}
             >
-              <FeeRuleForm rule={rule} canManage={canManage} jurisdictions={store.jurisdictions} />
+              <FeeRuleForm rule={rule} canManage={canManage} jurisdictions={store.jurisdictions} plans={plans} />
               {canManage ? (
                 <form action={actionDeleteFeeRule} className="mt-3 border-t border-[#E6ECFF] pt-3">
                   <input type="hidden" name="id" value={rule.id} />
@@ -256,7 +267,7 @@ export async function AdminFeesPanel({ searchParams }: Props) {
               Creates a new active matrix row. Leave ID blank — the server assigns one.
             </p>
             <div className="mt-3">
-              <FeeRuleForm canManage jurisdictions={store.jurisdictions} />
+              <FeeRuleForm canManage jurisdictions={store.jurisdictions} plans={plans} />
             </div>
           </div>
         ) : null}
@@ -299,14 +310,39 @@ export async function AdminFeesPanel({ searchParams }: Props) {
   );
 }
 
+type PlanOption = { code: string; name: string; audience: string };
+
+function planName(plans: PlanOption[], code: string | undefined) {
+  const wanted = storedPlanCondition(code);
+  return plans.find((plan) => plan.code === wanted)?.name ?? wanted;
+}
+
+function PlanSelect({ name, label, plans, defaultValue }: { name: string; label: string; plans: PlanOption[]; defaultValue: string }) {
+  return (
+    <label className="text-xs font-semibold text-muted">
+      {label}
+      <select name={name} defaultValue={defaultValue} className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo">
+        <option value="">Not set (general rules only)</option>
+        {plans.map((plan) => (
+          <option key={plan.code} value={plan.code}>
+            {plan.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function FeeRuleForm({
   rule,
   canManage,
   jurisdictions,
+  plans,
 }: {
   rule?: CollaborationFeeRule;
   canManage: boolean;
   jurisdictions: { code: string; label: string }[];
+  plans: PlanOption[];
 }) {
   const choices = [
     { code: "*", label: "* (any)" },
@@ -444,6 +480,32 @@ function FeeRuleForm({
             </option>
           ))}
         </select>
+      </label>
+      <label className="text-xs font-semibold text-muted">
+        Payer&apos;s plan
+        <select
+          name="payerPlan"
+          defaultValue={storedPlanCondition(rule?.payerPlan)}
+          disabled={!canManage}
+          className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm"
+        >
+          <option value="*">* (any plan)</option>
+          <optgroup label="Business plans (business fee rules)">
+            {plans.filter((plan) => plan.audience === "business").map((plan) => (
+              <option key={plan.code} value={plan.code}>
+                {plan.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Influencer plans (influencer fee rules)">
+            {plans.filter((plan) => plan.audience === "creator").map((plan) => (
+              <option key={plan.code} value={plan.code}>
+                {plan.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <span className="mt-1 block font-normal">Only payers on this plan. A plan rule beats the general rule for that plan.</span>
       </label>
       <label className="text-xs font-semibold text-muted">
         Method

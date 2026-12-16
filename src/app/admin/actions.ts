@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import {
   addBannerImage,
@@ -160,6 +160,8 @@ export async function actionSimulateFee(formData: FormData) {
     jurisdiction: draft.jurisdiction,
     serviceLevel: draft.serviceLevel,
     grossValueCents: draft.grossValueCents,
+    businessPlan: String(formData.get("businessPlan") ?? "").trim() || undefined,
+    influencerPlan: String(formData.get("influencerPlan") ?? "").trim() || undefined,
   });
   if (!result.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(result.error)}`);
   const q = new URLSearchParams({
@@ -167,6 +169,8 @@ export async function actionSimulateFee(formData: FormData) {
     jurisdiction: draft.jurisdiction,
     serviceLevel: draft.serviceLevel,
     grossUsd: draft.grossUsd,
+    businessPlan: String(formData.get("businessPlan") ?? "").trim(),
+    influencerPlan: String(formData.get("influencerPlan") ?? "").trim(),
     feeCents: String(result.platformFeesTotalCents),
     businessFee: String(result.businessPlatformFeeCents),
     influencerFee: String(result.influencerPlatformFeeCents),
@@ -193,6 +197,8 @@ export async function actionFreezeFeeSnapshot(formData: FormData) {
     jurisdiction: draft.jurisdiction,
     serviceLevel: draft.serviceLevel,
     grossValueCents: draft.grossValueCents,
+    businessPlan: String(formData.get("businessPlan") ?? "").trim() || undefined,
+    influencerPlan: String(formData.get("influencerPlan") ?? "").trim() || undefined,
   });
   if (!quote.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(quote.error)}`);
   const business = await createFeeSnapshotForRule({
@@ -232,6 +238,7 @@ export async function actionSaveFeeRule(formData: FormData) {
       fundingMode: String(formData.get("fundingMode") ?? ""),
       relationshipSource: String(formData.get("relationshipSource") ?? ""),
       promotionChannel: String(formData.get("promotionChannel") ?? ""),
+      payerPlan: String(formData.get("payerPlan") ?? "*"),
       method: String(formData.get("method") ?? ""),
       percentBps: String(formData.get("percentBps") ?? ""),
       fixedUsd: String(formData.get("fixedUsd") ?? ""),
@@ -244,6 +251,16 @@ export async function actionSaveFeeRule(formData: FormData) {
       tierBands,
     });
     if (!draft.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(draft.error)}`);
+    if (draft.payerPlan !== "*") {
+      // A business fee rule names a business plan; an influencer fee rule names an influencer plan.
+      const { feeRuleSide } = await import("@/lib/collaboration-fees");
+      const { prisma } = await import("@/lib/db");
+      const plan = await prisma.entitlementPlan.findUnique({ where: { code: draft.payerPlan }, select: { audience: true } }).catch(() => null);
+      const side = feeRuleSide({ payer: draft.payer, purpose: draft.purpose });
+      if (!plan || (side === "business") !== (plan.audience === "business")) {
+        redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent("Choose a business plan for a business fee, or an influencer plan for an influencer fee. Nothing changed.")}`);
+      }
+    }
     await upsertFeeRule({
       id: String(formData.get("id") || "") || undefined,
       name: draft.name,
@@ -255,6 +272,7 @@ export async function actionSaveFeeRule(formData: FormData) {
       fundingMode: draft.fundingMode,
       relationshipSource: draft.relationshipSource,
       promotionChannel: draft.promotionChannel,
+      payerPlan: draft.payerPlan,
       method: draft.method,
       percentBps: draft.percentBps,
       fixedCents: draft.fixedCents,
@@ -266,6 +284,8 @@ export async function actionSaveFeeRule(formData: FormData) {
       notes: draft.notes,
     });
   } catch (error) {
+    // A redirect from a check above is not a save error.
+    unstable_rethrow(error);
     const message = error instanceof Error ? error.message : "Could not save the fee rule.";
     redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(message)}`);
   }

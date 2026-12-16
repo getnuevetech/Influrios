@@ -20,6 +20,7 @@ import {
 import { stripLeadingChrome } from "@/lib/contract-body-sections";
 import { stripSignatureTokens } from "@/lib/contract-signature-text";
 import { resolvePartyPlatformFee } from "@/lib/dual-platform-fees";
+import { feePlansForTerms, planRateNote } from "@/lib/fee-plans";
 import { feeLevelForSignedTerms } from "@/lib/paid-agreement-fee";
 import { prisma } from "@/lib/db";
 import { ContractDiscountReview } from "@/app/collaboration/contracts/[id]/discount-review";
@@ -173,10 +174,12 @@ export default async function ContractDocumentPage({ params, searchParams }: Pro
             jurisdiction: terms.jurisdictionCode,
             serviceLevel: feeLevelForSignedTerms(terms),
             grossValueCents: terms.grossCents,
+            ...(await feePlansForTerms(terms)),
           },
           "influencer",
         ).catch(() => null)
       : null;
+  const influencerRateNote = influencerQuote?.ok ? await planRateNote(influencerQuote.rule) : "";
   const influencerFeeBlocked = viewerRole === "influencer" && !dealView?.feeReady && !influencerQuote?.ok;
   const showSign = partyCanSign && !influencerFeeBlocked;
   // Strip title/meta chrome so the cramped "Agreement ID Status Generated Jurisdiction"
@@ -313,6 +316,7 @@ export default async function ContractDocumentPage({ params, searchParams }: Pro
               <div>
                 <dt className="text-xs text-muted">Your platform fee</dt>
                 <dd className="font-bold text-indigo">{formatContractMoney(influencerQuote.feeCents, terms.currency)}</dd>
+                {influencerRateNote ? <dd className="text-xs font-semibold text-violet">{influencerRateNote}</dd> : null}
               </div>
               <div>
                 <dt className="text-xs text-muted">You receive</dt>

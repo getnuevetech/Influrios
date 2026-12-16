@@ -21,6 +21,7 @@ export default async function WordingPage({ searchParams }: Props) {
     limits: hasPermission(session, "plans.edit"),
     marketing: hasPermission(session, "marketing.edit"),
     featured: hasPermission(session, "cards.edit"),
+    fees: hasPermission(session, "plans.edit"),
   };
   const wording = await getWording();
   const areas = Object.keys(WORDING_AREAS) as WordingArea[];
