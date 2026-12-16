@@ -47,7 +47,7 @@ export function planMatchKeys(plan: { id: string; code: string }) {
 
 export async function loadTaxCatalog() {
   const [policies, plans, rules, connections, accounts, stripe, previews] = await Promise.all([
-    prisma.taxPolicyVersion.findMany({ orderBy: { createdAt: "desc" }, take: 80 }).catch(() => []),
+    prisma.taxPolicyVersion.findMany({ where: { status: { not: "replaced" } }, orderBy: { createdAt: "desc" }, take: 5000 }).catch(() => []),
     prisma.entitlementPlan.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, code: true, name: true, amountCents: true, taxPolicyId: true, taxCode: true, taxBehavior: true } }).catch(() => []),
     prisma.collaborationFeeRule.findMany({ where: { active: true }, orderBy: { name: "asc" }, take: 80, select: { id: true, name: true, purpose: true, payer: true, taxPolicyId: true } }).catch(() => []),
     prisma.providerConnection.findMany({ select: { id: true, providerCode: true, environment: true, health: true } }).catch(() => []),

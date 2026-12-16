@@ -919,3 +919,174 @@ export function renewalUsesSameTax(input: { baseCents: number; ratePercent: numb
   const renewal = percentageTaxCents(input.baseCents, input.ratePercent);
   return { checkoutTaxCents: checkout, renewalTaxCents: renewal, appliedTwice: false as const };
 }
+
+/* ------------------------------------------------------------------ */
+/* Country tax table: one row per country, one column per product.    */
+/* Each cell is still one saved rule, so checkout matching is unchanged. */
+/* ------------------------------------------------------------------ */
+
+export type CountryTaxColumn = { key: string; label: string; group: string };
+
+type FeeRef = { id: string; label: string; purpose?: string };
+
+/** Every product or charge column, in the order the Add rule form lists them. */
+export function countryTaxColumns(input: { plans: { id: string; name: string }[]; fees?: FeeRef[] }): CountryTaxColumn[] {
+  return countryProductOptions(input).map((option) => ({ key: option.value, label: option.label, group: option.group }));
+}
+
+/** The column one saved rule fills. A rule for one named platform fee keeps its own column. */
+export function countryRuleColumn(rule: { family: string; chargeId: string; linkedIds?: string[] }, plans: CatalogPlanRef[]): string {
+  const chargeId = rule.chargeId.trim();
+  if ((rule.family === "business_fee" || rule.family === "influencer_fee") && chargeId) return `fee:${chargeId}`;
+  const linked = rule.linkedIds?.length ? rule.linkedIds : chargeId ? [chargeId] : [];
+  return countryRuleSelection({ family: rule.family, linkedIds: linked, plans }).product;
+}
+
+/** The family, charge, and label a column saves as. */
+export function columnProduct(column: string, plans: CatalogPlanRef[], fees: FeeRef[] = []): { family: ChargeFamily | ""; chargeId: string; label: string } {
+  if (column.startsWith("fee:")) {
+    const chargeId = column.slice("fee:".length).trim();
+    const fee = fees.find((item) => item.id === chargeId);
+    const family: ChargeFamily = fee?.purpose === "influencer_fee" ? "influencer_fee" : "business_fee";
+    return { family: chargeId ? family : "", chargeId, label: fee?.label.trim() || familyLabel(family) };
+  }
+  return parseCountryProduct({ product: column, plans, fees });
+}
+
+export type CountryTaxCell = {
+  id: string;
+  method: CountryTaxMethod;
+  ratePercent: number | null;
+  inclusive: boolean;
+  conflict: boolean;
+  /** Other saved rules that landed in the same cell. Saving the country replaces them. */
+  duplicateIds: string[];
+};
+
+export type CountryTaxRow = { countryCode: string; cells: Record<string, CountryTaxCell> };
+
+/** Build the table. Columns a saved rule needs but the catalog no longer lists are added at the end. */
+export function countryTaxMatrix(input: {
+  rules: (CountryTaxRule & { linkedIds?: string[] })[];
+  plans: CatalogPlanRef[];
+  fees?: FeeRef[];
+}): { columns: CountryTaxColumn[]; rows: CountryTaxRow[] } {
+  const columns = countryTaxColumns({ plans: input.plans, fees: input.fees });
+  const known = new Set(columns.map((column) => column.key));
+  const byCountry = new Map<string, CountryTaxRow>();
+  for (const rule of input.rules) {
+    if (!rule.effective) continue;
+    const key = countryRuleColumn(rule, input.plans);
+    if (!key) continue;
+    if (!known.has(key)) {
+      const product = columnProduct(key, input.plans, input.fees);
+      columns.push({ key, label: product.label || rule.chargeLabel || familyLabel(rule.family), group: CHARGE_FAMILIES.find((item) => item.id === rule.family)?.group ?? "Other charges" });
+      known.add(key);
+    }
+    const row = byCountry.get(rule.countryCode) ?? { countryCode: rule.countryCode, cells: {} };
+    byCountry.set(rule.countryCode, row);
+    const existing = row.cells[key];
+    if (existing) {
+      existing.conflict = true;
+      existing.duplicateIds.push(rule.id);
+      continue;
+    }
+    row.cells[key] = {
+      id: rule.id,
+      method: rule.method,
+      ratePercent: rule.ratePercent,
+      inclusive: rule.inclusive,
+      conflict: rule.conflict,
+      duplicateIds: [],
+    };
+  }
+  const rows = [...byCountry.values()].sort((a, b) => a.countryCode.localeCompare(b.countryCode));
+  return { columns, rows };
+}
+
+/** A plan column with no rule of its own uses the All subscription plans cell. */
+export function inheritedCell(row: CountryTaxRow | undefined, column: string): CountryTaxCell | null {
+  if (!row || row.cells[column] || !column.startsWith("subscription:")) return null;
+  return row.cells["family:subscription"] ?? null;
+}
+
+export function cellLabel(cell: { method: string; ratePercent: number | null }) {
+  if (cell.method === "location") return "By location";
+  return taxCalculationLabel(cell);
+}
+
+export type CountryTaxEntry = { column: string; method: string; ratePercent: string };
+
+export type CountryTaxSave = {
+  column: string;
+  /** The saved rule this replaces. Empty for a new cell. */
+  policyId: string;
+  family: ChargeFamily;
+  chargeId: string;
+  chargeLabel: string;
+  method: CountryTaxMethod;
+  ratePercent: string;
+};
+
+/**
+ * Plan one save of a country's row. Ticked products are saved with their own rate.
+ * Products that had a rule and are no longer ticked are removed. Unchanged cells are left alone.
+ * Every entry is checked before anything is written.
+ */
+export function planCountryTaxBatch(input: {
+  countryCode: string;
+  entries: CountryTaxEntry[];
+  row: CountryTaxRow | undefined;
+  plans: CatalogPlanRef[];
+  fees?: FeeRef[];
+}): { ok: true; saves: CountryTaxSave[]; removes: string[]; unchanged: number } | { ok: false; error: string } {
+  const country = countryCode(input.countryCode);
+  if (!country) return { ok: false, error: "Choose a country." };
+  const seen = new Set<string>();
+  const saves: CountryTaxSave[] = [];
+  const removes: string[] = [];
+  let unchanged = 0;
+  for (const entry of input.entries) {
+    const column = entry.column.trim();
+    if (!column || seen.has(column)) continue;
+    seen.add(column);
+    const product = columnProduct(column, input.plans, input.fees);
+    if (!product.family) return { ok: false, error: "Choose a product or charge." };
+    const checked = planCountryTaxRule({
+      countryCode: country,
+      family: product.family,
+      chargeId: product.chargeId,
+      chargeLabel: product.label,
+      method: entry.method,
+      ratePercent: entry.ratePercent,
+      existing: [],
+    });
+    if (!checked.ok) return { ok: false, error: `${product.label}: ${checked.error}` };
+    const current = input.row?.cells[column];
+    if (current) removes.push(...current.duplicateIds);
+    const same = current &&
+      !current.inclusive &&
+      current.duplicateIds.length === 0 &&
+      current.method === checked.rule.method &&
+      (current.method === "location" || current.ratePercent === checked.rule.ratePercent);
+    if (same) {
+      unchanged += 1;
+      continue;
+    }
+    saves.push({
+      column,
+      policyId: current?.id ?? "",
+      family: product.family,
+      chargeId: product.chargeId,
+      chargeLabel: product.label,
+      method: checked.rule.method,
+      ratePercent: checked.rule.method === "percentage" ? String(checked.rule.ratePercent) : "",
+    });
+  }
+  for (const [column, cell] of Object.entries(input.row?.cells ?? {})) {
+    if (seen.has(column)) continue;
+    removes.push(cell.id, ...cell.duplicateIds);
+  }
+  if (seen.size === 0 && removes.length === 0) return { ok: false, error: "Tick at least one product or charge." };
+  return { ok: true, saves, removes: [...new Set(removes)], unchanged };
+}

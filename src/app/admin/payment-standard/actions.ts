@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
 import { deleteTaxRule, replaceTaxConfiguration, retireTaxPolicies, saveRouteDraft, saveTaxConfiguration } from "@/lib/payment-standard-store";
-import { countryRulesToRetire, countrySaveBlockers, familyLabel, mapStoredPolicy, matchCatalogPlan, planCountryTaxRule, storedFamily, type ChargeFamily, type CountryTaxRule } from "@/lib/country-tax";
+import { countryRulesToRetire, countrySaveBlockers, countryTaxMatrix, familyLabel, flagRuleConflicts, mapStoredPolicy, matchCatalogPlan, planCountryTaxBatch, planCountryTaxRule, storedFamily, type ChargeFamily, type CountryTaxEntry, type CountryTaxRule } from "@/lib/country-tax";
 import { planTaxConfiguration, parseMoneyToCents, parseTaxPercent, percentToStoredRate, type PreviewDecision } from "@/lib/tax-configuration";
 import { accountsForSelection, countryRegions, loadTaxCatalog, planMatchKeys, previewConfiguredTax } from "@/lib/tax-settings";
 import { requestStripeTaxRegistrations, stripeCredentials } from "@/lib/stripe-admin";
@@ -287,6 +287,77 @@ export async function actionDeleteTaxRule(formData: FormData): Promise<{ ok: tru
   revalidatePath("/admin/payment-settings");
   revalidatePath("/admin/plans");
   return { ok: true };
+}
+
+/** Save one country's row of the tax table: each ticked product with its own rate. Unticked products lose their rule. */
+export async function actionSaveCountryTaxRules(formData: FormData): Promise<{ ok: true; saved: number; removed: number; unchanged: number } | { ok: false; error: string }> {
+  const session = await getAdminSession();
+  if (!session || !hasPermission(session, "tax.edit")) {
+    return { ok: false, error: "You do not have access to tax settings." };
+  }
+  let entries: CountryTaxEntry[] = [];
+  try {
+    const raw = JSON.parse(String(formData.get("entries") ?? "[]"));
+    if (!Array.isArray(raw)) return { ok: false, error: "The tax rates could not be read." };
+    entries = raw.map((item) => ({
+      column: String(item?.column ?? ""),
+      method: String(item?.method ?? ""),
+      ratePercent: String(item?.ratePercent ?? ""),
+    }));
+  } catch {
+    return { ok: false, error: "The tax rates could not be read." };
+  }
+  const countryCode = String(formData.get("countryCode") ?? "").trim().toUpperCase();
+  const catalog = await loadTaxCatalog();
+  const plans = catalog.plans.map((plan) => ({ id: plan.id, name: plan.name, keys: planMatchKeys(plan) }));
+  const rules = catalog.records
+    .filter((record) => record.status !== "replaced")
+    .map((record) => {
+      const rule = mapStoredPolicy(record);
+      return rule ? { ...rule, linkedIds: record.linkedIds } : null;
+    })
+    .filter((rule): rule is CountryTaxRule & { linkedIds: string[] } => rule != null);
+  const matrix = countryTaxMatrix({ rules: flagRuleConflicts(rules).map((rule, index) => ({ ...rule, linkedIds: rules[index].linkedIds })), plans, fees: catalog.feeRules });
+  const row = matrix.rows.find((item) => item.countryCode === countryCode);
+  const planned = planCountryTaxBatch({ countryCode, entries, row, plans, fees: catalog.feeRules });
+  if (!planned.ok) return planned;
+  let saved = 0;
+  for (const item of planned.saves) {
+    const data = new FormData();
+    data.set("ruleModel", "country");
+    data.set("policyId", item.policyId);
+    data.set("countryCode", countryCode);
+    data.set("family", item.family);
+    data.set("chargeId", item.chargeId);
+    data.set("chargeLabel", item.chargeLabel);
+    data.set("calculationMethod", item.method);
+    data.set("ratePercent", item.ratePercent);
+    const result = await actionSaveTaxConfiguration(data);
+    if (!result.ok) {
+      revalidatePath("/admin/payment-settings");
+      return { ok: false, error: `${item.chargeLabel}: ${result.error}${saved ? ` (${saved} saved before this)` : ""}` };
+    }
+    saved += 1;
+  }
+  let removed = 0;
+  for (const id of planned.removes) {
+    const result = await deleteTaxRule(id);
+    if (!result.ok) continue;
+    removed += 1;
+    await prisma.auditLog.create({
+      data: {
+        actor: session.email,
+        action: "tax.rule_deleted",
+        objectType: "TaxPolicyVersion",
+        objectId: id,
+        before: { countryCode },
+        after: { status: "replaced" },
+      },
+    }).catch(() => null);
+  }
+  revalidatePath("/admin/payment-settings");
+  revalidatePath("/admin/plans");
+  return { ok: true, saved, removed, unchanged: planned.unchanged };
 }
 
 export async function actionPreviewTaxConfiguration(formData: FormData) {
