@@ -1298,7 +1298,7 @@ export async function openOrderCheckout(gateway: string, input: {
       customerEmail: input.email || undefined,
       metadata: input.metadata,
     });
-    return opened.ok ? { ok: true, gateway: "stripe", ref: opened.id, url: opened.url } : opened;
+    return opened.ok ? { ok: true, gateway: family, ref: opened.id, url: opened.url } : opened;
   }
   if (family === "airwallex") {
     const { openAirwallexOrderCheckout } = await import("@/lib/providers/airwallex-peer");
