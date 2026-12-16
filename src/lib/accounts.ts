@@ -277,15 +277,40 @@ export async function requestPasswordReset(email: string) {
   return { sent: true };
 }
 
-/** Set or replace the member password while already signed in (claim users after email verify). */
+/**
+ * Set or replace the member password while already signed in (claim users after email verify). Every other
+ * session and every open reset link stops working; this browser gets a fresh session. The member is emailed.
+ */
 export async function setAccountPassword(userId: string, password: string) {
   const policy = await getSiteConfig();
   const problem = passwordError(password, policy.passwordMinLength);
   if (problem) throw new Error(problem);
-  await prisma.user.update({
+  const user = await prisma.user.update({
     where: { id: userId },
-    data: { passwordHash: hashAccountPassword(password) },
+    data: { passwordHash: hashAccountPassword(password), sessionVersion: { increment: 1 } },
   });
+  await closeOpenResets(userId);
+  await setAccountSession(userId);
+  await notifyPasswordChanged(user.email);
+}
+
+/** Ends every signed-in session for this account, this browser included. */
+export async function signOutEverywhere(userId: string) {
+  await prisma.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
+  await clearAccountSession();
+}
+
+async function closeOpenResets(userId: string) {
+  await prisma.passwordReset.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
+}
+
+async function notifyPasswordChanged(email: string) {
+  try {
+    const { sendPasswordChanged } = await import("@/lib/email-live");
+    await sendPasswordChanged({ email });
+  } catch (error) {
+    console.error("password change email skipped", error);
+  }
 }
 
 /**
@@ -347,13 +372,17 @@ export async function resetPassword(token: string, password: string) {
   if (problem) throw new Error(problem);
   const row = await prisma.passwordReset.findUnique({ where: { tokenHash: hashToken(token) } });
   if (!row || row.usedAt || row.expiresAt < new Date()) throw new Error("This reset link has expired.");
-  await prisma.user.update({
+  // Redeem once, then close every other open link for this account.
+  const redeemed = await prisma.passwordReset.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+  if (redeemed.count !== 1) throw new Error("This reset link has expired.");
+  const user = await prisma.user.update({
     where: { id: row.userId },
-    data: { passwordHash: hashAccountPassword(password), emailVerifiedAt: new Date() },
+    data: { passwordHash: hashAccountPassword(password), emailVerifiedAt: new Date(), sessionVersion: { increment: 1 } },
   });
-  await prisma.passwordReset.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+  await closeOpenResets(row.userId);
   await setAccountSession(row.userId);
   await attachOnboarding(row.userId);
+  await notifyPasswordChanged(user.email);
 }
 
 async function attachOnboarding(userId: string) {
@@ -365,13 +394,21 @@ async function attachOnboarding(userId: string) {
   }
 }
 
-export function accountSessionToken(userId: string, exp = Date.now() + SESSION_DAYS * 86400000): string {
-  const body = Buffer.from(JSON.stringify({ userId, exp }), "utf8").toString("base64url");
+/** v is the account's sessionVersion when the session opened; a later bump ends it. */
+export function accountSessionToken(userId: string, exp = Date.now() + SESSION_DAYS * 86400000, version = 0): string {
+  const body = Buffer.from(JSON.stringify({ userId, v: version, exp }), "utf8").toString("base64url");
   return `${body}.${sign(body)}`;
 }
 
+/** A session is live while its version matches the account's. Sessions from before versions count as 0. */
+export function sessionVersionMatches(tokenVersion: unknown, accountVersion: number) {
+  const version = typeof tokenVersion === "number" && Number.isInteger(tokenVersion) ? tokenVersion : 0;
+  return version === accountVersion;
+}
+
 export async function setAccountSession(userId: string) {
-  const token = accountSessionToken(userId);
+  const current = await prisma.user.findUnique({ where: { id: userId }, select: { sessionVersion: true } });
+  const token = accountSessionToken(userId, undefined, current?.sessionVersion ?? 0);
   const jar = await cookies();
   const headerStore = await headers();
   jar.set(COOKIE, token, {
@@ -401,11 +438,13 @@ export async function getAccountSession(): Promise<AccountSession | null> {
     if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as {
       userId: string;
+      v?: number;
       exp: number;
     };
     if (parsed.exp < Date.now()) return null;
     const user = await prisma.user.findUnique({ where: { id: parsed.userId } });
     if (!user?.emailVerifiedAt || user.suspendedAt) return null;
+    if (!sessionVersionMatches(parsed.v, user.sessionVersion)) return null;
     let role = user.role;
     if (role === "BUSINESS" || role === "AGENCY") {
       const { repairMistakenBusinessRole } = await import("@/lib/account-audience");
