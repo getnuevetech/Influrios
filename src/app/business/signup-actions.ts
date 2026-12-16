@@ -4,7 +4,8 @@ import { resolveCountry } from "@/lib/countries";
 import { clientIpFrom } from "@/lib/client-ip";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { registerAccount } from "@/lib/accounts";
+import { ACCOUNT_EXISTS_NOTIFIED, registerAccount } from "@/lib/accounts";
+import { AUTH_LOCKOUT_GENERIC_MESSAGE, lockoutMessage, recordAuthFailure, recordAuthSuccess } from "@/lib/auth-lockout";
 import { ensureOwnedBusinessWorkspace } from "@/lib/business";
 import { prisma } from "@/lib/db";
 
@@ -47,6 +48,15 @@ export async function actionRegisterBusiness(formData: FormData) {
 
   const headerStore = await headers();
   const ip = clientIp(headerStore);
+  if (await lockoutMessage("register", ip, email)) back(AUTH_LOCKOUT_GENERIC_MESSAGE);
+
+  const plan = String(formData.get("plan") ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]/g, "")
+    .slice(0, 32);
+  const next = plan ? `/business/home?plan=${encodeURIComponent(plan)}` : "/business/home";
+  const verifyPath = `/account/verify?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`;
 
   let userId: string;
   try {
@@ -60,7 +70,12 @@ export async function actionRegisterBusiness(formData: FormData) {
       role: "BUSINESS",
     });
     userId = user.id;
+    await recordAuthSuccess("register", ip, email);
   } catch (error) {
+    await recordAuthFailure("register", ip, email);
+    // The email already has a verified account: its owner was emailed a link and nothing on that account
+    // changes (no workspace or profile is added). The visitor sees the same screen as a new sign-up.
+    if ((error as Error & { code?: string }).code === ACCOUNT_EXISTS_NOTIFIED) redirect(verifyPath);
     back(error instanceof Error ? error.message : "Could not register.");
   }
 
@@ -96,11 +111,5 @@ export async function actionRegisterBusiness(formData: FormData) {
     back(error instanceof Error ? error.message : "Could not set up the business workspace.");
   }
 
-  const plan = String(formData.get("plan") ?? "")
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9_]/g, "")
-    .slice(0, 32);
-  const next = plan ? `/business/home?plan=${encodeURIComponent(plan)}` : "/business/home";
-  redirect(`/account/verify?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`);
+  redirect(verifyPath);
 }

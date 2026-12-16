@@ -7,6 +7,7 @@ import { accountDestination } from "@/lib/account-nav";
 import { safeNextPath } from "@/lib/account-policy";
 import { loginDestination, recipientEmailForReturn } from "@/lib/invite-return";
 import {
+  ACCOUNT_EXISTS_NOTIFIED,
   accountEmailMatches,
   clearAccountSession,
   getAccountSession,
@@ -80,7 +81,10 @@ export async function actionRegister(formData: FormData) {
     await recordAuthSuccess("register", ip, email);
   } catch (error) {
     await recordAuthFailure("register", ip, email);
-    back(returnTo, error instanceof Error ? error.message : "Could not register.", next);
+    // The email already has a verified account: its owner was emailed a link. Same screen as a new sign-up.
+    if ((error as Error & { code?: string }).code !== ACCOUNT_EXISTS_NOTIFIED) {
+      back(returnTo, error instanceof Error ? error.message : "Could not register.", next);
+    }
   }
   const verifyNext =
     role === "BUSINESS" && (next === "/creator" || next.startsWith("/creator?")) ? "/business" : next;
@@ -174,11 +178,18 @@ export async function actionResendVerification(formData: FormData) {
       `/account/verify?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}&error=${encodeURIComponent(AUTH_LOCKOUT_GENERIC_MESSAGE)}`,
     );
   }
+  // Each code email counts toward the send limit. A resend never clears the wrong-code count, so it
+  // cannot be used to keep guessing.
+  const sendLocked = await lockoutMessage("verify-send", ip, email);
+  if (sendLocked) {
+    redirect(
+      `/account/verify?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}&error=${encodeURIComponent(AUTH_LOCKOUT_GENERIC_MESSAGE)}`,
+    );
+  }
+  await recordAuthFailure("verify-send", ip, email);
   try {
     await resendAccountVerification(email);
-    await recordAuthSuccess("account-verify", ip, email);
   } catch (error) {
-    await recordAuthFailure("account-verify", ip, email);
     const message = error instanceof Error ? error.message : "Could not resend the code.";
     redirect(
       `/account/verify?email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}&error=${encodeURIComponent(message)}`,
