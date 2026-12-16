@@ -1,4 +1,4 @@
-import { actionSaveMarketingWording, actionSavePlanWording } from "@/app/admin/plans/wording/actions";
+import { actionSaveFeaturedWording, actionSaveMarketingWording, actionSavePlanWording } from "@/app/admin/plans/wording/actions";
 import { SubscriptionsShell } from "@/app/admin/subscriptions/shell";
 import { requireAdminPage } from "@/app/admin/guard";
 import { canAccessModule, hasPermission } from "@/lib/admin-auth";
@@ -20,6 +20,7 @@ export default async function WordingPage({ searchParams }: Props) {
     plans: hasPermission(session, "plans.edit"),
     limits: hasPermission(session, "plans.edit"),
     marketing: hasPermission(session, "marketing.edit"),
+    featured: hasPermission(session, "cards.edit"),
   };
   const wording = await getWording();
   const areas = Object.keys(WORDING_AREAS) as WordingArea[];
@@ -41,7 +42,7 @@ export default async function WordingPage({ searchParams }: Props) {
         const keys = WORDING_KEYS.filter((key) => WORDING_SPECS[key].area === area);
         const editable = canEdit[area];
         return (
-          <form key={area} id={area} action={area === "marketing" ? actionSaveMarketingWording : actionSavePlanWording} className="mt-6 card-surface space-y-4 p-6">
+          <form key={area} id={area} action={area === "marketing" ? actionSaveMarketingWording : area === "featured" ? actionSaveFeaturedWording : actionSavePlanWording} className="mt-6 card-surface space-y-4 p-6">
             <input type="hidden" name="area" value={area} />
             <div>
               <h2 className="font-display text-lg font-bold text-indigo">{WORDING_AREAS[area].title}</h2>

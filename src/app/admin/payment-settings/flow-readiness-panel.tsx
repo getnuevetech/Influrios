@@ -60,7 +60,7 @@ export async function FlowReadinessPanel() {
       {owing.length > 0 ? (
         <div className="mt-4 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-900">
           <p>
-            {owing.length} mentorship or campaign page fee{owing.length === 1 ? " is" : "s are"} still in the main account
+            {owing.length} one-off fee{owing.length === 1 ? " is" : "s are"} (mentorship, campaign pages, featured placements) still in the main account
             and owed to Operations:{" "}
             {[...owingTotals.entries()].map(([currency, cents]) => `${(cents / 100).toFixed(2)} ${currency}`).join(", ")}.
           </p>

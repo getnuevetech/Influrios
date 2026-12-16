@@ -18,6 +18,7 @@ import {
 import { getCms, publicBannerImages } from "@/lib/cms";
 import { getDirectory } from "@/lib/directory";
 import { marketplaceConfig } from "@/lib/marketplace-ledger";
+import { featuredSlugs } from "@/lib/featured-placement";
 import { demoCardStrip, demoCollaborationPairs, demoCreators, featuredCardsUseLive, liveCardStrip, publicPagesUseLive } from "@/lib/presentation-demo";
 import { formatFollowers, platformDisplayName, publicCategoryImage, specialtyLabel, totalFollowers } from "@/lib/seed-data";
 
@@ -87,7 +88,8 @@ export default async function HomePage() {
 
   const baseCardWidth = 220;
   const widthPx = Math.round(baseCardWidth * cms.featuredCards.widthScale);
-  const featured = liveCards ? liveCardStrip(directory.creators) : demoCardStrip();
+  const homeFeatured = liveCards ? await featuredSlugs("home").catch(() => ({ label: "Featured", slugs: [] as string[] })) : { label: "Featured", slugs: [] as string[] };
+  const featured = liveCards ? liveCardStrip(directory.creators, 10, homeFeatured.slugs) : demoCardStrip();
   const proofAvatars = portraitCreators.slice(0, 5);
   const featuredIsSample = !liveCards || featured === undefined || demoCreators().some((row) => row.slug === featured[0]?.creator.slug);
   const featuredCreator = featuredIsSample ? demoCreators()[0] : featured[0]?.creator;

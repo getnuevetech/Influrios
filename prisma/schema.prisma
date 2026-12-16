@@ -4270,3 +4270,51 @@ model CampaignPageSettings {
   updatedBy           String   @default("")
   updatedAt           DateTime @updatedAt
 }
+
+/// Featured placement add-on: one settings row. Prices, days and slots are all set by admin.
+model FeaturedPlacementSettings {
+  id             String   @id @default("default")
+  enabled        Boolean  @default(false)
+  /// Paid and plan placements running at the same time. Hand-picked admin placements do not count.
+  maxSlots       Int      @default(6)
+  showOnDiscover Boolean  @default(true)
+  showOnHome     Boolean  @default(true)
+  /// The label members and visitors see on the row and on each card.
+  label          String   @default("Featured")
+  /// Influencer plan codes that can buy. Empty = every influencer plan.
+  buyerPlans     String[] @default([])
+  /// [{ id, name, days, priceCents, active }]
+  packages       Json     @default("[]")
+  updatedBy      String   @default("")
+  updatedAt      DateTime @updatedAt
+}
+
+/// One featured run for one influencer: bought, taken from plan days, or set by an admin.
+model FeaturedPlacement {
+  id          String    @id @default(cuid())
+  creatorSlug String
+  userId      String    @default("")
+  /// purchase | plan | admin
+  source      String
+  /// pending (waiting for payment) | scheduled (paid; runs startsAt..endsAt) | cancelled | refunded
+  status      String    @default("pending")
+  packageId   String    @default("")
+  packageName String    @default("")
+  days        Int
+  amountCents Int       @default(0)
+  currency    String    @default("USD")
+  gateway     String    @default("")
+  /// Stripe Checkout session id or Airwallex checkout session id.
+  paymentRef  String    @default("")
+  paymentId   String    @default("")
+  startsAt    DateTime?
+  endsAt      DateTime?
+  paidAt      DateTime?
+  endedBy     String    @default("")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, endsAt])
+  @@index([creatorSlug, status])
+  @@index([userId, createdAt])
+}

@@ -90,6 +90,10 @@ export async function POST(request: NextRequest) {
     const { applyAirwallexRefundEvent } = await import("@/lib/providers/airwallex-money");
     const refund = await applyAirwallexRefundEvent(body);
     if (refund.handled) return NextResponse.json({ ok: true, result: refund.result });
+    // Featured placement checkouts (merchant order feat_<id>): booked once the payment is read back from Airwallex.
+    const { applyAirwallexFeaturedEvent } = await import("@/lib/featured-placement");
+    const featured = await applyAirwallexFeaturedEvent(body);
+    if (featured.handled) return NextResponse.json({ ok: true, result: featured.result });
     // Subscriptions: pay-link payments, Airwallex subscription changes and paid invoices.
     const { applyAirwallexSubscriptionEvent } = await import("@/lib/providers/airwallex-subscriptions");
     const subscription = await applyAirwallexSubscriptionEvent(body);

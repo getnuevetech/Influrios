@@ -35,3 +35,9 @@ export async function actionSaveMarketingWording(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
   await save("marketing", formData, session.email);
 }
+
+/** Featured placement lines show the package prices and days set with the influencer cards. */
+export async function actionSaveFeaturedWording(formData: FormData) {
+  const session = await requireAdminAction("cards.edit");
+  await save("featured", formData, session.email);
+}

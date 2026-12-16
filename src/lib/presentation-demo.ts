@@ -292,11 +292,15 @@ export async function featuredCardsUseLive(): Promise<boolean> {
  * The homepage card strip from real published influencers: those with their own photo first, most followers first.
  * Falls back to the sample strip when there are fewer than 3.
  */
-export function liveCardStrip(creators: SeedCreator[], limit = 10): { creator: SeedCreator; features: CardFeatureFlags }[] {
+/** Live strip: featured placements first (in the order given), then verified and widest-reach profiles with a photo. */
+export function liveCardStrip(creators: SeedCreator[], limit = 10, firstSlugs: string[] = []): { creator: SeedCreator; features: CardFeatureFlags }[] {
   const features: CardFeatureFlags = { ...DEFAULT_FEATURES, showHeart: false };
   const reach = (creator: SeedCreator) => creator.socials.reduce((sum, row) => sum + (row.followers || 0), 0);
-  const withPhoto = creators.filter((creator) => creator.image && !creator.image.includes("/brand/avatars/"));
-  const picked = withPhoto.sort((a, b) => Number(b.verified) - Number(a.verified) || reach(b) - reach(a)).slice(0, limit);
+  const bySlug = new Map(creators.map((creator) => [creator.slug, creator]));
+  const first = firstSlugs.flatMap((slug) => (bySlug.has(slug) ? [bySlug.get(slug)!] : []));
+  const firstSet = new Set(first.map((creator) => creator.slug));
+  const withPhoto = creators.filter((creator) => !firstSet.has(creator.slug) && creator.image && !creator.image.includes("/brand/avatars/"));
+  const picked = [...first, ...withPhoto.sort((a, b) => Number(b.verified) - Number(a.verified) || reach(b) - reach(a))].slice(0, Math.max(limit, first.length));
   return picked.length >= 3 ? picked.map((creator) => ({ creator, features })) : demoCardStrip();
 }
 

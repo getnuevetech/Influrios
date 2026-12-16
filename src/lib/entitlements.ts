@@ -41,6 +41,8 @@ export type EntitlementLimits = {
   peerCollabsMax: number;
   /** Applications to business requests and openings per calendar month. */
   applicationsMonthly: number;
+  /** Free featured-placement days each calendar month. 0 = none (the add-on can still be bought). */
+  featuredDaysMonthly: number;
 };
 
 export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
@@ -71,6 +73,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     pairingsMax: 1,
     peerCollabsMax: 1,
     applicationsMonthly: 5,
+    featuredDaysMonthly: 0,
   },
   PLUS: {
     specialtiesMax: 3,
@@ -99,6 +102,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     pairingsMax: 3,
     peerCollabsMax: 3,
     applicationsMonthly: 30,
+    featuredDaysMonthly: 0,
   },
   PRO: {
     specialtiesMax: 8,
@@ -127,6 +131,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanCode, EntitlementLimits> = {
     pairingsMax: 5,
     peerCollabsMax: 10,
     applicationsMonthly: 100,
+    featuredDaysMonthly: 0,
   },
 };
 
@@ -159,6 +164,7 @@ export const EMPTY_ENTITLEMENTS: EntitlementLimits = {
   pairingsMax: 1,
   peerCollabsMax: 1,
   applicationsMonthly: 5,
+  featuredDaysMonthly: 0,
 };
 
 /** Launch-default fallback when the database catalog is empty or unreachable. */
@@ -222,6 +228,7 @@ const INT_FIELDS = {
   "collaboration.pairings.max": "pairingsMax",
   "collaboration.peer.max": "peerCollabsMax",
   "collaboration.applications.monthly": "applicationsMonthly",
+  "card.featured_days.monthly": "featuredDaysMonthly",
 } as const satisfies Record<string, keyof EntitlementLimits>;
 
 const BOOL_FIELDS = {
@@ -273,6 +280,7 @@ export const EDITABLE_FEATURE_KEYS = [
   "collaboration.pairings.max",
   "collaboration.peer.max",
   "card.wallet_pass.enabled",
+  "card.featured_days.monthly",
   "card.media_kit.enabled",
   "card.contact.level",
   "card.analytics.level",
