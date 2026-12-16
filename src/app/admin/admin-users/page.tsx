@@ -6,7 +6,8 @@ import {
   getAdminSession,
   hasPermission,
 } from "@/lib/admin-auth";
-import { actionSaveAdminMfaMode, actionSaveMemberTwoFactorMode } from "@/app/admin/mfa-actions";
+import { actionSaveAdminMfaMode, actionSaveMemberTwoFactorMode, actionSaveMultiDeviceMode } from "@/app/admin/mfa-actions";
+import { MULTI_DEVICE_MODE_LABEL, getMultiDeviceMode, type MultiDeviceMode } from "@/lib/session-policy";
 import { MEMBER_2FA_MODE_LABEL, getMemberTwoFactorMode, type MemberTwoFactorMode } from "@/lib/member-2fa";
 import { ADMIN_MFA_MODE_LABEL, adminMfaPresentation, adminMfaStatuses, getAdminMfaMode, type AdminMfaMode } from "@/lib/admin-mfa";
 import { prisma } from "@/lib/db";
@@ -40,7 +41,12 @@ export default async function AdminUsersPage({ searchParams }: Props) {
   const store = await getAdminAuthStore();
   const roleById = new Map(store.roles.map((r) => [r.id, r]));
 
-  const [mfaMode, mfaEnrolled, memberMode] = await Promise.all([getAdminMfaMode(), adminMfaStatuses(), getMemberTwoFactorMode()]);
+  const [mfaMode, mfaEnrolled, memberMode, deviceMode] = await Promise.all([
+    getAdminMfaMode(),
+    adminMfaStatuses(),
+    getMemberTwoFactorMode(),
+    getMultiDeviceMode(),
+  ]);
   const users = store.users.map((u) => {
     const role = roleById.get(u.roleId);
     const mfa = adminMfaPresentation({ offered: true, enabled: Boolean(mfaEnrolled.get(u.id)), mode: mfaMode });
@@ -150,6 +156,28 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                 {(Object.keys(MEMBER_2FA_MODE_LABEL) as MemberTwoFactorMode[]).map((mode) => (
                   <option key={mode} value={mode}>
                     {MEMBER_2FA_MODE_LABEL[mode]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" className="btn-primary w-fit !py-2 text-sm">
+              Save
+            </button>
+          </form>
+        ) : null}
+        <p className="max-w-3xl pt-2 text-sm text-muted">
+          Devices: when only one device is allowed, signing in on a new device signs that account out everywhere else, and open pages
+          on the other device go to the sign-in page. This covers member accounts and admins. Current setting:{" "}
+          <span className="font-semibold text-indigo">{MULTI_DEVICE_MODE_LABEL[deviceMode]}</span>.
+        </p>
+        {canSecurity ? (
+          <form action={actionSaveMultiDeviceMode} className="flex flex-wrap items-end gap-3">
+            <label className="text-xs font-semibold text-muted">
+              Sign-in on several devices
+              <select name="mode" defaultValue={deviceMode} className="mt-1 block rounded-lg border border-border px-3 py-2 text-sm text-indigo">
+                {(Object.keys(MULTI_DEVICE_MODE_LABEL) as MultiDeviceMode[]).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {MULTI_DEVICE_MODE_LABEL[mode]}
                   </option>
                 ))}
               </select>

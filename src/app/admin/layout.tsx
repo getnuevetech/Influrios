@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { SessionWatch } from "@/components/session-watch";
+import { ENDED_ELSEWHERE_MESSAGE, SESSION_CHECK_SECONDS, oneDeviceAtATime } from "@/lib/session-policy";
 import { ACCESS_ADMIN_PERMISSIONS, canAccessModule, getAdminSession, hasPermission, type AdminModule, type AdminPermission } from "@/lib/admin-auth";
 import { AdminShell, AdminSidebar, AdminTopBar, type AdminNavGroup } from "@/components/admin-shell";
 
@@ -164,6 +166,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     return <div>{children}</div>;
   }
 
+  const watchSession = await oneDeviceAtATime();
   const groups: AdminNavGroup[] = SIDE_GROUPS.map((group) => ({
     name: group.name,
     links: group.links
@@ -191,6 +194,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       }
     >
       {children}
+      {watchSession ? (
+        <SessionWatch kind="admin" everySeconds={SESSION_CHECK_SECONDS} signInPath={`/admin/login?error=${encodeURIComponent(ENDED_ELSEWHERE_MESSAGE)}`} />
+      ) : null}
     </AdminShell>
   );
 }

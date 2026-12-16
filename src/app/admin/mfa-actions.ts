@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { clientIpFrom } from "@/lib/client-ip";
-import { ADMIN_COOKIE, adminCookieOptions, adminSessionTokenFor, getAdminSession } from "@/lib/admin-auth";
+import { ADMIN_COOKIE, adminCookieOptions, getAdminSession, startAdminSession } from "@/lib/admin-auth";
 import {
   ADMIN_MFA_CHALLENGE_COOKIE,
   adminMfaStep,
@@ -18,6 +18,7 @@ import {
 import { lockoutMessage, recordAuthFailure, recordAuthSuccess, AUTH_LOCKOUT_GENERIC_MESSAGE } from "@/lib/auth-lockout";
 import { prisma } from "@/lib/db";
 import { saveMemberTwoFactorMode, type MemberTwoFactorMode } from "@/lib/member-2fa";
+import { saveMultiDeviceMode, type MultiDeviceMode } from "@/lib/session-policy";
 
 async function audit(actor: string, action: string, objectId: string, after?: unknown) {
   await prisma.auditLog.create({ data: { actor, action, objectType: "AdminAccess", objectId, after: after as never } }).catch(() => null);
@@ -41,7 +42,7 @@ export async function actionAdminMfaVerify(formData: FormData) {
     redirect(`/admin/login/verify?error=${encodeURIComponent(result.error)}`);
   }
   await recordAuthSuccess("admin-login", ip, key);
-  const issued = await adminSessionTokenFor(challenge.userId, challenge.permissionVersion);
+  const issued = await startAdminSession(challenge.userId, challenge.permissionVersion);
   if (!issued) redirect(`/admin/login?error=${encodeURIComponent("Sign in again.")}`);
   jar.set(ADMIN_MFA_CHALLENGE_COOKIE, "", { ...(await adminCookieOptions(0)), maxAge: 0 });
   jar.set(ADMIN_COOKIE, issued.token, await adminCookieOptions());
@@ -96,4 +97,13 @@ export async function actionSaveMemberTwoFactorMode(formData: FormData) {
   await saveMemberTwoFactorMode(mode);
   await audit(session.email, "member.2fa_mode", "member.2fa", { mode });
   redirect(`/admin/admin-users?notice=${encodeURIComponent("Member two-step verification saved.")}`);
+}
+
+/** Allow or deny sign-in on several devices at once, for members and admins. */
+export async function actionSaveMultiDeviceMode(formData: FormData) {
+  const session = await requireAdminAction("access.security");
+  const mode: MultiDeviceMode = String(formData.get("mode") ?? "deny") === "allow" ? "allow" : "deny";
+  await saveMultiDeviceMode(mode);
+  await audit(session.email, "auth.multi_device_mode", "auth.multi_device", { mode });
+  redirect(`/admin/admin-users?notice=${encodeURIComponent("Device sign-in setting saved.")}`);
 }
