@@ -13,7 +13,10 @@ export type AuthLockScope =
   | "claim-verify"
   | "password-reset"
   | "intake-code"
-  | "intelligence-export";
+  | "intelligence-export"
+  /** Code emails sent: each send counts, so an email or a visitor gets at most a few codes per window. */
+  | "verify-send"
+  | "claim-send";
 
 type Bucket = {
   fails: number;
@@ -33,6 +36,8 @@ export const EXPORT_LOCK_MAX_FAILS = 20;
  * (or a forged X-Forwarded-For) once the per-IP buckets stop being enough.
  */
 export const AUTH_SUBJECT_MAX_FAILS = 20;
+/** Code emails per email address, from every visitor together, in one window. */
+export const CODE_SEND_MAX_PER_EMAIL = 5;
 /** Bucket "IP" that counts a subject's failures from all addresses. */
 const ANY_IP = "*any*";
 
@@ -63,6 +68,7 @@ function pruneMemory(now: number) {
 
 function maxFailsFor(scope: AuthLockScope, ip = "") {
   if (scope === "intelligence-export") return EXPORT_LOCK_MAX_FAILS;
+  if (scope === "verify-send" || scope === "claim-send") return ip === ANY_IP ? CODE_SEND_MAX_PER_EMAIL : AUTH_LOCK_MAX_FAILS;
   return ip === ANY_IP ? AUTH_SUBJECT_MAX_FAILS : AUTH_LOCK_MAX_FAILS;
 }
 

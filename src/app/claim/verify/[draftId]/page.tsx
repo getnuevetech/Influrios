@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { actionVerifyDraft } from "@/app/claim/actions";
+import { actionResendClaimCode, actionVerifyDraft } from "@/app/claim/actions";
 import { getAccountSession } from "@/lib/accounts";
 import { getDraft, verifyDraftForVerifiedAccount } from "@/lib/claim";
 
@@ -9,7 +9,7 @@ export const metadata = { title: "Verify your channel" };
 
 type Props = {
   params: Promise<{ draftId: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; resent?: string }>;
 };
 
 export default async function ClaimVerifyPage({ params, searchParams }: Props) {
@@ -36,6 +36,12 @@ export default async function ClaimVerifyPage({ params, searchParams }: Props) {
         {draft.socials[0]?.handle.replace(/^@/, "")} — social verification stays separate until the network
         connects.
       </p>
+
+      {q.resent ? (
+        <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          A new code is on its way. Earlier codes no longer work.
+        </div>
+      ) : null}
 
       {q.error ? (
         <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -76,6 +82,16 @@ export default async function ClaimVerifyPage({ params, searchParams }: Props) {
             </label>
             <button type="submit" className="btn-primary w-full">
               Verify email →
+            </button>
+          </form>
+        ) : null}
+
+        {mailed ? (
+          <form action={actionResendClaimCode} className="text-center">
+            <input type="hidden" name="draftId" value={draft.id} />
+            <p className="text-xs text-muted">Code expired or not arriving?</p>
+            <button type="submit" className="mt-1 text-sm font-semibold text-violet hover:underline">
+              Send a new code
             </button>
           </form>
         ) : null}

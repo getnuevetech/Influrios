@@ -60,6 +60,13 @@ export async function actionClaimDraft(formData: FormData) {
   const draftId = String(formData.get("draftId") ?? "");
   const nextRaw = String(formData.get("next") ?? "");
   const next = nextRaw.startsWith("/invite/") ? safeNextPath(nextRaw) : "";
+  // Each claim mails a code: a few per email address and per visitor in a window, across every claim.
+  const ip = clientIp(await headers());
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (await lockoutMessage("claim-send", ip, email)) {
+    redirect(`${next || `/claim/preview/${draftId}`}?error=${encodeURIComponent(AUTH_LOCKOUT_GENERIC_MESSAGE)}`);
+  }
+  await recordAuthFailure("claim-send", ip, email);
   try {
     const draft = await claimDraft({
       draftId,
@@ -76,11 +83,33 @@ export async function actionClaimDraft(formData: FormData) {
   redirect(`/claim/verify/${draftId}`);
 }
 
+/** A new code for a claimed draft whose code expired or ran out of tries. Counts toward the send limit. */
+export async function actionResendClaimCode(formData: FormData) {
+  const draftId = String(formData.get("draftId") ?? "");
+  const ip = clientIp(await headers());
+  const { resendClaimCode } = await import("@/lib/claim");
+  const current = await getClaimDraft(draftId).catch(() => null);
+  const email = current?.email ?? "";
+  if (await lockoutMessage("claim-send", ip, email)) {
+    redirect(`/claim/verify/${draftId}?error=${encodeURIComponent(AUTH_LOCKOUT_GENERIC_MESSAGE)}`);
+  }
+  await recordAuthFailure("claim-send", ip, email);
+  try {
+    await resendClaimCode(draftId);
+  } catch (err) {
+    redirect(`/claim/verify/${draftId}?error=${encodeURIComponent(err instanceof Error ? err.message : "Could not send a new code.")}`);
+  }
+  redirect(`/claim/verify/${draftId}?resent=1`);
+}
+
 export async function actionVerifyDraft(formData: FormData) {
   const draftId = String(formData.get("draftId") ?? "");
   const headerStore = await headers();
   const ip = clientIp(headerStore);
-  const locked = await lockoutMessage("claim-verify", ip, draftId);
+  // Wrong codes count per claim and per email address, so opening many claims for one email gains nothing.
+  const pending = await getClaimDraft(draftId).catch(() => null);
+  const emailKey = `email:${(pending?.email ?? "").trim().toLowerCase()}`;
+  const locked = (await lockoutMessage("claim-verify", ip, draftId)) || (await lockoutMessage("claim-verify", ip, emailKey));
   if (locked) {
     redirect(`/claim/verify/${draftId}?error=${encodeURIComponent(AUTH_LOCKOUT_GENERIC_MESSAGE)}`);
   }
@@ -93,12 +122,19 @@ export async function actionVerifyDraft(formData: FormData) {
     await import("@/lib/marketing/store").then((lib) => lib.closeMarketingAccountForEmail(verified?.email)).catch(() => undefined);
   } catch (err) {
     await recordAuthFailure("claim-verify", ip, draftId);
+    await recordAuthFailure("claim-verify", ip, emailKey);
     const message = err instanceof Error ? err.message : "Verification failed";
     redirect(`/claim/verify/${draftId}?error=${encodeURIComponent(message)}`);
   }
   const { getAccountSession } = await import("@/lib/accounts");
   const account = await getAccountSession().catch(() => null);
-  if (account && !account.hasPassword) {
+  if (!account) {
+    // The email already had an account with a password: the Card is linked to it, and its owner logs in.
+    redirect(
+      `/login?next=${encodeURIComponent(`/claim/publish/${draftId}`)}&error=${encodeURIComponent("Your email is verified. Log in to your Influrios account to finish claiming this Card.")}`,
+    );
+  }
+  if (!account.hasPassword) {
     redirect(`/account/password?next=${encodeURIComponent("/creator?welcome=1")}`);
   }
   // Account exists after email verify; dashboard first, with profile completion prompts.
