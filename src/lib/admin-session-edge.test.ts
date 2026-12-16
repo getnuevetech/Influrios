@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, it } from "node:test";
-import { encodeSession, type AdminSession } from "./admin-auth";
+import { encodeSession, signAdminPayload, type AdminSession } from "./admin-auth";
+import { purposeKeyFrom } from "./app-secret";
 import {
   adminSessionCookieLooksValid,
+  edgeAdminSessionKey,
   edgeAdminSessionSecret,
 } from "./admin-session-edge";
 
@@ -42,17 +44,25 @@ describe("admin session edge cookie verify", () => {
         exp: Date.now() + 60_000,
       };
       const token = encodeSession(session);
-      assert.equal(await adminSessionCookieLooksValid(token, secret), true);
+      const key = await edgeAdminSessionKey({ NODE_ENV: "test", AUTH_SECRET: secret });
+      assert.equal(key, purposeKeyFrom(secret, "admin-session"), "Edge and Node derive the same admin-session key");
+      assert.equal(await adminSessionCookieLooksValid(token, key), true);
+      assert.equal(await adminSessionCookieLooksValid(token, secret), false, "the raw app secret no longer signs sessions");
       assert.equal(await adminSessionCookieLooksValid(token, "wrong-secret"), false);
-      assert.equal(await adminSessionCookieLooksValid("not-a-token", secret), false);
-      assert.equal(await adminSessionCookieLooksValid("", secret), false);
+      assert.equal(await adminSessionCookieLooksValid("not-a-token", key), false);
+      assert.equal(await adminSessionCookieLooksValid("", key), false);
 
       const [payload] = token.split(".");
       const bad = `${payload}.${nodeSign(payload!, "other")}`;
-      assert.equal(await adminSessionCookieLooksValid(bad, secret), false);
+      assert.equal(await adminSessionCookieLooksValid(bad, key), false);
 
       const expired: AdminSession = { ...session, exp: Date.now() - 1_000 };
-      assert.equal(await adminSessionCookieLooksValid(encodeSession(expired), secret), false);
+      assert.equal(await adminSessionCookieLooksValid(encodeSession(expired), key), false);
+
+      // A 2FA sign-in step carries userId and exp but is signed with its own key and has no session typ.
+      const step = Buffer.from(JSON.stringify({ purpose: "admin-mfa", userId: "user_super", permissionVersion: 1, exp: Date.now() + 60_000 })).toString("base64url");
+      assert.equal(await adminSessionCookieLooksValid(`${step}.${signAdminPayload(step)}`, key), false);
+      assert.equal(await adminSessionCookieLooksValid(`${step}.${nodeSign(step, key!)}`, key), false, "no session typ");
     } finally {
       if (prevAuth === undefined) delete process.env.AUTH_SECRET;
       else process.env.AUTH_SECRET = prevAuth;

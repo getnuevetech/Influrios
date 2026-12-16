@@ -3,7 +3,7 @@
  * Draft → claim → verify → publish. OnboardingSession in Postgres is authoritative.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
-import { requireAuthSecret } from "@/lib/app-secret";
+import { purposeKeyFrom, requirePurposeKey } from "@/lib/app-secret";
 import {
   VERIFY_CODE_MAX_ATTEMPTS,
   VERIFY_CODE_TTL_MS,
@@ -183,8 +183,8 @@ const PLATFORMS = new Set([
 
 function secret() {
   const dedicated = process.env.CREATOR_SESSION_SECRET?.trim();
-  if (dedicated) return dedicated;
-  return requireAuthSecret("admin");
+  if (dedicated) return purposeKeyFrom(dedicated, "creator-session");
+  return requirePurposeKey("creator-session");
 }
 
 function sign(payload: string) {

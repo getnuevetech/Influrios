@@ -120,7 +120,9 @@ export function otpauthUrl(secret: string, email: string) {
 
 export function readAdminMfaMode(value: unknown): AdminMfaMode {
   const mode = value && typeof value === "object" ? (value as { mode?: unknown }).mode : null;
-  return mode === "enrolled" || mode === "required" ? mode : "off";
+  // Not chosen yet means Required: every admin signs in with an authenticator code (security review M4).
+  if (mode === "off" || mode === "enrolled") return mode;
+  return "required";
 }
 
 export async function getAdminMfaMode(): Promise<AdminMfaMode> {
