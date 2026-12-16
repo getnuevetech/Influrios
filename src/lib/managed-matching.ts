@@ -346,6 +346,7 @@ export async function requestIntroFeeSettlement(
     fundingMode: "NONE",
     relationshipSource: "managed_intro",
     promotionChannel: "sponsored",
+    businessPlan: await (await import("@/lib/fee-plans")).businessFeePlan(intro.businessId),
   });
   if (!quote.rule || quote.feeCents <= 0) {
     return { ok: false as const, error: quote.explanation || "No managed introduction fee rule matched." };

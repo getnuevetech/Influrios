@@ -11,6 +11,7 @@ import { getMarketplaceApplication } from "@/lib/marketplace-listings";
 import { assertCollabOsV1 } from "@/lib/collab-os";
 import { resolveNewAgreementFees } from "@/lib/agreement-fee-engine";
 import { disclosureFromPartyQuote, resolveAllInBudget, resolvePartyPlatformFee } from "@/lib/dual-platform-fees";
+import { feePlansFor } from "@/lib/fee-plans";
 import { resolvePaidAgreementFee } from "@/lib/paid-agreement-fee";
 import { buildBusinessCommercialSnapshot, domesticCollaborationGate, teamFundingGate, verifiedDomesticCountry } from "@/lib/payment-engine";
 import { resolveLifecycleSnapshot } from "@/lib/milestone-lifecycle";
@@ -349,14 +350,17 @@ export async function actionSubmitContractWizard(formData: FormData) {
     qs.set("step", "commercial");
     redirectError("All-in budget entry is off. Turn it on in Payment settings, or enter gross influencer compensation.", qs);
   }
+  // Plan-based fee rules: each side's own plan now. A team agreement uses the general influencer rules.
+  const feePlans = await feePlansFor({ workspaceId: ws.businessId, creatorSlugs: teamProposalId ? [] : [creatorSlug] });
   const quote =
     amountMode === "all_in"
-      ? await resolveAllInBudget({ jurisdiction: jurisdictionCode, serviceLevel: feeServiceLevel }, grossCents).catch(() => null)
+      ? await resolveAllInBudget({ jurisdiction: jurisdictionCode, serviceLevel: feeServiceLevel, ...feePlans }, grossCents).catch(() => null)
       : await resolvePartyPlatformFee(
           {
             jurisdiction: jurisdictionCode,
             serviceLevel: feeServiceLevel,
             grossValueCents: grossCents,
+            ...feePlans,
           },
           "business",
         ).catch(() => null);
@@ -369,6 +373,7 @@ export async function actionSubmitContractWizard(formData: FormData) {
       jurisdiction: jurisdictionCode,
       serviceLevel: feeServiceLevel,
       grossValueCents: quote.grossInfluencerCompensationCents,
+      ...feePlans,
     },
     "influencer",
   ).catch(() => null);
@@ -377,6 +382,7 @@ export async function actionSubmitContractWizard(formData: FormData) {
       jurisdiction: jurisdictionCode,
       serviceLevel: feeServiceLevel,
       grossValueCents: quote.grossInfluencerCompensationCents,
+      ...feePlans,
     },
     drafts.map((row) => row.shareBps),
   ).catch(() => null);
@@ -761,6 +767,7 @@ export async function actionSubmitContractWizard(formData: FormData) {
           financialPlan: locked as unknown as Record<string, unknown>,
           payoutMethod: String(formData.get("payoutMethod") ?? ""),
           lockedAt: locked.lockedAt ?? new Date().toISOString(),
+          feePlans: { businessPlan: feePlans.businessPlan },
         },
       });
       if (!sentAttempt.ok) {
@@ -852,6 +859,7 @@ export async function actionSubmitContractWizard(formData: FormData) {
         financialPlan: locked as unknown as Record<string, unknown>,
         payoutMethod: String(formData.get("payoutMethod") ?? ""),
         lockedAt: locked.lockedAt ?? new Date().toISOString(),
+        feePlans: { businessPlan: feePlans.businessPlan },
       },
     });
     if (!sent.ok) {

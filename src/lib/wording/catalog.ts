@@ -6,7 +6,7 @@
 import { PLAN_FEATURE_META, planCountLineDefault } from "@/lib/plan-presentation";
 import { placeholdersIn } from "@/lib/wording/render";
 
-export type WordingArea = "plans" | "limits" | "marketing" | "featured";
+export type WordingArea = "plans" | "limits" | "marketing" | "featured" | "fees";
 
 export type WordingSpec = {
   area: WordingArea;
@@ -29,6 +29,10 @@ export const WORDING_AREAS: Record<WordingArea, { title: string; intro: string }
   marketing: {
     title: "Landing pages",
     intro: "Lines on the marketing landing pages that show the temporary account days set in Marketing settings.",
+  },
+  fees: {
+    title: "Plan-based fees",
+    intro: "Lines about collaboration fees that depend on the payer's plan. The rate comes from the plan's own fee rule in Payment settings > Collaboration fees. Type a single - to hide a line.",
   },
   featured: {
     title: "Featured placement",
@@ -211,6 +215,21 @@ const FEATURED_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
   },
 };
 
+const FEE_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
+  "fees.planLine": {
+    label: "Plan card fee line",
+    where: "Plan cards on Pricing, Billing and Business plans, for a plan with its own percent fee rule",
+    placeholders: ["percent"],
+    default: "{percent}% collaboration fee",
+  },
+  "fees.planRate": {
+    label: "Plan rate note",
+    where: "Under the fee on the agreement screens when a plan's own fee rule applied",
+    placeholders: ["plan"],
+    default: "Your {plan} plan rate applies.",
+  },
+};
+
 function planSpecs(): Record<string, WordingSpec> {
   const out: Record<string, WordingSpec> = {};
   for (const [key, meta] of Object.entries(PLAN_FEATURE_META)) {
@@ -225,6 +244,7 @@ export const WORDING_SPECS: Record<string, WordingSpec> = {
   ...planSpecs(),
   ...Object.fromEntries(Object.entries(LIMIT_SPECS).map(([key, spec]) => [key, { area: "limits" as const, max: 300, ...spec }])),
   ...Object.fromEntries(Object.entries(MARKETING_SPECS).map(([key, spec]) => [key, { area: "marketing" as const, max: 300, ...spec }])),
+  ...Object.fromEntries(Object.entries(FEE_SPECS).map(([key, spec]) => [key, { area: "fees" as const, max: 200, ...spec }])),
   ...Object.fromEntries(Object.entries(FEATURED_SPECS).map(([key, spec]) => [key, { area: "featured" as const, max: 300, ...spec }])),
 };
 
@@ -280,6 +300,8 @@ export const WORDING_SAMPLE: Record<string, number | string> = {
   upgrade: " Upgrade to Pro to raise collaboration.proposals.max.",
   host: "inflr.me",
   label: "Featured",
+  percent: 8,
+  plan: "Business Pro",
   slots: 6,
   allowance: 7,
   price: "$19",

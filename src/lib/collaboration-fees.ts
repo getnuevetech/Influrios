@@ -202,6 +202,7 @@ export function feeRuleDraft(input: {
   fundingMode?: string | null;
   relationshipSource?: string | null;
   promotionChannel?: string | null;
+  payerPlan?: string | null;
   method?: string | null;
   percentBps?: string | null;
   fixedUsd?: string | null;
@@ -224,6 +225,7 @@ export function feeRuleDraft(input: {
       fundingMode: string;
       relationshipSource: string;
       promotionChannel: string;
+      payerPlan: string;
       method: FeeMethod;
       percentBps: number;
       fixedCents: number;
@@ -285,6 +287,13 @@ export function feeRuleDraft(input: {
   if ((purpose === "peer_collaboration_fee" || purpose === "peer_platform_fee") && payer !== "split") {
     return { ok: false, error: "A paired collaboration fee is shared by the influencers: choose Split as the payer." };
   }
+  const payerPlan = storedPlanCondition(input.payerPlan);
+  if ((input.payerPlan ?? "").trim() && (input.payerPlan ?? "").trim() !== "*" && payerPlan === "*") {
+    return { ok: false, error: "Choose a plan, or Any plan." };
+  }
+  if (payerPlan !== "*" && !feeRuleSide({ payer, purpose })) {
+    return { ok: false, error: "A plan condition works only on a business or influencer platform fee, paid by that side." };
+  }
   const percent = integerText(input.percentBps ?? "");
   const needsPercent = method === "percent" || method === "percent_plus_fixed";
   if (needsPercent && percent == null) return { ok: false, error: "Enter the percent in basis points." };
@@ -309,6 +318,7 @@ export function feeRuleDraft(input: {
     fundingMode,
     relationshipSource,
     promotionChannel,
+    payerPlan,
     method: method as FeeMethod,
     percentBps: percent ?? 0,
     fixedCents: fixed ?? 0,
@@ -356,6 +366,8 @@ export type CollaborationFeeRule = {
   fundingMode: string; // FULL | NONE | *
   relationshipSource: string; // organic | platform_match | managed_intro | referral | pre_existing | *
   promotionChannel: string; // none | sponsored | ambassador | affiliate | *
+  /** The paying side's plan code, or * for any plan. Only on business or influencer fee rules. */
+  payerPlan?: string;
   minGrossCents?: number;
   maxGrossCents?: number;
   method: FeeMethod;
@@ -398,6 +410,10 @@ export type FeeResolveContext = {
   fundingMode?: string;
   relationshipSource?: string;
   promotionChannel?: string;
+  /** The business's plan code at quote time; matched by business fee rules with a plan condition. */
+  businessPlan?: string;
+  /** The influencer's plan code at quote time; matched by influencer fee rules with a plan condition. */
+  influencerPlan?: string;
 };
 
 export const FUNDING_MODE_CONDITIONS = ["*", "FULL", "NONE"] as const;
@@ -604,6 +620,7 @@ function ruleFromRow(row: {
   fundingMode?: string | null;
   relationshipSource?: string | null;
   promotionChannel?: string | null;
+  payerPlan?: string | null;
   minGrossCents: number | null;
   maxGrossCents: number | null;
   method: string;
@@ -629,6 +646,7 @@ function ruleFromRow(row: {
     fundingMode: storedRuleCondition(row.fundingMode),
     relationshipSource: storedRuleCondition(row.relationshipSource),
     promotionChannel: storedRuleCondition(row.promotionChannel),
+    payerPlan: storedPlanCondition(row.payerPlan),
     minGrossCents: row.minGrossCents ?? undefined,
     maxGrossCents: row.maxGrossCents ?? undefined,
     method: asFeeMethod(row.method),
@@ -691,6 +709,7 @@ function ruleCreateData(rule: CollaborationFeeRule) {
     fundingMode: storedRuleCondition(rule.fundingMode),
     relationshipSource: storedRuleCondition(rule.relationshipSource),
     promotionChannel: storedRuleCondition(rule.promotionChannel),
+    payerPlan: storedPlanCondition(rule.payerPlan),
     minGrossCents: rule.minGrossCents ?? null,
     maxGrossCents: rule.maxGrossCents ?? null,
     method: rule.method,
@@ -724,6 +743,7 @@ async function readLegacyStore(): Promise<{
         fundingMode: storedRuleCondition(rule.fundingMode),
         relationshipSource: storedRuleCondition(rule.relationshipSource),
         promotionChannel: storedRuleCondition(rule.promotionChannel),
+        payerPlan: storedPlanCondition((rule as { payerPlan?: string }).payerPlan),
         version: Number(rule.version) || 1,
         active: Boolean(rule.active),
         priority: Number(rule.priority) || 100,
@@ -865,6 +885,25 @@ export async function getFeeStore(): Promise<FeeStore> {
   };
 }
 
+/** A stored plan condition: an uppercase plan code, or * for any plan. */
+export function storedPlanCondition(value: string | null | undefined) {
+  const text = (value ?? "").trim().toUpperCase();
+  return text && /^[A-Z0-9_]{1,40}$/.test(text) ? text : "*";
+}
+
+/**
+ * A plan condition matches the paying side's own plan: the business plan for a business fee, the influencer
+ * plan for an influencer fee. A rule with a plan condition never matches a split or activation fee, and never
+ * matches when the payer's plan is unknown, so the general rule applies.
+ */
+export function planConditionMatches(rule: Pick<CollaborationFeeRule, "payerPlan" | "payer" | "purpose">, ctx: Pick<FeeResolveContext, "businessPlan" | "influencerPlan">) {
+  const wanted = storedPlanCondition(rule.payerPlan);
+  if (wanted === "*") return true;
+  const side = feeRuleSide(rule);
+  const plan = side === "business" ? ctx.businessPlan : side === "influencer" ? ctx.influencerPlan : undefined;
+  return Boolean(plan) && (plan ?? "").trim().toUpperCase() === wanted;
+}
+
 export function matchesRule(rule: CollaborationFeeRule, ctx: FeeResolveContext, asOf: string) {
   if (!rule.active) return false;
   if (rule.effectiveFrom > asOf) return false;
@@ -876,6 +915,7 @@ export function matchesRule(rule: CollaborationFeeRule, ctx: FeeResolveContext, 
   if (rule.relationshipSource !== "*" && rule.relationshipSource !== relationshipSource) return false;
   const promotionChannel = (ctx.promotionChannel ?? "").trim();
   if (rule.promotionChannel !== "*" && rule.promotionChannel !== promotionChannel) return false;
+  if (!planConditionMatches(rule, ctx)) return false;
   if (rule.minGrossCents != null && ctx.grossValueCents < rule.minGrossCents) return false;
   if (rule.maxGrossCents != null && ctx.grossValueCents > rule.maxGrossCents) return false;
   return true;
@@ -967,7 +1007,8 @@ export function ruleSpecificity(rule: CollaborationFeeRule) {
     (rule.serviceLevel === "*" ? 0 : 1) +
     (rule.fundingMode === "*" ? 0 : 1) +
     (rule.relationshipSource === "*" ? 0 : 1) +
-    (rule.promotionChannel === "*" ? 0 : 1)
+    (rule.promotionChannel === "*" ? 0 : 1) +
+    (storedPlanCondition(rule.payerPlan) === "*" ? 0 : 1)
   );
 }
 
@@ -1099,7 +1140,8 @@ export async function upsertFeeRule(input: Partial<CollaborationFeeRule> & { nam
         input.minFeeCents !== undefined ||
         input.maxFeeCents !== undefined ||
         input.purpose !== undefined ||
-        input.payer !== undefined;
+        input.payer !== undefined ||
+        (input.payerPlan !== undefined && storedPlanCondition(input.payerPlan) !== prev.payerPlan);
       const updated = await prisma.collaborationFeeRule.update({
         where: { id: prev.id },
         data: {
@@ -1112,6 +1154,7 @@ export async function upsertFeeRule(input: Partial<CollaborationFeeRule> & { nam
           fundingMode: input.fundingMode ?? prev.fundingMode,
           relationshipSource: input.relationshipSource ?? prev.relationshipSource,
           promotionChannel: input.promotionChannel ?? prev.promotionChannel,
+          payerPlan: input.payerPlan !== undefined ? storedPlanCondition(input.payerPlan) : prev.payerPlan,
           minGrossCents:
             input.minGrossCents !== undefined ? input.minGrossCents ?? null : prev.minGrossCents,
           maxGrossCents:
@@ -1174,6 +1217,7 @@ export async function upsertFeeRule(input: Partial<CollaborationFeeRule> & { nam
     fundingMode: input.fundingMode,
     relationshipSource: input.relationshipSource,
     promotionChannel: input.promotionChannel,
+    payerPlan: storedPlanCondition(input.payerPlan),
     minGrossCents: input.minGrossCents,
     maxGrossCents: input.maxGrossCents,
     method: input.method,

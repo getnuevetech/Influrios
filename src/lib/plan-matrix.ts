@@ -93,6 +93,7 @@ function decorate(
   campaignPages = false,
   wording?: PlanLineWording,
   featured = false,
+  feeLines: Record<string, string> = {},
 ): PlanMatrix {
   const plans = allPlans
     .filter((plan) => !HIDDEN_PLAN_CODES.has(plan.code))
@@ -102,7 +103,7 @@ function decorate(
   const columns: PlanColumn[] = plans.map((plan) => ({
     ...plan,
     recommended: plan.code === recommended,
-    highlights: cardHighlights(plans, plans.indexOf(plan), keys, 3, wording),
+    highlights: [...(feeLines[plan.code] ? [feeLines[plan.code]] : []), ...cardHighlights(plans, plans.indexOf(plan), keys, 3, wording)],
   }));
   return {
     plans: columns,
@@ -152,6 +153,24 @@ function launchDefaults(audience: "creator" | "business", wording?: PlanLineWord
   return { ...decorate("business", plans, false, wording), source: "launch-defaults" };
 }
 
+/** "8% collaboration fee" for each plan whose own fee rules charge one plain percent (admin wording). */
+async function planFeeLines(codes: string[], audience: "creator" | "business"): Promise<Record<string, string>> {
+  const [{ getFeeStore }, { getWording }, { planFeePercent, shownLine }, { renderWording }] = await Promise.all([
+    import("@/lib/collaboration-fees"),
+    import("@/lib/wording/store"),
+    import("@/lib/fee-plans"),
+    import("@/lib/wording/render"),
+  ]);
+  const [store, wording] = await Promise.all([getFeeStore(), getWording()]);
+  const out: Record<string, string> = {};
+  for (const code of codes) {
+    const percent = planFeePercent(store.rules, code, audience);
+    const line = percent ? shownLine(renderWording(wording["fees.planLine"] ?? "", { percent })) : "";
+    if (line) out[code] = line;
+  }
+  return out;
+}
+
 export async function loadPlanMatrix(audience: "creator" | "business"): Promise<PlanMatrix> {
   const wording = await planLineWording().catch(() => undefined);
   try {
@@ -163,6 +182,7 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
       orderBy: [{ sortOrder: "asc" }, { amountCents: "asc" }, { code: "asc" }],
     });
     if (!saved.length) return launchDefaults(audience, wording);
+    const feeLines = await planFeeLines(saved.map((plan) => plan.code), audience).catch(() => ({}));
     return decorate(
       audience,
       saved.map((plan) => ({
@@ -179,6 +199,7 @@ export async function loadPlanMatrix(audience: "creator" | "business"): Promise<
       campaignPages,
       wording,
       featured,
+      feeLines,
     );
   } catch (error) {
     console.error("plan matrix", error);

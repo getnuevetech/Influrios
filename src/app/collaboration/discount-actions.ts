@@ -4,6 +4,8 @@ import { getAccountSession } from "@/lib/accounts";
 import { applyPricedDiscountToPlan, businessQuoteLines, influencerQuoteLines, normalizeDiscountCode, priceCollaboration, readDiscountAdjustments, rejectDiscountChange } from "@/lib/discount-codes";
 import { customerUseCount, findDiscountOffer, releaseDiscountByKey, reserveDiscountUse } from "@/lib/discount-store";
 import { resolvePartyPlatformFee } from "@/lib/dual-platform-fees";
+import { getWorkspace } from "@/lib/business";
+import { businessFeePlan, influencerFeePlan } from "@/lib/fee-plans";
 import { prisma } from "@/lib/db";
 import { readSignedTermsSnapshot } from "@/lib/signed-funding";
 import { loadCountryRules } from "@/lib/tax-settings";
@@ -22,12 +24,17 @@ export async function actionPreviewCollaborationDiscount(input: {
   if (!Number.isInteger(input.grossCents) || input.grossCents <= 0) {
     return { ok: false as const, typedCode, reason: "Enter the gross compensation before applying a code.", moneyMoved: false as const };
   }
+  // Plan-based fee rules: the viewer's own plan (the other side's is not known here, so its general rule is used).
+  const feePlans =
+    input.role === "business"
+      ? { businessPlan: await businessFeePlan((await getWorkspace(account.id).catch(() => null))?.businessId) }
+      : { influencerPlan: await influencerFeePlan((await prisma.creator.findUnique({ where: { userId: account.id }, select: { slug: true } }).catch(() => null))?.slug) };
   const business = await resolvePartyPlatformFee(
-    { jurisdiction: input.countryCode, serviceLevel: input.serviceLevel, grossValueCents: input.grossCents },
+    { jurisdiction: input.countryCode, serviceLevel: input.serviceLevel, grossValueCents: input.grossCents, ...feePlans },
     "business",
   ).catch(() => null);
   const influencer = await resolvePartyPlatformFee(
-    { jurisdiction: input.countryCode, serviceLevel: input.serviceLevel, grossValueCents: input.grossCents },
+    { jurisdiction: input.countryCode, serviceLevel: input.serviceLevel, grossValueCents: input.grossCents, ...feePlans },
     "influencer",
   ).catch(() => null);
   if (!business?.ok || !influencer?.ok) {
