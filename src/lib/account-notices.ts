@@ -51,3 +51,9 @@ export async function markNoticeRead(userId: string, id: string) {
   }
   return row.href.startsWith("/") ? row.href : "/creator";
 }
+
+/** Marks every unread notice of this member read. Returns how many changed. */
+export async function markAllNoticesRead(userId: string) {
+  const result = await prisma.accountNotice.updateMany({ where: { userId, readAt: null }, data: { readAt: new Date() } });
+  return result.count;
+}

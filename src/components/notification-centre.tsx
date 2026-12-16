@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { NoticeDialog } from "@/components/notice-dialog";
-import { listAccountNotices, markNoticeRead } from "@/lib/account-notices";
+import { actionMarkAllNoticesRead } from "@/app/notifications/actions";
+import { NoticesChanged } from "@/components/notification-bell";
+import { listAccountNotices, markNoticeRead, unreadNoticeCount } from "@/lib/account-notices";
 import { prisma } from "@/lib/db";
 import { liveInvitationNotices, type LiveNotice } from "@/lib/notice-tasks";
 import {
@@ -37,6 +39,9 @@ export async function NotificationCentre({
   const notices = await listAccountNotices(userId).catch(() => []);
   const open = openId ? notices.find((row) => row.id === openId) ?? null : null;
   const destination = open ? await markNoticeRead(userId, open.id).catch(() => open.href) : null;
+  // The bell sits in the shared layout, which a ?open= navigation does not re-render: tell it the new count.
+  const unreadAfterOpen = open && !open.readAt ? await unreadNoticeCount(userId) : null;
+  const unreadCount = notices.filter((row) => !row.readAt && row.id !== open?.id).length;
   // Action required follows the live task (P1-AUD-01); history and read state are untouched.
   const creator = await prisma.creator.findFirst({ where: { userId }, select: { slug: true } }).catch(() => null);
   const live = await liveInvitationNotices(notices, creator?.slug ?? null).catch(() => new Map<string, LiveNotice>());
@@ -75,7 +80,16 @@ export async function NotificationCentre({
         <Link href={href("invitations")} className={`rounded-full px-3 py-1.5 ${filter === "invitations" ? "bg-[#F3EEFF] text-[#6D4AFF]" : "bg-white text-[#667085]"}`}>Invitations ({count("invitations")})</Link>
         <Link href={href("work")} className={`rounded-full px-3 py-1.5 ${filter === "work" ? "bg-[#F3EEFF] text-[#6D4AFF]" : "bg-white text-[#667085]"}`}>Work ({count("work")})</Link>
         <Link href={href("payments")} className={`rounded-full px-3 py-1.5 ${filter === "payments" ? "bg-[#F3EEFF] text-[#6D4AFF]" : "bg-white text-[#667085]"}`}>Payments ({count("payments")})</Link>
+        {unreadCount > 0 ? (
+          <form action={actionMarkAllNoticesRead} className="ml-auto">
+            <input type="hidden" name="back" value={href(filter)} />
+            <button type="submit" className="rounded-full bg-white px-3 py-1.5 text-[#6D4AFF] hover:bg-[#F3EEFF]">
+              Mark all as read
+            </button>
+          </form>
+        ) : null}
       </div>
+      {unreadAfterOpen !== null ? <NoticesChanged key={open?.id} count={unreadAfterOpen} /> : null}
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-[#E7ECF5] bg-white p-5 text-sm text-[#667085]">Nothing in this filter.</p>
       ) : (
