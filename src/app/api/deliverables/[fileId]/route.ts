@@ -18,7 +18,9 @@ export async function GET(_request: Request, { params }: Params) {
   if (!access.ok) return new NextResponse("Not found", { status: 404 });
   try {
     const stored = await readDeliverableFile(file.storagePath);
-    const inline = file.kind === "media" || file.contentType === "application/pdf";
+    // Images, video and audio open in the browser. Documents (PDFs included) download, so a file's own
+    // scripts never run on the main site (security review L5).
+    const inline = file.kind === "media";
     return new NextResponse(stored.bytes, {
       headers: {
         "Content-Type": file.contentType,
