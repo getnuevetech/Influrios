@@ -19,6 +19,7 @@ import {
   resendAccountVerification,
   resetPassword,
   setAccountPassword,
+  signOutEverywhere,
   verifyAccountEmail,
 } from "@/lib/accounts";
 import {
@@ -229,6 +230,8 @@ export async function actionSetPassword(formData: FormData) {
   const session = await getAccountSession();
   if (!session) redirect("/login?next=/account/password");
   const next = safeNextPath(String(formData.get("next") ?? ""), homePathForRole(session.role));
+  // First password only. Changing an existing password needs the current one (Account > Security).
+  if (session.hasPassword) redirect("/account?tab=security");
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
   if (password !== confirm) {
@@ -251,6 +254,16 @@ export async function actionSetPassword(formData: FormData) {
       fallback,
     }),
   );
+}
+
+/** Ends every signed-in session for this account, on every device, then signs this browser out. */
+export async function actionSignOutEverywhere() {
+  const session = await getAccountSession();
+  if (!session) redirect("/login");
+  await signOutEverywhere(session.id);
+  const { clearCreatorSession } = await import("@/lib/claim");
+  await clearCreatorSession().catch(() => undefined);
+  redirect(`/login?error=${encodeURIComponent("You were signed out on every device. Log in again here.")}`);
 }
 
 export async function actionLogout(formData?: FormData) {
@@ -340,10 +353,16 @@ export async function actionReplacePassword(formData: FormData) {
     redirect(`/account?tab=security&error=${encodeURIComponent("Passwords do not match.")}`);
   }
   if (session.hasPassword) {
+    // Guessing the current password from a signed-in browser counts like a failed sign-in.
+    const ip = clientIp(await headers());
+    if (await lockoutMessage("account-login", ip, session.email)) {
+      redirect(`/account?tab=security&error=${encodeURIComponent(AUTH_LOCKOUT_GENERIC_MESSAGE)}`);
+    }
     const { prisma } = await import("@/lib/db");
     const user = await prisma.user.findUnique({ where: { id: session.id }, select: { passwordHash: true } });
     const current = String(formData.get("current") ?? "");
     if (!user?.passwordHash || !verifyAccountPassword(current, user.passwordHash)) {
+      await recordAuthFailure("account-login", ip, session.email);
       redirect(`/account?tab=security&error=${encodeURIComponent("Current password is incorrect.")}`);
     }
   }

@@ -11,6 +11,8 @@ import {
   createAdminRole,
   createAdminUser,
   duplicateAdminRole,
+  endAdminSessions,
+  getAdminSession,
   loginAdmin,
   requireAdminSession,
   setAdminUserActive,
@@ -89,6 +91,8 @@ export async function actionAdminLogin(formData: FormData) {
 }
 
 export async function actionAdminLogout() {
+  const session = await getAdminSession().catch(() => null);
+  if (session) await endAdminSessions(session.userId).catch(() => undefined);
   const jar = await cookies();
   jar.set(ADMIN_COOKIE, "", { ...(await adminCookieOptions(0)), maxAge: 0 });
   redirect("/admin/login");

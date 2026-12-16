@@ -120,6 +120,8 @@ export async function actionSaveMember(formData: FormData) {
       role: role as (typeof ROLES)[number],
       planTier: businessPlan ? current.planTier : planTier,
       suspendedAt: suspended ? current.suspendedAt ?? new Date() : null,
+      // Suspending ends every signed-in session, so lifting it later does not bring old sessions back.
+      ...(suspended && !current.suspendedAt ? { sessionVersion: { increment: 1 } } : {}),
       phone: phone || null,
     },
   });
@@ -204,7 +206,7 @@ export async function actionBulkAccountUpdate(formData: FormData) {
   if (op === "suspend") {
     await prisma.user.updateMany({
       where: { id: { in: ids }, suspendedAt: null },
-      data: { suspendedAt: now },
+      data: { suspendedAt: now, sessionVersion: { increment: 1 } },
     });
   } else {
     await prisma.user.updateMany({

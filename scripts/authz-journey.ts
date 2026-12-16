@@ -230,6 +230,13 @@ try {
 
   const restrictedCookie = cookie(ADMIN_SESSION_COOKIE, restrictedLogin.token);
   const superCookie = cookie(ADMIN_SESSION_COOKIE, superLogin.token);
+  // The loops below post to every action on the page, the admin Sign out action included. Sign-out ends the
+  // admin's sessions on the server, so each post gets a freshly signed-in cookie.
+  const freshCookie = async (email: string) => {
+    const login = await loginAdmin(email, adminPassword);
+    if (!login.ok) throw new Error(`admin login failed: ${login.error}`);
+    return cookie(ADMIN_SESSION_COOKIE, login.token);
+  };
   const restrictedAdminGet = await statusOf("/admin/collaborations", restrictedCookie);
   expect(
     "restricted admin read",
@@ -251,7 +258,7 @@ try {
   expect("status action id", actionIds.length > 0, "no server action id on the collaborations page");
   let restrictedWrote = false;
   for (const actionId of actionIds) {
-    const deniedWrite = await postCollaborationAction(restrictedCookie, actionId, adminCollab.id, "withdrawn");
+    const deniedWrite = await postCollaborationAction(await freshCookie(restrictedAdmin.email), actionId, adminCollab.id, "withdrawn");
     const row = await prisma.collaboration.findUnique({ where: { id: adminCollab.id } });
     if (row?.status !== "sent") restrictedWrote = true;
     expect(
@@ -263,14 +270,14 @@ try {
   expect("restricted admin write has no side effect", !restrictedWrote, "status changed");
 
   for (const actionId of actionIds) {
-    await postCollaborationAction(superCookie, actionId, adminCollab.id, "declined", "short");
+    await postCollaborationAction(await freshCookie(superAdmin.email), actionId, adminCollab.id, "declined", "short");
   }
   const afterShort = await prisma.collaboration.findUnique({ where: { id: adminCollab.id } });
   expect("short admin reason does not write", afterShort?.status === "sent", afterShort?.status ?? "");
   let superWrote = false;
   const superAttempts: string[] = [];
   for (const actionId of actionIds) {
-    const wrote = await postCollaborationAction(superCookie, actionId, adminCollab.id, "withdrawn");
+    const wrote = await postCollaborationAction(await freshCookie(superAdmin.email), actionId, adminCollab.id, "withdrawn");
     const rowAfter = await prisma.collaboration.findUnique({ where: { id: adminCollab.id } });
     superAttempts.push(`${wrote.status} ${wrote.location} ${rowAfter?.status}`);
     if (rowAfter?.status === "withdrawn") superWrote = true;

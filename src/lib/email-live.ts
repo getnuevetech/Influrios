@@ -504,6 +504,17 @@ export async function sendWelcome(user: { email: string; name: string; role: str
   });
 }
 
+/** Security notice after a password change or reset. Account emails ignore marketing preferences. */
+export async function sendPasswordChanged(input: { email: string; changedAt?: Date }) {
+  const links = liveMailLinks();
+  const changedAt = (input.changedAt ?? new Date()).toUTCString();
+  return deliverCatalogEmail({
+    templateId: "account.password_changed",
+    to: input.email,
+    vars: { changed_at: changedAt, action_url: `${links.origin}/account?tab=security` },
+  });
+}
+
 export async function sendPayoutReady(input: { email: string; countryName: string }) {
   const links = liveMailLinks();
   return deliverCatalogEmail({

@@ -1571,6 +1571,15 @@ export async function reissueAdminSetup(userId: string) {
   };
 }
 
+/** Admin sign-out ends the session on the server too: a copied cookie stops working. */
+export async function endAdminSessions(userId: string) {
+  const store = await ensureStore();
+  const user = store.users.find((u) => u.id === userId);
+  if (!user) return;
+  bumpPermissionVersion(user);
+  await saveStore(store);
+}
+
 function bumpPermissionVersion(user: AdminUser) {
   user.permissionVersion = (user.permissionVersion || 1) + 1;
   user.updatedAt = new Date().toISOString();
