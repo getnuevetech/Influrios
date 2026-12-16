@@ -1,99 +1,146 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { actionRecheckVerification } from "@/app/account/verification/actions";
+import { StatusPill } from "@/components/dashboard-ui";
 import { isBusinessRole } from "@/lib/account-audience";
 import { getAccountSession } from "@/lib/accounts";
+import { getWorkspace } from "@/lib/business";
+import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { prisma } from "@/lib/db";
-import { verificationTasks } from "@/lib/payment-standard-v4";
-import { GATEWAY_ACCOUNT_SELECT, hasAnyGatewayAccount } from "@/lib/payout-gateway-accounts";
+import { GATEWAY_ACCOUNT_SELECT, gatewayAccount, normalizeGateway } from "@/lib/payout-gateway-accounts";
+import { resolvePayoutOnboardingRail } from "@/lib/payout-readiness";
+import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
+import { stripeConnectReady } from "@/lib/stripe-admin";
+import {
+  VERIFICATION_STATUS_LABEL,
+  VERIFICATION_STATUS_TONE,
+  businessStatus,
+  identityStatus,
+  verificationRows,
+  type InfluencerPayoutFacts,
+} from "@/lib/verification-view";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Verification" };
 
-/** Where each check is actually done, so "Continue" never marks a check in review without the work. */
-function TASK_PAGE(key: string, business: boolean): string | null {
-  if (key === "individual_identity") return business ? "/business/verification" : "/dashboard/kyc";
-  if (key === "entity" || key === "authority") return business ? "/business/verification" : null;
-  if (key === "connect" || key === "bank") return business ? null : "/creator/earnings#payouts";
-  if (key === "email") return "/account/verify";
-  return null;
+const GATEWAY_NAMES: Record<string, string> = { airwallex: "Airwallex", stripe: "Stripe" };
+
+function gatewayName(code: string) {
+  return GATEWAY_NAMES[code] ?? (code ? code.charAt(0).toUpperCase() + code.slice(1) : "");
 }
 
 export default async function VerificationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returned?: string; rechecked?: string; error?: string }>;
+  searchParams: Promise<{ returned?: string; error?: string }>;
 }) {
   const account = await getAccountSession();
   if (!account) redirect("/login?next=/account/verification");
   const query = await searchParams;
   const business = isBusinessRole(account.role);
-  const creator = await prisma.creator.findUnique({
-    where: { userId: account.id },
-    select: {
-      identityVerified: true,
-      payoutProfile: { select: { primaryStatus: true } },
-      payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT },
-    },
-  }).catch(() => null);
-  const stored = await prisma.paymentVerificationTask.findMany({ where: { userId: account.id } }).catch(() => []);
-  const tasks = verificationTasks({
-    role: business ? "paying_business" : "receiving_influencer",
-    emailVerified: Boolean(account.emailVerifiedAt),
-    individualVerified: creator?.identityVerified === "VERIFIED",
-    entityStatus: "in_review",
-    authorityStatus: business ? "not_started" : "verified",
-    taxStatus: "not_started",
-    connectStatus: hasAnyGatewayAccount(creator?.payoutGatewayAccounts) ? "in_progress" : "not_started",
-    bankStatus: creator?.payoutProfile?.primaryStatus === "VERIFIED" ? "verified" : "not_started",
-    connectReturnSeen: query.returned === "1",
-  });
-  for (const row of stored) {
-    const task = tasks.find((item) => item.key === row.checkKey);
-    if (task && row.status === "in_review") task.status = "in_review";
+
+  const creator = business
+    ? null
+    : await prisma.creator
+        .findUnique({
+          where: { userId: account.id },
+          select: {
+            id: true,
+            slug: true,
+            locationCountry: true,
+            identityVerified: true,
+            payoutProfile: { select: { primaryStatus: true } },
+            payoutGatewayAccounts: { select: { ...GATEWAY_ACCOUNT_SELECT, nameCheck: true } },
+          },
+        })
+        .catch(() => null);
+
+  let identity = identityStatus({ verified: false });
+  let businessVerification = businessStatus(null);
+  let payout: InfluencerPayoutFacts | null = null;
+
+  if (business) {
+    const workspace = await getWorkspace(account.id).catch(() => null);
+    const row = workspace?.businessId
+      ? await prisma.businessVerification.findUnique({ where: { workspaceId: workspace.businessId }, select: { status: true } }).catch(() => null)
+      : null;
+    businessVerification = businessStatus(row?.status);
+    // The person behind a business account is checked as part of business verification.
+    identity = businessVerification === "verified" ? "verified" : businessVerification === "in_review" ? "in_review" : "not_started";
+  } else if (creator) {
+    const kyc = await prisma.creatorKycSubmission
+      .findFirst({ where: { OR: [{ creatorId: creator.id }, { creatorSlug: creator.slug }] }, orderBy: { updatedAt: "desc" }, select: { status: true } })
+      .catch(() => null);
+    identity = identityStatus({ verified: creator.identityVerified === "VERIFIED", kycStatus: kyc?.status });
+
+    const accounts = creator.payoutGatewayAccounts;
+    const [connectReady, airwallexConfig] = await Promise.all([stripeConnectReady().catch(() => false), loadAirwallexConfig().catch(() => null)]);
+    const rail = await resolvePayoutOnboardingRail({
+      locationCountry: creator.locationCountry,
+      stripeConnectReady: connectReady,
+      providerReady: Boolean(airwallexConfig),
+      hasStripeConnectAccount: Boolean(gatewayAccount(accounts, "stripe")),
+      hasProviderAccount: Boolean(gatewayAccount(accounts, "airwallex")),
+    }).catch(() => null);
+    const railGateway = rail?.rail === "stripe" ? "stripe" : rail?.rail === "provider" ? normalizeGateway(rail.collectionProviderCode) : "";
+    // Without a route for the country, still show an account the influencer already opened.
+    const gateway = railGateway || normalizeGateway(accounts.find((row) => gatewayAccount([row], row.gateway))?.gateway);
+    const linked = gateway ? accounts.find((row) => normalizeGateway(row.gateway) === gateway && gatewayAccount([row], gateway)) : undefined;
+    payout = {
+      gateway,
+      gatewayName: gatewayName(gateway),
+      setupHref: gateway === "airwallex" ? "/creator/earnings/airwallex" : "/creator/earnings#payouts",
+      // Stripe collects the bank inside its own onboarding.
+      bankInsideAccount: gateway === "stripe",
+      account: linked ? { status: linked.status, beneficiaryId: linked.beneficiaryId ?? "", nameCheck: linked.nameCheck ?? "unchecked" } : null,
+      profileBankStatus: creator.payoutProfile?.primaryStatus ?? "",
+      returned: query.returned === "1",
+    };
+    if (!countryCodeFromLocation(creator.locationCountry ?? null)) payout = { ...payout, gateway: "", gatewayName: "" };
   }
+
+  const rows = verificationRows({ business, emailVerified: Boolean(account.emailVerifiedAt), identity, businessVerification, payout });
+  const done = rows.filter((row) => row.status === "verified" || row.status === "not_needed").length;
+
   return (
     <div data-screen="V01" className="mx-auto max-w-3xl space-y-4 px-4 py-8">
-      <h1 className="font-display text-3xl font-bold text-indigo">Verification</h1>
-      <p className="text-sm text-muted">Each check stays separate. A return from hosted onboarding does not mark you verified.</p>
-      {query.returned ? <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm">We are rechecking payout setup. This page did not mark it complete.</p> : null}
-      {query.rechecked ? <p className="rounded-2xl bg-white px-4 py-3 text-sm">Influrios is reviewing this. It is not verified until the review passes.</p> : null}
+      <div>
+        <h1 className="font-display text-3xl font-bold text-indigo">Verification</h1>
+        <p className="mt-1 text-sm text-muted">
+          {business
+            ? "These checks let you fund collaborations. Each one is done on its own page."
+            : "These checks let you get paid. Each one is done on its own page."}{" "}
+          {done} of {rows.length} done.
+        </p>
+      </div>
       {query.error ? <p className="text-sm text-rose-800">{query.error}</p> : null}
-      {business ? (
+      {!business && !creator ? (
         <p className="rounded-2xl border border-border bg-white px-4 py-3 text-sm">
-          To fund collaborations, verify your company:{" "}
-          <Link href="/business/verification" className="font-semibold text-violet hover:underline">
-            Business verification
+          Create your Influencer Card to set up payouts.{" "}
+          <Link href="/claim" className="font-semibold text-violet hover:underline">
+            Create your card
           </Link>
         </p>
       ) : null}
       <ul className="space-y-3">
-        {tasks.map((task) => (
-          <li key={task.key} className="rounded-2xl border border-border bg-white p-4">
+        {rows.map((row) => (
+          <li key={row.key} className="rounded-2xl border border-border bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold text-indigo">{task.label}</p>
-              <span className="text-xs font-semibold uppercase">{task.status.replaceAll("_", " ")}</span>
+              <p className="font-semibold text-indigo">{row.label}</p>
+              <StatusPill tone={VERIFICATION_STATUS_TONE[row.status]}>{VERIFICATION_STATUS_LABEL[row.status]}</StatusPill>
             </div>
-            <p className="text-sm text-muted">Owner: {task.owner}</p>
-            {task.status !== "verified" && TASK_PAGE(task.key, business) ? (
-              <Link href={TASK_PAGE(task.key, business)!} className="mt-3 inline-flex h-11 items-center rounded-full bg-violet px-4 text-sm font-semibold text-white">
-                {task.key === "connect" ? "Resume payout setup" : "Continue"}
+            <p className="mt-1 text-sm text-muted">{row.description}</p>
+            {row.note ? <p className={`mt-2 text-sm ${row.status === "action_required" ? "text-amber-800" : "text-indigo"}`}>{row.note}</p> : null}
+            {row.action ? (
+              <Link href={row.action.href} className="mt-3 inline-flex h-11 items-center rounded-full bg-violet px-4 text-sm font-semibold text-white">
+                {row.action.label}
               </Link>
-            ) : task.status !== "verified" ? (
-              <form action={actionRecheckVerification} className="mt-3">
-                <input type="hidden" name="checkKey" value={task.key} />
-                <input type="hidden" name="role" value={business ? "paying_business" : "receiving_influencer"} />
-                <button type="submit" className="h-11 rounded-full bg-violet px-4 text-sm font-semibold text-white">
-                  {task.key === "connect" ? "Resume payout setup" : "Continue"}
-                </button>
-              </form>
-            ) : (
-              <p className="mt-2 text-sm text-emerald-800">Payout setup complete does not move money.</p>
-            )}
+            ) : null}
           </li>
         ))}
       </ul>
-      <Link href={business ? "/business/home" : "/creator"} className="text-sm font-semibold text-violet">Back</Link>
+      <Link href={business ? "/business/home" : "/creator"} className="text-sm font-semibold text-violet">
+        Back
+      </Link>
     </div>
   );
 }

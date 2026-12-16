@@ -754,6 +754,9 @@ export async function createAirwallexConnectedAccount(input: {
   email: string;
   requestId: string;
   terms: RecipientTerms;
+  /** The influencer's name: their verified legal name, else their profile name. */
+  name: string;
+  countryCode: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; accountId: string; url?: string } | { ok: false; error: string }> {
   const read = await airwallexRequest({
@@ -761,19 +764,7 @@ export async function createAirwallexConnectedAccount(input: {
     token: input.token,
     path: "/api/v1/accounts/create",
     method: "POST",
-    body: {
-      request_id: input.requestId,
-      primary_contact: { email: input.email },
-      customer_agreements: {
-        agreed_to_data_usage: true,
-        agreed_to_terms_and_conditions: true,
-        terms_and_conditions: {
-          agreed_at: input.terms.agreedAt,
-          service_agreement_type: "FULL",
-          device_data: { ip_address: input.terms.ipAddress, user_agent: input.terms.userAgent.slice(0, 500) },
-        },
-      },
-    },
+    body: connectedAccountBody(input),
     fetchImpl: input.fetchImpl,
   });
   if (!read.ok) return read;
@@ -782,6 +773,37 @@ export async function createAirwallexConnectedAccount(input: {
   const nextAction = read.payload.next_action as { url?: string } | undefined;
   const url = typeof nextAction?.url === "string" ? nextAction.url : typeof read.payload.url === "string" ? read.payload.url : undefined;
   return { ok: true, accountId, url };
+}
+
+/**
+ * Body for a full connected account that finishes in Airwallex's hosted onboarding. Airwallex requires
+ * account_details, and its hosted flow supports business accounts only, so the account starts as a
+ * business named after the influencer in their country; Airwallex's form collects the rest (structure,
+ * address, identity). Source: Airwallex hosted onboarding guide, read December 2026.
+ */
+export function connectedAccountBody(input: { email: string; requestId: string; terms: RecipientTerms; name: string; countryCode: string }) {
+  const name = input.name.trim().replace(/\s+/g, " ").slice(0, 100);
+  return {
+    request_id: input.requestId,
+    ...(name ? { nickname: name } : {}),
+    account_details: {
+      legal_entity_type: "BUSINESS",
+      business_details: {
+        ...(name ? { business_name: name } : {}),
+        registration_address: { country_code: input.countryCode.toUpperCase() },
+      },
+    },
+    primary_contact: { email: input.email },
+    customer_agreements: {
+      agreed_to_data_usage: true,
+      agreed_to_terms_and_conditions: true,
+      terms_and_conditions: {
+        agreed_at: input.terms.agreedAt,
+        service_agreement_type: "FULL",
+        device_data: { ip_address: input.terms.ipAddress, user_agent: input.terms.userAgent.slice(0, 500) },
+      },
+    },
+  };
 }
 
 /** Hosted KYC/onboarding: create flow then authorize to get a short-lived redirect URL. */
