@@ -1268,6 +1268,73 @@ export async function openOneOffFeeCheckout(input: {
   return { ok: false, error: `${choice.name} could not open a checkout. Nothing was charged.` };
 }
 
+/**
+ * A one-off payment page for one of our orders on a named gateway (the caller resolved the route). The
+ * returned ref reads the payment back with readOrderCheckout.
+ */
+export async function openOrderCheckout(gateway: string, input: {
+  orderRef: string;
+  metadata: Record<string, string>;
+  amountCents: number;
+  currency: string;
+  title: string;
+  email: string;
+  successUrl: string;
+  backUrl: string;
+}): Promise<{ ok: true; gateway: string; ref: string; url: string } | { ok: false; error: string }> {
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  const family = gatewayFamily(gateway);
+  if (family === "stripe") {
+    const { stripeCredentials, openStripeOneTimeCheckout } = await import("@/lib/stripe-admin");
+    const creds = await stripeCredentials().catch(() => null);
+    if (!creds?.ok) return { ok: false, error: "Stripe is not connected. Nothing was charged." };
+    const opened = await openStripeOneTimeCheckout({
+      secret: creds.secret,
+      mode: creds.mode,
+      amountCents: input.amountCents,
+      name: input.title.slice(0, 120),
+      successUrl: input.successUrl,
+      cancelUrl: input.backUrl,
+      customerEmail: input.email || undefined,
+      metadata: input.metadata,
+    });
+    return opened.ok ? { ok: true, gateway: family, ref: opened.id, url: opened.url } : opened;
+  }
+  if (family === "airwallex") {
+    const { openAirwallexOrderCheckout } = await import("@/lib/providers/airwallex-peer");
+    return openAirwallexOrderCheckout(input);
+  }
+  return { ok: false, error: "This gateway can't take this payment yet. Nothing was charged." };
+}
+
+/** Read an order checkout back from its gateway: paid or not, with the amount the gateway holds. */
+export async function readOrderCheckout(gateway: string, input: { ref: string; amountCents: number; currency: string; captureKey: string; orderKey: string; orderId: string }): Promise<
+  { ok: true; paid: false } | { ok: true; paid: true; paymentId: string; amountCents: number; currency: string } | { ok: false; result: string }
+> {
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  const family = gatewayFamily(gateway);
+  if (family === "stripe") {
+    const { stripeCredentials, readStripeCheckoutSession } = await import("@/lib/stripe-admin");
+    const creds = await stripeCredentials().catch(() => null);
+    if (!creds?.ok) return { ok: false, result: "not_connected" };
+    const session = await readStripeCheckoutSession(creds.secret, input.ref);
+    if (!session) return { ok: false, result: "unreadable" };
+    if (session.paymentStatus !== "paid" || session.metadata[input.orderKey] !== input.orderId) return { ok: true, paid: false };
+    return { ok: true, paid: true, paymentId: session.id, amountCents: session.amountTotal ?? 0, currency: session.currency ?? input.currency };
+  }
+  if (family === "airwallex") {
+    const { readAirwallexOrderCheckout } = await import("@/lib/providers/airwallex-peer");
+    return readAirwallexOrderCheckout({ sessionId: input.ref, amountCents: input.amountCents, currency: input.currency, captureKey: input.captureKey });
+  }
+  return { ok: false, result: "not_supported" };
+}
+
+/** The order id in a gateway payment event posted to the marketplace webhook, if it is one of ours. */
+export async function orderFromGatewayEvent(body: string, input: { prefix: string; metadataKey: string }) {
+  const { airwallexOrderEvent } = await import("@/lib/providers/airwallex-peer");
+  return airwallexOrderEvent(body, input);
+}
+
 /** Move collected fees or tax from the Collaboration account to Operations or Tax on a gateway. */
 export async function moveOwnFunds(gateway: string, input: {
   kind: "fee_transfer" | "tax_transfer";
