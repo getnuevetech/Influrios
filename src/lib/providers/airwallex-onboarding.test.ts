@@ -7,6 +7,7 @@ import {
   bankFormErrors,
   bankFormFields,
   clearAirwallexTokenCache,
+  connectedAccountBody,
   gatewayStatusFromAirwallex,
   influencerBeneficiary,
   ledgerAccountBody,
@@ -56,6 +57,21 @@ describe("Airwallex onboarding building blocks", () => {
     assert.equal(body.account_details.business_person_details[0]!.last_name, "Okafor");
     assert.deepEqual(splitLegalName("  Amina   Grace Okafor "), { firstName: "Amina Grace", lastName: "Okafor" });
     assert.equal(splitLegalName("Amina"), null);
+  });
+
+  it("opens a full account with the account_details Airwallex requires for its hosted check", () => {
+    const body = connectedAccountBody({
+      email: "a@example.com",
+      requestId: "connect_cr_1",
+      name: "  Ag   Olor ",
+      countryCode: "us",
+      terms: { agreedAt: "2026-12-16T10:00:00.000Z", ipAddress: "203.0.113.9", userAgent: "Mozilla/5.0" },
+    });
+    assert.equal(body.account_details.legal_entity_type, "BUSINESS");
+    assert.equal(body.account_details.business_details.business_name, "Ag Olor");
+    assert.equal(body.account_details.business_details.registration_address.country_code, "US");
+    assert.equal(body.customer_agreements.terms_and_conditions.service_agreement_type, "FULL");
+    assert.equal(body.primary_contact.email, "a@example.com");
   });
 
   it("builds the bank form from Airwallex's rules and leaves the fixed fields to Influrios", () => {

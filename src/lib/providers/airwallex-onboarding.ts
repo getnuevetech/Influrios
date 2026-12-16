@@ -75,6 +75,7 @@ async function creatorContext(creatorId: string) {
     select: {
       id: true,
       slug: true,
+      displayName: true,
       locationCountry: true,
       payoutProfile: { select: { primaryCurrency: true } },
       payoutGatewayAccounts: { select: { ...GATEWAY_ACCOUNT_SELECT, beneficiaryId: true, nameCheck: true, accountType: true, termsJson: true } },
@@ -157,6 +158,8 @@ export async function acceptAirwallexTerms(input: { creatorId: string; email: st
     email: input.email,
     requestId: `connect_${context.creator.id}`,
     terms: input.terms,
+    name: context.kyc?.legalName || context.creator.displayName,
+    countryCode: context.countryCode,
   });
   if (!created.ok) return created;
   await saveAirwallexLink(context.creator.id, created.accountId, "full", "", input.terms, "FULL");
