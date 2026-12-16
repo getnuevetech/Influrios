@@ -41,14 +41,14 @@ export function isLandingStatus(value: string): value is LandingStatus {
 
 /**
  * Addresses an admin page can never take: every top-level route and public folder the site has, plus words
- * kept for later. Static routes always win over an admin page, so a clash would only hide the admin page; the
- * test in marketing-landing-builder.test.ts fails when a new top-level route is missing from this list.
+ * kept for later. Admin pages are a fallback rewrite, so a clash would only hide the admin page; the test in
+ * marketing-landing-builder.test.ts fails when a new top-level route is missing from this list.
  */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // src/app
   "about", "account", "admin", "agency", "api", "billing", "business", "c", "campaign-brief", "card", "card-preview",
   "categories", "claim", "collab-ideas", "collaboration", "creator", "creators", "dashboard", "discover", "faq",
-  "get-your-card", "global-collab", "go", "invite", "legal", "login", "mentorship", "myfiles", "notifications", "p",
+  "get-your-card", "global-collab", "go", "invite", "legal", "login", "lp", "mentorship", "myfiles", "notifications", "p",
   "payments", "pricing", "q", "register", "settings", "signup", "support", "trust", "uploads",
   // public
   "brand", "demo", "fonts", "marketing",

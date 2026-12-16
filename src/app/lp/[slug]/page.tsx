@@ -23,9 +23,9 @@ const VIEWS: Record<LandingPageKey, typeof GetYourCardView> = {
 };
 
 /**
- * A landing page an admin made in Marketing > Landing pages, at influrios.com/{slug}. Every top-level route
- * the site already has wins over this one, and reserved addresses can't be saved, so it only answers for
- * addresses nothing else uses. Live pages are public; drafts and pages turned off open only for admins who
+ * A landing page an admin made in Marketing > Landing pages, at influrios.com/{slug}: next.config.ts sends a
+ * one-part address here (a fallback rewrite) only when no route or file of the site answers it, and reserved
+ * addresses can't be saved. The middleware sends /lp/{slug} itself to /{slug}. Live pages are public; drafts and pages turned off open only for admins who
  * can see Marketing, as a preview.
  */
 async function load(slug: string): Promise<{ page: LandingPageRow; preview: boolean } | null> {
@@ -43,8 +43,8 @@ function one(params: Params, key: string) {
   return (Array.isArray(value) ? value[0] : value) ?? "";
 }
 
-export async function generateMetadata({ params, searchParams }: { params: Promise<{ landing: string }>; searchParams: Promise<Params> }): Promise<Metadata> {
-  const loaded = await load((await params).landing);
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Params> }): Promise<Metadata> {
+  const loaded = await load((await params).slug);
   if (!loaded) return {};
   const { page, preview } = loaded;
   const query = await searchParams;
@@ -57,8 +57,8 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   return preview || one(query, "r") || one(query, "step") ? { ...base, robots: { index: false, follow: false } } : base;
 }
 
-export default async function AdminLandingPage({ params, searchParams }: { params: Promise<{ landing: string }>; searchParams: Promise<Params> }) {
-  const loaded = await load((await params).landing);
+export default async function AdminLandingPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Params> }) {
+  const loaded = await load((await params).slug);
   if (!loaded) notFound();
   const { page, preview } = loaded;
   const View = VIEWS[page.type];

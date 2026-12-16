@@ -182,7 +182,10 @@ function ownHosts(extra: string[] = []) {
 export async function currentTouch(): Promise<Touch | null> {
   try {
     const { cookies } = await import("next/headers");
-    return decodeTouch((await cookies()).get(TOUCH_COOKIE)?.value);
+    const touch = decodeTouch((await cookies()).get(TOUCH_COOKIE)?.value);
+    // Only the channel: callers spread this into marketing rows, which have no "page" column (the cookie keeps
+    // the first page for reference only). Spreading it failed every form posted after a tracked visit.
+    return touch ? { source: touch.source, medium: touch.medium, campaign: touch.campaign } : null;
   } catch {
     return null;
   }

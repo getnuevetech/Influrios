@@ -87,6 +87,10 @@ const nextConfig: NextConfig = {
           destination: "/myfiles/:file",
         },
       ],
+      afterFiles: [],
+      // Landing pages made in Marketing admin live at influrios.com/{slug}. A fallback rewrite runs only after
+      // every page, route and public file is checked, so it can never take an address the site already uses.
+      fallback: [{ source: "/:slug([a-z0-9]+(?:-[a-z0-9]+)*)", destination: "/lp/:slug" }],
     };
   },
   webpack: (config, { dev }) => {

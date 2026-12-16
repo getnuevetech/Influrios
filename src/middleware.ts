@@ -41,6 +41,9 @@ export async function middleware(req: NextRequest) {
     const target = new URL(req.nextUrl.pathname + req.nextUrl.search, "https://influrios.com");
     return NextResponse.redirect(target, 308);
   }
+  // Admin-made landing pages are served from /lp/{slug} behind their one-part address; keep one address.
+  const landing = /^\/lp\/([a-z0-9-]+)\/?$/.exec(pathname);
+  if (landing) return NextResponse.redirect(new URL(`/${landing[1]}${req.nextUrl.search}`, req.url), 308);
   const secureCookie = (req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "")).split(",")[0].trim() === "https";
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-pathname", pathname);

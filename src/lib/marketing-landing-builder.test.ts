@@ -37,7 +37,7 @@ test("form presets keep only known, non-empty choices", () => {
 });
 
 test("each page type draws from one view, used by its built-in page and by admin pages", () => {
-  const route = read("src/app/[landing]/page.tsx");
+  const route = read("src/app/lp/[slug]/page.tsx");
   for (const type of LANDING_TYPES) {
     const dir = `src/app${type.path}`;
     const view = read(`${dir}/view.tsx`);
@@ -60,10 +60,17 @@ test("each page type draws from one view, used by its built-in page and by admin
 });
 
 test("admin pages show only when live, or to admins as a preview, and never index previews", () => {
-  const route = read("src/app/[landing]/page.tsx");
+  const route = read("src/app/lp/[slug]/page.tsx");
   assert.match(route, /page\.status === "live"/);
   assert.match(route, /hasPermission\(admin, "marketing\.view"\)/);
   assert.match(route, /preview \|\| one\(query, "r"\) \|\| one\(query, "step"\)/);
   assert.match(read("src/app/globals.css"), /body:has\(\[data-focused-landing\]\) \[data-site-chrome\]/);
+  // A fallback rewrite: only addresses no page, route or file answers reach the admin pages.
+  assert.match(read("next.config.ts"), /fallback: \[\{ source: "\/:slug\(\[a-z0-9\]\+\(\?:-\[a-z0-9\]\+\)\*\)", destination: "\/lp\/:slug" \}\]/);
   assert.match(read("src/components/chrome-frame.tsx"), /data-site-chrome/);
+});
+
+test("the first-channel cookie gives only the channel, so forms after a tracked visit save", () => {
+  // The cookie also keeps the first page; spreading that into marketing rows broke every form after a tracked link.
+  assert.match(read("src/lib/marketing/traffic-store.ts"), /return touch \? \{ source: touch\.source, medium: touch\.medium, campaign: touch\.campaign \} : null;/);
 });
