@@ -65,7 +65,7 @@ describe("business page stays in the marketing store", () => {
   const store = readFileSync("src/lib/marketing/brief-store.ts", "utf8");
   const actions = readFileSync("src/app/campaign-brief/actions.ts", "utf8");
   // Headline, subheading and button copy live in the admin-editable defaults.
-  const page = readFileSync("src/app/campaign-brief/page.tsx", "utf8") + readFileSync("src/lib/marketing/content.ts", "utf8");
+  const page = (readFileSync("src/app/campaign-brief/page.tsx", "utf8") + readFileSync("src/app/campaign-brief/view.tsx", "utf8")) + readFileSync("src/lib/marketing/content.ts", "utf8");
   it("never writes workspace briefs, member tables or payments", () => {
     assert.doesNotMatch(store + actions, /prisma\.(user|creator|businessBrief|businessWorkspace|managedMatchRequest|shortLink|payment\w*)\.(create|update|upsert|delete)/);
   });
@@ -107,10 +107,10 @@ describe("business page hero photos", () => {
 });
 
 describe("business page intro", () => {
-  const page = readFileSync("src/app/campaign-brief/page.tsx", "utf8");
+  const page = (readFileSync("src/app/campaign-brief/page.tsx", "utf8") + readFileSync("src/app/campaign-brief/view.tsx", "utf8"));
   it("shows the intro first and opens the form on the same single-segment URL", () => {
-    assert.match(page, /if \(showIntro\(params\)\) return <Intro params=\{params\} \/>/);
-    assert.match(page, /introFormHref\("\/campaign-brief", params\)/);
+    assert.match(page, /if \(showIntro\(params\)\) return <Intro landing=\{landing\} params=\{params\} \/>/);
+    assert.match(page, /introFormHref\(landing\.path, params\)/);
     // The intro copy is editable in admin; its built-in text lives with the other page defaults.
     const content = readFileSync("src/lib/marketing/content.ts", "utf8");
     for (const text of ["From idea to introduction", "Build a brief", "Review influencer fit", "Request introductions", "Open a saved brief"]) {

@@ -30,11 +30,11 @@ describe("Card page social connect", () => {
   it("is behind its own switch, off by default", () => {
     const schema = readFileSync("prisma/schema.prisma", "utf8");
     assert.match(schema, /socialConnectEnabled Boolean @default\(false\)/);
-    const page = readFileSync("src/app/get-your-card/page.tsx", "utf8");
+    const page = (readFileSync("src/app/get-your-card/page.tsx", "utf8") + readFileSync("src/app/get-your-card/view.tsx", "utf8"));
     assert.match(page, /settings\.socialConnectEnabled \? await marketingSocialNetworks\(\)/);
   });
   it("binds the network into the Connect action, because React renames a formAction button", () => {
-    const page = readFileSync("src/app/get-your-card/page.tsx", "utf8");
+    const page = (readFileSync("src/app/get-your-card/page.tsx", "utf8") + readFileSync("src/app/get-your-card/view.tsx", "utf8"));
     assert.match(page, /formAction=\{actionConnectSocial\.bind\(null, network\.code\)\}/);
     assert.doesNotMatch(page, /name="network"/);
     const actions = readFileSync("src/app/get-your-card/actions.ts", "utf8");

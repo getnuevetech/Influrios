@@ -184,3 +184,8 @@ button.ink-on-light-violet {
 .animate-rise-delay {
   animation: rise-in 0.7s ease 0.12s both;
 }
+
+/* Admin-made landing pages (/{slug}) draw FocusedLandingLayout; hide the site header and footer around them. */
+body:has([data-focused-landing]) [data-site-chrome] {
+  display: none;
+}

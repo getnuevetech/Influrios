@@ -108,12 +108,12 @@ test("admin slide rows keep order, drop removed rows and read city tags", () => 
 
 test("every landing hero is a slider and the Card form requires a specialty", () => {
   for (const file of ["get-your-card", "collab-ideas", "campaign-brief", "global-collab"]) {
-    const source = read(`src/app/${file}/page.tsx`);
+    const source = read(`src/app/${file}/view.tsx`);
     assert.match(source, /<SliderGroup/, file);
     assert.match(source, /<SlideImages/, file);
-    assert.match(source, /getLandingContent\(/, file);
+    assert.match(source, /landing\.content/, file);
   }
-  const card = read("src/app/get-your-card/page.tsx");
+  const card = read("src/app/get-your-card/view.tsx");
   assert.match(card, /name="specialty"\s+required/);
   assert.doesNotMatch(card, /STATIC_IDEAS|Salon launch series/);
   assert.match(read("src/app/get-your-card/actions.ts"), /Choose your area of specialty/);
@@ -124,7 +124,7 @@ test("every landing hero is a slider and the Card form requires a specialty", ()
 });
 
 test("the Card preview shows a QR for the link it will get", () => {
-  const card = read("src/app/get-your-card/page.tsx");
+  const card = read("src/app/get-your-card/view.tsx");
   assert.match(card, /qrSrc=\{`\/api\/marketing-qr\?d=/);
   const route = read("src/app/api/marketing-qr/route.ts");
   assert.match(route, /getGuestDraft\(draftId, await guestKeyHash\(\)\)/);

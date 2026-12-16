@@ -1,5 +1,6 @@
 "use server";
 
+import { actionLandingPath } from "@/lib/marketing/landing-pages";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { lockoutMessage, recordAuthFailure, recordAuthSuccess } from "@/lib/auth-lockout";
@@ -21,16 +22,14 @@ import {
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { endSession, prefillClaimEmail } from "@/lib/marketing/store";
 
-const PAGE = "/collab-ideas";
-
-function back(params: Record<string, string>, hash = ""): never {
+function back(page: string, params: Record<string, string>, hash = ""): never {
   const query = new URLSearchParams(params).toString();
-  redirect(`${PAGE}${query ? `?${query}` : ""}${hash}`);
+  redirect(`${page}${query ? `?${query}` : ""}${hash}`);
 }
 
-async function assertOpen() {
+async function assertOpen(page: string) {
   const settings = await getIntakeSettings();
-  if (!settings.influencerIntakeEnabled) back({});
+  if (!settings.influencerIntakeEnabled) back(page, {});
 }
 
 function text(formData: FormData, key: string, max = 80) {
@@ -39,7 +38,8 @@ function text(formData: FormData, key: string, max = 80) {
 
 /** "Find collaboration ideas": pairs the visitor with partners and shows them. Nothing else is created. */
 export async function actionFindIdeas(formData: FormData) {
-  await assertOpen();
+  const page = await actionLandingPath("collab");
+  await assertOpen(page);
   const parsed = parseIdeasInput({
     platform: formData.get("platform"),
     handle: formData.get("handle"),
@@ -47,7 +47,7 @@ export async function actionFindIdeas(formData: FormData) {
     country: formData.get("country"),
     city: formData.get("city"),
   });
-  if (!parsed.ok) back({ error: parsed.message });
+  if (!parsed.ok) back(page, { error: parsed.message });
   let id = "";
   try {
     const row = await createIdeasIntake({
@@ -60,70 +60,75 @@ export async function actionFindIdeas(formData: FormData) {
     });
     id = row.id;
   } catch (error) {
-    back({ error: error instanceof Error ? error.message : "Could not find ideas right now." });
+    back(page, { error: error instanceof Error ? error.message : "Could not find ideas right now." });
   }
-  back({ r: id });
+  back(page, { r: id });
 }
 
 export async function actionSendIdeasCode(formData: FormData) {
-  await assertOpen();
+  const page = await actionLandingPath("collab");
+  await assertOpen(page);
   const id = text(formData, "r", 40);
   const sent = await sendIdeasSaveCode({ intakeId: id, email: text(formData, "email", 254), guestKeyHash: await guestKeyHash() });
-  if (!sent.ok) back({ r: id, error: sent.message }, "#save");
-  back({ r: id, step: "code" }, "#save");
+  if (!sent.ok) back(page, { r: id, error: sent.message }, "#save");
+  back(page, { r: id, step: "code" }, "#save");
 }
 
 export async function actionSaveIdeas(formData: FormData) {
-  await assertOpen();
+  const page = await actionLandingPath("collab");
+  await assertOpen(page);
   const id = text(formData, "r", 40);
   const ip = clientIpFrom(await headers());
   const locked = await lockoutMessage("intake-code", ip, id);
-  if (locked) back({ r: id, step: "code", error: locked }, "#save");
+  if (locked) back(page, { r: id, step: "code", error: locked }, "#save");
   const saved = await saveIdeasWithCode({ intakeId: id, code: text(formData, "code", 12), guestKeyHash: await guestKeyHash() });
   if (!saved.ok) {
     if (!saved.member) await recordAuthFailure("intake-code", ip, id);
-    back(saved.member ? { r: id, member: "1" } : { r: id, step: "code", error: saved.message }, "#save");
+    back(page, saved.member ? { r: id, member: "1" } : { r: id, step: "code", error: saved.message }, "#save");
   }
   await recordAuthSuccess("intake-code", ip, id);
   await setMarketingSession(saved.token, saved.expiresAt);
-  back({ r: saved.intakeId, step: "saved" }, "#save");
+  back(page, { r: saved.intakeId, step: "saved" }, "#save");
 }
 
 /** Return visit: the answer is the same whether or not the email has saved ideas. */
 export async function actionSendIdeasReturnCode(formData: FormData) {
-  await assertOpen();
+  const page = await actionLandingPath("collab");
+  await assertOpen(page);
   const email = normalizeEmail(text(formData, "email", 254));
-  if (!looksLikeEmail(email)) back({ step: "return", error: "Enter a valid email address." });
+  if (!looksLikeEmail(email)) back(page, { step: "return", error: "Enter a valid email address." });
   const sent = await sendIdeasReturnCode({ email, guestKeyHash: await guestKeyHash() });
-  if (!sent.ok) back({ step: "return", error: sent.message });
-  await rememberReturnEmail(email, PAGE);
-  back({ step: "return-code" });
+  if (!sent.ok) back(page, { step: "return", error: sent.message });
+  await rememberReturnEmail(email, page);
+  back(page, { step: "return-code" });
 }
 
 export async function actionIdeasReturnSignIn(formData: FormData) {
-  await assertOpen();
+  const page = await actionLandingPath("collab");
+  await assertOpen(page);
   const email = await returnEmail();
-  if (!email) back({ step: "return", error: "Enter your email again." });
+  if (!email) back(page, { step: "return", error: "Enter your email again." });
   const ip = clientIpFrom(await headers());
   const subject = hashEmail(email);
   const locked = await lockoutMessage("intake-code", ip, subject);
-  if (locked) back({ step: "return-code", error: locked });
+  if (locked) back(page, { step: "return-code", error: locked });
   const signedIn = await signInForIdeas({ email, code: text(formData, "code", 12), guestKeyHash: await guestKeyHash() });
   if (!signedIn.ok) {
     await recordAuthFailure("intake-code", ip, subject);
-    back({ step: "return-code", error: signedIn.message });
+    back(page, { step: "return-code", error: signedIn.message });
   }
   await recordAuthSuccess("intake-code", ip, subject);
-  await clearReturnEmail(PAGE);
+  await clearReturnEmail(page);
   await setMarketingSession(signedIn.token, signedIn.expiresAt);
-  back({ r: signedIn.intakeId });
+  back(page, { r: signedIn.intakeId });
 }
 
 /** "Finish signup": the existing influencer signup, prefilled from the saved handle and specialty. */
 export async function actionIdeasFinishSignup(formData: FormData) {
+  const page = await actionLandingPath("collab");
   const id = text(formData, "r", 40);
   const account = await currentMarketingAccount();
-  if (!account) back({ step: "return" });
+  if (!account) back(page, { step: "return" });
   let draftId = "";
   try {
     const started = await startIdeasSignup(account.id, id);
@@ -140,13 +145,14 @@ export async function actionIdeasFinishSignup(formData: FormData) {
     // Best effort: the signup page lets the person fill in anything this could not copy.
     if (Object.keys(patch).length) await updateDraftProfile(draftId, patch).catch(() => undefined);
   } catch (error) {
-    back({ r: id, error: error instanceof Error ? error.message : "Could not open signup." }, "#save");
+    back(page, { r: id, error: error instanceof Error ? error.message : "Could not open signup." }, "#save");
   }
   redirect(`/claim/preview/${draftId}`);
 }
 
 export async function actionIdeasSignOut() {
+  const page = await actionLandingPath("collab");
   await endSession(await marketingSessionToken());
   await clearMarketingSession();
-  back({});
+  back(page, {});
 }

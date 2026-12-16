@@ -18,9 +18,18 @@ export function ChromeFrame({
   const bare = hidesMarketingChrome(path);
   return (
     <>
-      {bare ? null : header}
+      {/* data-site-chrome: an admin-made landing page (FocusedLandingLayout) hides these with CSS, as its address isn't known here. */}
+      {bare ? null : (
+        <div data-site-chrome className="contents">
+          {header}
+        </div>
+      )}
       <main>{children}</main>
-      {bare ? null : footer}
+      {bare ? null : (
+        <div data-site-chrome className="contents">
+          {footer}
+        </div>
+      )}
     </>
   );
 }

@@ -22,7 +22,7 @@ describe("Card page AI ideas", () => {
   it("shows provider text only, never the rules placeholder", () => {
     const store = readFileSync("src/lib/marketing/demo-store.ts", "utf8");
     assert.match(store, /if \(report\?\.source !== "provider"/);
-    const page = readFileSync("src/app/get-your-card/page.tsx", "utf8");
+    const page = (readFileSync("src/app/get-your-card/page.tsx", "utf8") + readFileSync("src/app/get-your-card/view.tsx", "utf8"));
     assert.match(page, /cardIdeasReport\(owner, visitor, creator\.partner\.id\)/);
   });
 });

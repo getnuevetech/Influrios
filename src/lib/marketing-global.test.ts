@@ -68,7 +68,7 @@ describe("concept plan", () => {
 });
 
 describe("global page wiring", () => {
-  const page = readFileSync("src/app/global-collab/page.tsx", "utf8");
+  const page = (readFileSync("src/app/global-collab/view.tsx", "utf8") + readFileSync("src/app/global-collab/page.tsx", "utf8"));
   const schema = readFileSync("prisma/schema.prisma", "utf8");
   it("is behind its own switch, off by default", () => {
     assert.match(page, /if \(!settings\.globalIntakeEnabled\) notFound\(\)/);
