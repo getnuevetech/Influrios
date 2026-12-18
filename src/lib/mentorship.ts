@@ -211,6 +211,23 @@ async function openPaidMentorshipCheckout(input: {
     if (!opened.ok) return opened;
     return { ok: true as const, provider: "stripe", checkoutRef: opened.id, url: opened.url };
   }
+  if (family === "kora") {
+    if (!input.customerEmail) return { ok: false as const, error: "An email is needed to pay with Kora. Nothing was charged." };
+    const { openKoraCheckout } = await import("@/lib/providers/kora-checkout");
+    const opened = await openKoraCheckout({
+      purpose: "mentorship",
+      objectId: input.requestId,
+      userId: input.userId,
+      amountCents: input.amountCents,
+      currency: "USD",
+      countryCode: input.countryCode,
+      title: `Influrios mentorship session${input.taxCents ? ` (incl. ${(input.taxCents / 100).toFixed(2)} USD tax)` : ""}`,
+      email: input.customerEmail,
+      redirectUrl: successUrl,
+    });
+    if (!opened.ok) return opened;
+    return { ok: true as const, provider: "kora", checkoutRef: opened.reference, url: opened.url };
+  }
   if (family !== "airwallex") return { ok: false as const, error: `${choice.name} can't take a mentorship payment yet. Nothing was charged.` };
   const airwallex = await airwallexMentorshipCredentials();
   if (airwallex.ok) {

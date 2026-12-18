@@ -298,6 +298,7 @@ export async function startFeaturedPurchase(input: {
         email: input.email,
         successUrl,
         backUrl: `${input.returnUrl}?featuredError=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
+        countryCode: creator.locationCountry,
       });
     }
   }
