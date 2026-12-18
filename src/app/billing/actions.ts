@@ -16,6 +16,7 @@ import { accountBillingCountry, countryRegions, notifyTaxGap, planTaxForCountry,
 import { GATEWAY_ACCOUNT_SELECT, gatewayAccountId } from "@/lib/payout-gateway-accounts";
 import { startGatewayModeSubscription, subscriptionRouteForCountry } from "@/lib/providers";
 import { startPayLinkSubscription } from "@/lib/subscription-charges";
+import { extrasCents, operationsCents, pricingIsPlain, subscriptionFeeCents, subscriptionLines, subscriptionPricing } from "@/lib/pricing/subscription";
 
 function subscriptionCodeQuote(input: {
   typedCode: string;
@@ -192,7 +193,10 @@ export async function actionStartCheckout(formData: FormData) {
   }
   const typedDiscount = String(formData.get("discountCode") ?? "");
   const discountCode = normalizeDiscountCode(typedDiscount);
-  let chargeCents = offerForInterval.offer.amountCents;
+  // The plan price for the payer's country from Payment settings > Pricing (country row, else default, else the plan's own).
+  const pricing = await subscriptionPricing({ planCode: tax.plan?.code || sku, interval, countryCode: address.country, offerCents: offerForInterval.offer.amountCents });
+  const extraCents = extrasCents(pricing);
+  let chargeCents = pricing.baseCents;
   let checkoutDiscount: {
     code: string;
     discountCents: number;
@@ -217,7 +221,7 @@ export async function actionStartCheckout(formData: FormData) {
       offer,
       planCode: offer && samePlan(offer.planCode, planCode) ? offer.planCode : planCode,
       planName,
-      amountCents: offerForInterval.offer.amountCents,
+      amountCents: pricing.baseCents,
       interval,
       countryCode: address.country,
       accountId: account.id,
@@ -231,7 +235,7 @@ export async function actionStartCheckout(formData: FormData) {
     checkoutDiscount = {
       code: quoted.code,
       discountCents: quoted.discountCents,
-      baseCents: offerForInterval.offer.amountCents,
+      baseCents: pricing.baseCents,
       countryCode: address.country,
       planCode: tax.plan?.code || sku,
       billingInterval: interval,
@@ -244,7 +248,8 @@ export async function actionStartCheckout(formData: FormData) {
     audience: "customer",
     phase: "calculate",
     method: tax.rule?.method ?? policy.calculationMethod,
-    amountCents: chargeCents,
+    // Named extras are taxed like the plan price.
+    amountCents: chargeCents + extraCents,
     inclusive: tax.rule?.inclusive ?? policy.inclusive,
     taxCategory: policy.taxCategory,
     rateBps: tax.rule?.method === "percentage" && tax.rule.ratePercent != null ? Math.round(tax.rule.ratePercent * 100) : policy.rateBps,
@@ -273,11 +278,15 @@ export async function actionStartCheckout(formData: FormData) {
   // The payer's country decides the gateway; admin decides how that gateway renews subscriptions.
   const route = await subscriptionRouteForCountry(address.country);
   if (!route.ok) redirect(`${returnTo}?error=${encodeURIComponent(route.error)}`);
+  // The passed-on gateway fee, on the amount with tax; not taxed, and it stays in the main account.
+  const feeCents = subscriptionFeeCents(pricing, (preview.subtotalCents ?? chargeCents + extraCents) + (preview.taxCents ?? 0));
+  const opsCents = operationsCents(pricing);
   if (route.code !== "stripe") {
-    const subtotalCents = preview.subtotalCents ?? chargeCents;
+    const subtotalCents = preview.subtotalCents ?? chargeCents + extraCents;
     const taxCents = preview.taxCents ?? 0;
-    // The plan price per period before tax and before a first-period code.
-    const baseCents = chargeCents > 0 ? Math.round((offerForInterval.offer.amountCents * subtotalCents) / chargeCents) : subtotalCents;
+    // The plan price (with extras) per period before tax and before a first-period code.
+    const fullCents = pricing.baseCents + extraCents;
+    const baseCents = chargeCents + extraCents > 0 ? Math.round((fullCents * subtotalCents) / (chargeCents + extraCents)) : subtotalCents;
     const planName = tax.plan?.name || sku;
     if (route.mode === "gateway") {
       if (checkoutDiscount) {
@@ -293,8 +302,12 @@ export async function actionStartCheckout(formData: FormData) {
         sku,
         planName,
         interval,
-        amountCents: baseCents,
-        taxPercent: subtotalCents > 0 ? Math.round((taxCents * 10_000) / subtotalCents) / 100 : 0,
+        // The gateway adds tax as a percent of the amount, so the untaxed fee is inside it and the percent is
+        // set to give the same tax.
+        amountCents: baseCents + feeCents,
+        taxPercent: subtotalCents + feeCents > 0 ? Math.round((taxCents * 10_000) / (subtotalCents + feeCents)) / 100 : 0,
+        feeCents,
+        opsCents,
         currency: "USD",
       });
       if (!started.ok) redirect(`${returnTo}?error=${encodeURIComponent(started.error)}`);
@@ -311,6 +324,8 @@ export async function actionStartCheckout(formData: FormData) {
       baseCents,
       amountCents: subtotalCents,
       taxCents,
+      feeCents,
+      opsCents,
       currency: "USD",
       discountCode: discount?.code,
       beforeOpen: discount
@@ -345,6 +360,15 @@ export async function actionStartCheckout(formData: FormData) {
     automaticTax: (tax.rule?.method ?? policy.calculationMethod) === "location" || (tax.rule?.method ?? policy.calculationMethod) === "automatic",
     taxPercent: (tax.rule?.method ?? policy.calculationMethod) === "percentage" ? tax.rule?.ratePercent ?? null : null,
     discount: checkoutDiscount,
+    pricing: pricingIsPlain(pricing, offerForInterval.offer.amountCents)
+      ? null
+      : {
+          unitCents: pricing.baseCents + extraCents,
+          // On Stripe the fee is a fixed line per period, worked out on the full price with tax.
+          feeCents: subscriptionFeeCents(pricing, Math.round(((pricing.baseCents + extraCents) * ((preview.subtotalCents ?? 0) + (preview.taxCents ?? 0))) / Math.max(1, preview.subtotalCents ?? 1))),
+          feeName: "Transaction fee",
+          opsCents,
+        },
   });
   if (!result.ok) {
     redirect(`${returnTo}?error=${encodeURIComponent(result.error)}&discount=${encodeURIComponent(typedDiscount)}`);
@@ -379,7 +403,9 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
   if (!priced.ok) {
     return { ok: false as const, kind: "configuration" as const, message: `${priced.reason} Nothing was charged.`, taxCents: null, totalCents: null, subtotalCents: null, reason: "", typedDiscount, discountReason: priced.reason, recovery: null };
   }
-  let previewAmountCents = priced.offer.amountCents;
+  const pricing = await subscriptionPricing({ planCode: tax.plan?.code || sku, interval, countryCode: country, offerCents: priced.offer.amountCents });
+  const extraCents = extrasCents(pricing);
+  let previewAmountCents = pricing.baseCents;
   let discountCents: number | null = null;
   let discountReason = "";
   let renewalOnDate = "";
@@ -430,7 +456,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
         offer,
         planCode: offer && samePlan(offer.planCode, planCode) ? offer.planCode : planCode,
         planName,
-        amountCents: priced.offer.amountCents,
+        amountCents: pricing.baseCents,
         interval,
         countryCode: country,
         accountId: account.id,
@@ -450,7 +476,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
     audience: "customer",
     phase: "calculate",
     method: tax.rule?.method ?? tax.policy.calculationMethod,
-    amountCents: previewAmountCents,
+    amountCents: previewAmountCents + extraCents,
     inclusive: tax.rule?.inclusive ?? tax.policy.inclusive,
     taxCategory: tax.policy.taxCategory,
     rateBps: tax.rule?.method === "percentage" && tax.rule.ratePercent != null ? Math.round(tax.rule.ratePercent * 100) : tax.policy.rateBps,
@@ -480,7 +506,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
   const determined = determineSaleTax({
     event: "subscription_invoice",
     subjectId: sku || tax.plan?.code || "subscription",
-    baseCents: preview.subtotalCents ?? previewAmountCents,
+    baseCents: preview.subtotalCents ?? previewAmountCents + extraCents,
     inclusive: tax.policy.inclusive,
     result: { state: "calculated", taxCents: preview.taxCents, reason: preview.reason },
   });
@@ -498,7 +524,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
   const configuredRate = tax.rule && typeof tax.rule.ratePercent === "number" ? tax.rule.ratePercent : null;
   const breakdown = displayedPriceBreakdown({
     locationKnown: true,
-    baseCents: preview.subtotalCents ?? previewAmountCents,
+    baseCents: preview.subtotalCents ?? previewAmountCents + extraCents,
     taxCents: determined.line.taxCents,
     ratePercent: configuredRate,
     inclusive: determined.line.collection !== "added",
@@ -507,13 +533,19 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
   if (breakdown.kind === "unknown" || breakdown.kind === "unavailable") {
     return { ok: false as const, kind: "provider" as const, message: breakdown.note, taxCents: null, totalCents: null, subtotalCents: null, reason: "", typedDiscount, discountReason, recovery };
   }
+  // The passed-on gateway fee on the amount with tax, and the lines the buyer sees (Payment settings > Pricing).
+  const feeCents = subscriptionFeeCents(pricing, breakdown.totalCents);
+  const plain = pricingIsPlain(pricing, priced.offer.amountCents);
+  const priceLines = plain ? null : subscriptionLines({ pricing, discountCents: discountCents ?? 0, taxCents: breakdown.taxCents, feeCents });
   return {
     ok: true as const,
     kind: "calculated" as const,
     needsAddress,
     message: breakdown.taxCents === 0 ? "Tax $0.00" : preview.customerMessage,
     taxCents: breakdown.taxCents,
-    totalCents: breakdown.totalCents,
+    totalCents: breakdown.totalCents + feeCents,
+    feeCents,
+    priceLines,
     subtotalCents: breakdown.baseCents,
     ratePercent: breakdown.ratePercent,
     reason: determined.line.reason,
@@ -521,7 +553,7 @@ export async function actionPreviewSubscriptionTax(formData: FormData) {
     discountCents,
     discountReason,
     renewalOn: renewalOnDate,
-    renewalPriceCents,
+    renewalPriceCents: renewalPriceCents != null && !plain ? pricing.baseCents + extraCents : renewalPriceCents,
     interval,
     recovery,
   };

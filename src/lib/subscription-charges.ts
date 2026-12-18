@@ -30,6 +30,11 @@ export function addInterval(start: Date, interval: BillingInterval) {
   return next;
 }
 
+/** What the payer is charged for one period: the price with extras, tax, and the passed-on gateway fee (not taxed). */
+export function chargeTotalCents(charge: { amountCents: number; taxCents: number; feeCents?: number | null }) {
+  return charge.amountCents + charge.taxCents + Math.max(0, charge.feeCents ?? 0);
+}
+
 /** Renewal tax at the same rate as the first period, on the full price (a first-period code does not repeat). */
 export function renewalTaxCents(input: { chargedCents: number; taxCents: number; baseCents: number }) {
   if (input.chargedCents <= 0 || input.taxCents <= 0) return 0;
@@ -39,7 +44,10 @@ export function renewalTaxCents(input: { chargedCents: number; taxCents: number;
 export type PaidChargeSplit = {
   /** The charge or invoice the money came from; also the idempotency reference for both transfers. */
   ref: string;
+  /** To the Subscription account. */
   netCents: number;
+  /** Named extras to the Operations account (Pricing table). The passed-on fee is in neither and stays. */
+  operationsCents?: number;
   taxCents: number;
   currency: string;
   details: Record<string, unknown>;
@@ -90,6 +98,9 @@ export async function startPayLinkSubscription(input: {
   /** What this first period costs before tax (the base less any code). */
   amountCents: number;
   taxCents: number;
+  /** Pricing table: the passed-on gateway fee per period (added after tax) and the part of amountCents for Operations. */
+  feeCents?: number;
+  opsCents?: number;
   currency: string;
   discountCode?: string;
   /** Runs after the charge is stored and before the page opens (e.g. reserve a code use); an error stops it. */
@@ -110,6 +121,8 @@ export async function startPayLinkSubscription(input: {
       billingInterval: input.interval,
       amountCents: input.amountCents,
       taxCents: input.taxCents,
+      feeCents: Math.max(0, input.feeCents ?? 0),
+      opsCents: Math.max(0, input.opsCents ?? 0),
       baseCents: input.baseCents,
       currency: input.currency,
       periodStart: now,
@@ -127,7 +140,7 @@ export async function startPayLinkSubscription(input: {
   const opened = await ops.openChargePage({
     id: charge.id,
     checkoutRef: "",
-    totalCents: input.amountCents + input.taxCents,
+    totalCents: chargeTotalCents({ amountCents: input.amountCents, taxCents: input.taxCents, feeCents: input.feeCents }),
     currency: input.currency,
     title: `Influrios ${await planName(input.sku)} (${input.interval === "year" ? "yearly" : "monthly"})`,
     email: input.email,
@@ -151,7 +164,7 @@ export async function payChargePage(input: { chargeId: string; userId: string })
   const opened = await ops.openChargePage({
     id: charge.id,
     checkoutRef: charge.checkoutRef,
-    totalCents: charge.amountCents + charge.taxCents,
+    totalCents: chargeTotalCents(charge),
     currency: charge.currency,
     title: `Influrios ${await planName(charge.sku)} (${charge.billingInterval === "year" ? "yearly" : "monthly"})`,
     email: user?.email ?? "",
@@ -204,6 +217,8 @@ async function applyPaidCharge(charge: ChargeRow, paidAt: Date) {
         billingMode: "pay_link",
         amountCents: baseCents,
         taxCents: renewalTaxCents({ chargedCents: charge.amountCents, taxCents: charge.taxCents, baseCents }),
+        feeCents: charge.feeCents,
+        opsCents: charge.opsCents,
         currency: charge.currency,
       },
     });
@@ -290,7 +305,7 @@ async function applyPaidCharge(charge: ChargeRow, paidAt: Date) {
 export async function chargePaid(input: { chargeId: string; eventId: string; paymentId: string; totalCents: number; currency: string; paidAt?: Date }) {
   const charge = await prisma.subscriptionCharge.findUnique({ where: { id: input.chargeId } });
   if (!charge) return { ok: false as const, result: "unknown_charge" };
-  if (charge.amountCents + charge.taxCents !== input.totalCents || charge.currency.toUpperCase() !== input.currency.toUpperCase()) {
+  if (chargeTotalCents(charge) !== input.totalCents || charge.currency.toUpperCase() !== input.currency.toUpperCase()) {
     await prisma.auditLog
       .create({ data: { actor: charge.gateway, action: "subscription_payment_mismatch", objectType: "SubscriptionCharge", objectId: charge.id, after: input as never } })
       .catch(() => undefined);
@@ -335,7 +350,7 @@ export async function chargePaid(input: { chargeId: string; eventId: string; pay
     userId: charge.userId,
     sku: charge.sku,
     reference: input.paymentId || charge.id,
-    totalCents: charge.amountCents + charge.taxCents,
+    totalCents: chargeTotalCents(charge),
     currency: charge.currency,
     periodStart: settled?.periodStart ?? charge.periodStart,
     periodEnd: settled?.periodEnd ?? charge.periodEnd,
@@ -348,9 +363,13 @@ export async function splitCharge(chargeId: string) {
   const charge = await prisma.subscriptionCharge.findUnique({ where: { id: chargeId } });
   if (!charge || charge.status !== "paid") return { ok: false as const, error: "Not a paid charge." };
   const ops = await opsFor(charge.gateway);
+  const { subscriptionShares } = await import("@/lib/pricing/subscription");
+  // The fee was collected on top of amountCents, so it is not in it; only the Operations extras come out.
+  const shares = subscriptionShares({ netCents: charge.amountCents, opsCents: charge.opsCents, feeCents: 0 });
   return ops.splitPaid({
     ref: `charge_${charge.id}`,
-    netCents: charge.amountCents,
+    netCents: shares.subscriptionCents,
+    operationsCents: shares.operationsCents,
     taxCents: charge.taxCents,
     currency: charge.currency,
     details: {
@@ -470,6 +489,8 @@ export async function runPayLinkRenewals(now = new Date()) {
                 billingInterval: next.interval,
                 amountCents: next.amountCents,
                 taxCents: next.taxCents,
+                feeCents: next.feeCents,
+                opsCents: next.opsCents,
                 baseCents: next.amountCents,
                 currency: state.currency,
                 periodStart: end,
@@ -485,7 +506,7 @@ export async function runPayLinkRenewals(now = new Date()) {
       chargeId: charge.id,
       planName: await planName(state.sku),
       dueOn: end,
-      totalCents: charge.amountCents + charge.taxCents,
+      totalCents: chargeTotalCents(charge),
       currency: charge.currency,
     });
   }
@@ -509,8 +530,8 @@ export function sameRateTaxCents(input: { currentAmountCents: number; currentTax
 }
 
 /** What the next renewal charges: the current plan, or the plan scheduled for this renewal. */
-async function renewalTerms(state: { sku: string; billingInterval: string; amountCents: number; taxCents: number; pendingPriceId: string; pendingInterval: string }) {
-  const current = { sku: state.sku, interval: (state.billingInterval === "year" ? "year" : "month") as BillingInterval, amountCents: state.amountCents, taxCents: state.taxCents };
+async function renewalTerms(state: { sku: string; billingInterval: string; amountCents: number; taxCents: number; feeCents: number; opsCents: number; pendingPriceId: string; pendingInterval: string }) {
+  const current = { sku: state.sku, interval: (state.billingInterval === "year" ? "year" : "month") as BillingInterval, amountCents: state.amountCents, taxCents: state.taxCents, feeCents: state.feeCents, opsCents: state.opsCents };
   const pending = pendingPayLinkPlan(state);
   if (!pending) return current;
   const { recurringOfferFor } = await import("@/lib/billing");
@@ -521,6 +542,9 @@ async function renewalTerms(state: { sku: string; billingInterval: string; amoun
     interval: pending.interval,
     amountCents: offer.offer.amountCents,
     taxCents: sameRateTaxCents({ currentAmountCents: state.amountCents, currentTaxCents: state.taxCents, nextAmountCents: offer.offer.amountCents }),
+    // A switch to another plan renews at that plan's own price.
+    feeCents: 0,
+    opsCents: 0,
   };
 }
 
@@ -635,6 +659,8 @@ async function refreshOpenRenewal(subscriptionId: string) {
       billingInterval: next.interval,
       amountCents: next.amountCents,
       taxCents: next.taxCents,
+      feeCents: next.feeCents,
+      opsCents: next.opsCents,
       baseCents: next.amountCents,
       periodEnd: addInterval(state.currentPeriodEnd, next.interval),
       checkoutRef: "",

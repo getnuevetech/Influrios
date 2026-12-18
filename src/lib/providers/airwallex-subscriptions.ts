@@ -71,6 +71,26 @@ export async function splitAirwallexSubscriptionPayment(split: PaidChargeSplit):
       if (!sent.ok) problems.push(sent.error);
     }
   }
+  if ((split.operationsCents ?? 0) > 0) {
+    const operations = await platformAccountId("airwallex", "OPERATIONS");
+    if (!operations) problems.push("The Airwallex Operations account is not set.");
+    else {
+      const sent = await walletTransfer({
+        kind: "fee_transfer",
+        fromRole: "PLATFORM",
+        toRole: "OPERATIONS",
+        destination: operations,
+        amountCents: split.operationsCents ?? 0,
+        currency: split.currency,
+        subscriptionRef: split.ref,
+        key: `subops_${key}`.slice(0, 50),
+        reason: "transfer_to_own_account",
+        reference: `Subscription extras ${split.ref}`.slice(0, 140),
+        details: { chargeId: split.details.chargeId, paymentId: split.details.paymentId, invoiceId: split.details.invoiceId },
+      });
+      if (!sent.ok) problems.push(sent.error);
+    }
+  }
   if (split.taxCents > 0) {
     if (!tax) problems.push("The Airwallex Tax account is not set.");
     else {
@@ -262,6 +282,10 @@ export async function startAirwallexGatewaySubscription(input: {
   interval: "month" | "year";
   amountCents: number;
   taxPercent: number;
+  /** The passed-on gateway fee per period, inside amountCents and not taxed. */
+  feeCents?: number;
+  /** The part of amountCents that is named extras moving to Operations. */
+  opsCents?: number;
   currency: string;
 }) {
   const session = await auth();
@@ -273,7 +297,15 @@ export async function startAirwallexGatewaySubscription(input: {
   const main = await getAirwallexMainAccountId(session);
   if (!main.ok) return main;
   const origin = getAppOrigin();
-  const metadata = { userId: input.userId, sku: input.sku, interval: input.interval, creatorSlug: input.creatorSlug ?? "" };
+  const metadata = {
+    userId: input.userId,
+    sku: input.sku,
+    interval: input.interval,
+    creatorSlug: input.creatorSlug ?? "",
+    // Pricing table parts per period: the passed-on fee stays in the main wallet, extras for Operations move there.
+    feeCents: String(Math.max(0, Math.round(input.feeCents ?? 0))),
+    opsCents: String(Math.max(0, Math.round(input.opsCents ?? 0))),
+  };
   const created = await createAirwallexCheckoutSession({
     ...session,
     body: subscriptionCheckoutBody({
@@ -327,6 +359,8 @@ async function applySubscription(eventId: string, subscription: AirwallexSubscri
       data: {
         billingMode: "gateway",
         cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        ...(meta.feeCents !== undefined ? { feeCents: Math.max(0, Number(meta.feeCents) || 0) } : {}),
+        ...(meta.opsCents !== undefined ? { opsCents: Math.max(0, Number(meta.opsCents) || 0) } : {}),
         ...(subscription.currentPeriodStart ? { currentPeriodStart: subscription.currentPeriodStart } : {}),
         ...(subscription.currentPeriodEnd ? { currentPeriodEnd: subscription.currentPeriodEnd } : {}),
       },
@@ -353,9 +387,16 @@ export async function splitAirwallexInvoice(invoiceId: string) {
   if (!read.ok) return read;
   const invoice = read.invoice;
   if (!invoice.paid || !invoice.subscriptionId) return { ok: true as const };
+  // The subscription's Pricing table parts: extras for Operations move there, the passed-on fee stays.
+  const state = await prisma.subscriptionState
+    .findUnique({ where: { provider_externalId: { provider: "airwallex", externalId: invoice.subscriptionId } }, select: { feeCents: true, opsCents: true } })
+    .catch(() => null);
+  const { subscriptionShares } = await import("@/lib/pricing/subscription");
+  const shares = subscriptionShares({ netCents: Math.max(0, invoice.totalCents - invoice.taxCents), opsCents: state?.opsCents ?? 0, feeCents: state?.feeCents ?? 0 });
   return splitAirwallexSubscriptionPayment({
     ref: `inv_${invoice.id}`,
-    netCents: Math.max(0, invoice.totalCents - invoice.taxCents),
+    netCents: shares.subscriptionCents,
+    operationsCents: shares.operationsCents,
     taxCents: invoice.taxCents,
     currency: invoice.currency,
     details: {
