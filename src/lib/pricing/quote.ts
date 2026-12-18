@@ -136,18 +136,18 @@ export function gatewayFeeCents(rate: FeeRate | null, amountCents: number): numb
 }
 
 /**
- * The row that prices this product in this country: the country's own row when it sets a base
- * price, else the default row. Extras and show switches come from the same row as the price.
+ * The row that prices this product in this country. The country's own row sets the extras and
+ * show switches; its base price, when empty, comes from the default row, then the product itself.
  */
 export function pickPriceRow(rows: PriceRow[], input: { countryCode: string; productKey: string; period: string }) {
   const country = input.countryCode.trim().toUpperCase();
-  const match = (code: string) =>
-    rows.find((r) => r.countryCode === code && r.productKey === input.productKey && r.period === input.period && r.basePriceCents != null) ?? null;
-  const own = country && country !== DEFAULT_COUNTRY ? match(country) : null;
-  if (own) return { row: own, source: "country" as const };
-  const fallback = match(DEFAULT_COUNTRY);
-  if (fallback) return { row: fallback, source: "default" as const };
-  return { row: null, source: "product" as const };
+  const find = (code: string) => rows.find((r) => r.countryCode === code && r.productKey === input.productKey && r.period === input.period) ?? null;
+  const own = country && country !== DEFAULT_COUNTRY ? find(country) : null;
+  const fallback = find(DEFAULT_COUNTRY);
+  const row = own ?? fallback;
+  if (own?.basePriceCents != null) return { row, source: "country" as const, baseCents: own.basePriceCents };
+  if (fallback?.basePriceCents != null) return { row, source: "default" as const, baseCents: fallback.basePriceCents };
+  return { row, source: "product" as const, baseCents: null };
 }
 
 export function quotePrice(input: {
@@ -168,7 +168,7 @@ export function quotePrice(input: {
   labels?: { base?: string; discount?: string; tax?: string; fee?: string };
 }): PriceQuote | QuoteFailure {
   const picked = pickPriceRow(input.rows, input);
-  const baseCents = picked.row?.basePriceCents ?? input.productPriceCents ?? null;
+  const baseCents = picked.baseCents ?? input.productPriceCents ?? null;
   if (baseCents == null || !Number.isInteger(baseCents) || baseCents < 0) {
     return { ok: false, reason: "No price is set for this product." };
   }
