@@ -66,9 +66,9 @@ export default async function AdminCollaborationLandingPage({ searchParams }: Pr
             <Link href="/admin/homepage" className="font-semibold text-violet">
               Homepage → Collaboration matches
             </Link>
-            ; marketplace listings under{" "}
+            ; business requests and opportunities under{" "}
             <Link href="/admin/marketplace-listings" className="font-semibold text-violet">
-              Marketplace listings
+              Opportunity board
             </Link>
             .
           </p>

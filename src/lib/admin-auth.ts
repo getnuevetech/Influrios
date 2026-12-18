@@ -485,10 +485,10 @@ export const ADMIN_PERMISSION_GROUPS: {
   },
   {
     module: "listings",
-    label: "Marketplace listings",
+    label: "Opportunity board",
     description: "Business requests and influencer opportunities published by admins",
     permissions: [
-      { id: "listings.view", label: "View listings", hint: "Open marketplace listings" },
+      { id: "listings.view", label: "View listings", hint: "Open the opportunity board" },
       { id: "listings.edit", label: "Edit listings", hint: "Publish and change listings" },
     ],
   },
