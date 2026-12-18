@@ -483,6 +483,12 @@ export function gatewayCredentialLabels(code: string): { publicKey: string; secr
         secret: "Secret key",
         note: "Checkout uses the secret key. The webhook secret is the verif-hash value.",
       };
+    case "kora":
+      return {
+        publicKey: "Public key (pk_test_… or pk_live_…)",
+        secret: "Secret key (sk_test_… or sk_live_…)",
+        note: "Kora uses one API address for test and live; the keys decide which. Leave the base URL blank. Kora signs webhooks with the secret key, so the webhook secret can stay blank. In the Kora dashboard, set the webhook URL shown below. Kora keeps one balance per currency, so the Collaboration, Operations, Tax and Subscription purposes are kept apart in the Influrios ledger.",
+      };
     case "stripe":
       return {
         publicKey: "Publishable key",
@@ -612,6 +618,11 @@ export async function saveProvider(input: {
   if (!code) throw new Error("A provider code is required.");
   if (input.kind === "payment" && code === "stripe" && input.secret.trim() && !classifyStripeKey(input.secret)) {
     throw new Error("Save a Stripe secret key (sk_test_… or sk_live_…). Nothing was charged.");
+  }
+  if (input.kind === "payment" && code === "kora") {
+    const { koraKeyProblems } = await import("@/lib/providers/kora");
+    const problems = koraKeyProblems({ secret: input.secret, publicKey: input.publicKey });
+    if (problems.length) throw new Error(`${problems.join(" ")} Nothing was saved.`);
   }
   const name = input.name.trim().slice(0, 80);
   if (!name) throw new Error("A provider name is required.");
@@ -1371,6 +1382,12 @@ export async function gatewayKeyMode(code: string): Promise<string> {
     const settings = await loadAirwallexConfig();
     if (!settings?.baseUrl) return "rejected";
     return airwallexEnvironment(settings.baseUrl) === "sandbox" ? "sandbox" : "live";
+  }
+  if (gateway === "kora") {
+    const { loadKoraConfig } = await import("@/lib/providers/kora-config");
+    const settings = await loadKoraConfig();
+    if (!settings) return "rejected";
+    return settings.environment === "sandbox" ? "sandbox" : "live";
   }
   return "rejected";
 }

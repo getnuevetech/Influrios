@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { CHAIN_GATEWAYS } from "@/lib/payment-flows";
+import { FULL_GATEWAYS } from "@/lib/payment-flows";
 import {
   buildProviderStagingTrace,
   DEFAULT_DEFERRED_FUNDING,
@@ -42,7 +42,7 @@ export function sandboxTestFundingAllowed(input: {
   testEmails: string[];
 }) {
   const code = (input.collectionProviderCode ?? "").trim().toLowerCase();
-  if (!(CHAIN_GATEWAYS as readonly string[]).includes(code)) return false;
+  if (!(FULL_GATEWAYS as readonly string[]).includes(code)) return false;
   if (input.gatewayMode !== "sandbox") return false;
   if (input.testEmails.length === 0 || input.partyEmails.length === 0) return false;
   const allowed = new Set(input.testEmails.map((email) => email.toLowerCase()));
