@@ -209,7 +209,7 @@ export async function ensureLaunchEntitlements() {
   await prisma.country.upsert({
     where: { code: "US" },
     update: {},
-    create: { code: "US", name: "United States", currency: "USD", locale: "en", enabled: true },
+    create: { code: "US", name: "United States", currency: "USD", locale: "en", enabled: true, launchStatus: "live" },
   });
   await prisma.platformSetting.upsert({
     where: { key: "brand.name" },

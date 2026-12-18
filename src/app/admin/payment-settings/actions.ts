@@ -467,3 +467,23 @@ export async function actionMoveOwingOneOffFees() {
   const note = failed ? `moved ${moved} fee${moved === 1 ? "" : "s"}; ${failed} could not move yet` : `moved ${moved} fee${moved === 1 ? "" : "s"} to Operations`;
   redirect(`/admin/payment-settings?section=providers&saved=${encodeURIComponent(note)}`);
 }
+
+/** Set a country's launch status: Live, Coming soon or Not available. */
+export async function actionSetLaunchStatus(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const { setLaunchStatus, LAUNCH_STATUS_LABELS } = await import("@/lib/launch-countries");
+  let saved = "";
+  try {
+    const row = await setLaunchStatus({
+      countryCode: String(formData.get("countryCode") ?? ""),
+      status: String(formData.get("status") ?? ""),
+      actor: session.email,
+    });
+    saved = `${row.name}: ${LAUNCH_STATUS_LABELS[row.status]}`;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save the launch status.";
+    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}#launch-countries`);
+  }
+  revalidatePath("/admin/payment-settings");
+  redirect(`/admin/payment-settings?section=routes&saved=${encodeURIComponent(saved)}#launch-countries`);
+}

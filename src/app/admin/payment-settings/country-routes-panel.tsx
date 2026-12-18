@@ -30,6 +30,7 @@ import { decidePaymentRoute } from "@/lib/payment-route";
 import { loadPayoutFallbackCurrency } from "@/lib/payout-readiness";
 import { loadGatewayFacts } from "@/lib/payment-flow-facts";
 import { chainMissing, PAYMENT_FLOW_LABELS, PAYMENT_FLOWS } from "@/lib/payment-flows";
+import { LaunchCountriesPanel } from "@/app/admin/payment-settings/launch-countries-panel";
 import { BLOCKED_GROUP_NAME, isBlockedGroupName, pickGateway, recentBlockedPayments } from "@/lib/payment-gateway-resolver";
 import { getDefaultBackupGateway, listProviders } from "@/lib/providers";
 import { loadRouteReadinessContext, routeMissing } from "@/lib/route-readiness";
@@ -185,6 +186,8 @@ export async function CountryRoutesPanel({
           Saved {params.saved}.
         </p>
       ) : null}
+
+      <LaunchCountriesPanel />
 
       <section id="default-gateway" className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
         <h3 className="font-display text-lg font-bold text-indigo">Default gateway</h3>
