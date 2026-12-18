@@ -24,6 +24,7 @@ import {
   removeKycRequirement,
   reviewDocumentKyc,
 } from "@/lib/kyc-document";
+import { saveSmileIdConfig, setKycVendorCountry } from "@/lib/kyc-vendors";
 
 function revalidateKycSurfaces() {
   revalidatePath("/admin/kyc");
@@ -366,4 +367,73 @@ export async function actionRescreenBusinessVerification(formData: FormData) {
   await screenBusinessVerification(String(formData.get("id") ?? ""));
   revalidateKycSurfaces();
   redirect("/admin/kyc?saved=business-rescreened#business-verification");
+}
+
+/** Smile ID keys and options. Keys are gateway secrets, so this needs the gateways permission too. */
+export async function actionSaveSmileIdConfig(formData: FormData) {
+  const session = await requireAdminAction("kyc.review");
+  if (!hasPermission(session, "gateways.edit")) {
+    redirect("/admin/kyc?error=Saving%20Smile%20ID%20keys%20needs%20the%20payment%20gateways%20permission.#kyc-vendors");
+  }
+  const input = {
+    enabled: formData.get("enabled") === "on",
+    partnerId: String(formData.get("partnerId") ?? ""),
+    apiKey: String(formData.get("apiKey") ?? ""),
+    environment: String(formData.get("environment") ?? "sandbox"),
+    scriptUrl: String(formData.get("scriptUrl") ?? ""),
+    partnerName: String(formData.get("partnerName") ?? ""),
+    defaultProduct: String(formData.get("defaultProduct") ?? ""),
+  };
+  try {
+    await saveSmileIdConfig(input);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save Smile ID.";
+    redirect(`/admin/kyc?error=${encodeURIComponent(message)}#kyc-vendors`);
+  }
+  await prisma.auditLog
+    .create({
+      data: {
+        actor: session.email,
+        action: "kyc.vendor_settings",
+        objectType: "IntegrationProvider",
+        objectId: "kyc:smile_id",
+        after: {
+          enabled: input.enabled,
+          partnerId: input.partnerId.trim(),
+          apiKeyChanged: Boolean(input.apiKey.trim()),
+          environment: input.environment === "live" ? "live" : "sandbox",
+          defaultProduct: input.defaultProduct,
+        },
+      },
+    })
+    .catch(() => undefined);
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=smile-id#kyc-vendors");
+}
+
+/** Set or clear the fallback ID-check vendor for one country. */
+export async function actionSetKycVendorCountry(formData: FormData) {
+  const session = await requireAdminAction("kyc.review");
+  const countryCode = String(formData.get("countryCode") ?? "");
+  const vendor = String(formData.get("vendor") ?? "");
+  const product = String(formData.get("product") ?? "");
+  try {
+    await setKycVendorCountry({ countryCode, vendor, product, actor: session.email });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save the country.";
+    redirect(`/admin/kyc?error=${encodeURIComponent(message)}#kyc-vendors`);
+  }
+  await prisma.auditLog
+    .create({
+      data: {
+        actor: session.email,
+        action: "kyc.vendor_country",
+        objectType: "KycVendorCountry",
+        objectId: countryCode.trim().toUpperCase(),
+        after: { vendor: vendor || null, product },
+      },
+    })
+    .catch(() => undefined);
+  revalidateKycSurfaces();
+  redirect("/admin/kyc?saved=vendor-country#kyc-vendors");
 }

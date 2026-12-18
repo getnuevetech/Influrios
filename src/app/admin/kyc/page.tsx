@@ -18,6 +18,7 @@ import {
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { BusinessVerificationPanel } from "@/app/admin/kyc/business-verification-panel";
+import { KycVendorsPanel } from "@/app/admin/kyc/kyc-vendors-panel";
 import { hasPermission } from "@/lib/admin-auth";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { kycDetailsRecord, listKycRequirements } from "@/lib/kyc-document";
@@ -97,6 +98,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
         : `In progress · last update ${submission.updatedAt.toISOString().slice(0, 10)}`;
   const routeRows = [...routes.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const gatewayCountries = routeRows.filter(([, route]) => route.type === "gateway").length;
+  const vendorCountries = routeRows.filter(([, route]) => route.type === "vendor").length;
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -123,7 +125,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
 
       <AdminCollapse
         title="KYC by country"
-        subtitle={`${gatewayCountries} by gateway · ${routeRows.length - gatewayCountries} by document upload`}
+        subtitle={`${gatewayCountries} by gateway · ${vendorCountries} by ID-check vendor · ${routeRows.length - gatewayCountries - vendorCountries} by document upload`}
         defaultOpen
       >
         {routeRows.length === 0 ? (
@@ -144,7 +146,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
                   <tr key={code} className="border-t border-[#f0f3fa] align-top">
                     <td className="py-2 pr-4 font-semibold text-indigo">{corridorCountryByCode(code)?.name ?? code}</td>
                     <td className="py-2 pr-4">{route.countryGateway ?? "None"}</td>
-                    <td className="py-2 pr-4">{route.type === "gateway" ? `By ${route.gatewayName}` : "Document upload"}</td>
+                    <td className="py-2 pr-4">{route.type === "gateway" ? `By ${route.gatewayName}` : route.type === "vendor" ? `By ${route.vendor?.vendorName ?? "ID-check vendor"}` : "Document upload"}</td>
                     <td className="py-2 text-muted">{route.reason}</td>
                   </tr>
                 ))}
@@ -153,6 +155,8 @@ export default async function AdminKycPage({ searchParams }: Props) {
           </div>
         )}
       </AdminCollapse>
+
+      <KycVendorsPanel canManage={canManage} canEditKeys={hasPermission(session, "gateways.edit")} countryOptions={countryOptions} />
 
       <AdminCollapse
         title="KYC by Document Upload"

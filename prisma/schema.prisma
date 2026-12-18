@@ -503,7 +503,7 @@ model CreatorKycSubmission {
   creatorSlug          String               @unique
   creatorId            String?
   countryCode          String               @default("")
-  /// gateway | government_id
+  /// gateway | government_id | vendor (an ID-check vendor such as Smile ID, used when the gateway cannot check)
   kycModel             String
   gatewayProviderId    String?
   /// Identity session opened with the selected gateway. Blank until that provider returns one.
@@ -523,6 +523,10 @@ model CreatorKycSubmission {
   sanctionsStatus      String               @default("not_screened")
   sanctionsCheckedAt   DateTime?
   sanctionsMatchesJson Json?
+  /// Who passed the ID check: stripe | kora | smile_id | didit | admin. Blank until verified.
+  verifiedByProvider   String               @default("")
+  /// When the verified ID document expires, if the checker returned it. A past date clears the ID pass.
+  identityExpiresAt    DateTime?
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
   documents            CreatorKycDocument[]
@@ -4397,4 +4401,16 @@ model CountryPrice {
 
   @@unique([countryCode, productKey, period])
   @@index([productKey])
+}
+
+/// The ID-check vendor used in a country when its payment gateway cannot check identity there.
+/// A country with no row uses manual document upload.
+model KycVendorCountry {
+  countryCode String   @id
+  /// smile_id | didit
+  vendor      String
+  /// The vendor's check to run, e.g. Smile ID doc_verification or biometric_kyc. Blank: the vendor's default.
+  product     String   @default("")
+  updatedBy   String   @default("")
+  updatedAt   DateTime @updatedAt
 }
