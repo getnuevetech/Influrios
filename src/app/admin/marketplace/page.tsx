@@ -179,7 +179,7 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
         <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Marketplace ledger</h1>
         <p className="mt-2">
           <Link href="/admin/marketplace/settings" className="text-sm font-semibold text-violet hover:underline">
-            Provider, jurisdictions, rates, and templates →
+            Marketplace settings: provider, country deal rules, rates and templates →
           </Link>
         </p>
         <div className="mt-4 rounded-2xl border border-[#E4EBFF] bg-white p-4">
