@@ -79,7 +79,7 @@ export default async function VerificationPage({
       stripeConnectReady: connectReady,
       providerReady: Boolean(airwallexConfig),
       hasStripeConnectAccount: Boolean(gatewayAccount(accounts, "stripe")),
-      hasProviderAccount: Boolean(gatewayAccount(accounts, "airwallex")),
+      hasProviderAccount: Boolean(gatewayAccount(accounts, "airwallex") || gatewayAccount(accounts, "kora")),
     }).catch(() => null);
     const railGateway = rail?.rail === "stripe" ? "stripe" : rail?.rail === "provider" ? normalizeGateway(rail.collectionProviderCode) : "";
     // Without a route for the country, still show an account the influencer already opened.
@@ -88,7 +88,7 @@ export default async function VerificationPage({
     payout = {
       gateway,
       gatewayName: gatewayName(gateway),
-      setupHref: gateway === "airwallex" ? "/creator/earnings/airwallex" : "/creator/earnings#payouts",
+      setupHref: gateway === "airwallex" ? "/creator/earnings/airwallex" : gateway === "kora" ? "/creator/earnings/kora" : "/creator/earnings#payouts",
       // Stripe collects the bank inside its own onboarding.
       bankInsideAccount: gateway === "stripe",
       account: linked ? { status: linked.status, beneficiaryId: linked.beneficiaryId ?? "", nameCheck: linked.nameCheck ?? "unchecked" } : null,
