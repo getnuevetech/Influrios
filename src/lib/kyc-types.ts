@@ -12,6 +12,12 @@ export const KYC_TYPES = [
     detail:
       "The creator uploads the configured identity documents and enters the required details (ID numbers, address, date of birth, and so on).",
   },
+  {
+    code: "vendor",
+    label: "KYC by ID-check vendor",
+    detail:
+      "Where the gateway cannot check identity, the creator completes an ID check with the vendor admin chose for the country (for example Smile ID): an ID photo and a live selfie.",
+  },
 ] as const;
 
 export type KycTypeCode = (typeof KYC_TYPES)[number]["code"];

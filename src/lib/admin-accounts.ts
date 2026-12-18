@@ -518,7 +518,7 @@ export async function loadAccountTable(filters: AccountListFilters): Promise<{
       creatorSlug: user.creator?.slug ?? null,
       identityVerified: user.creator?.identityVerified ?? null,
       kycSubmissionStatus: kycHit
-        ? `${kycHit.status} · ${kycHit.kycModel === "government_id" ? "document" : "gateway"}`
+        ? `${kycHit.status} · ${kycHit.kycModel === "government_id" ? "document" : kycHit.kycModel === "vendor" ? "ID-check vendor" : "gateway"}`
         : null,
       avatarUrl: user.creator?.avatarUrl ?? null,
       coverUrl: user.creator?.coverUrl ?? null,

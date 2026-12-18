@@ -6,6 +6,7 @@
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
 import type { KycTypeCode } from "@/lib/kyc-types";
+import { readyKycVendorsByCountry, type KycVendorChoice } from "@/lib/kyc-vendors";
 import { connectedIdentityGateways, gatewayKycCoverage, paymentRoutes } from "@/lib/providers";
 
 export type KycRoute = {
@@ -15,6 +16,8 @@ export type KycRoute = {
   gatewayName: string | null;
   /** The country's payment gateway, whether or not it runs the check. */
   countryGateway: string | null;
+  /** The fallback ID-check vendor when type is "vendor". */
+  vendor?: KycVendorChoice | null;
   reason: string;
 };
 
@@ -29,12 +32,26 @@ export function chooseKycRoute(input: {
   gatewayName?: string | null;
   /** Gateways whose identity check admin has switched on (overrides the built-in connected flag). */
   connectedGateways?: readonly string[];
+  /** The fallback ID-check vendor admin chose for this country, when it is switched on and set up. */
+  fallbackVendor?: KycVendorChoice | null;
 }): KycRoute {
   const country = (input.countryCode ?? "").trim().toUpperCase();
   const gateway = (input.gatewayCode ?? "").trim().toLowerCase() || null;
   const coverage = gatewayKycCoverage(gateway);
   const name = coverage?.name ?? input.gatewayName ?? gateway;
-  const upload = (reason: string): KycRoute => ({ type: "government_id", gateway: null, gatewayName: null, countryGateway: gateway, reason });
+  const fallback = input.fallbackVendor ?? null;
+  // Where the gateway cannot check identity, the country's ID-check vendor does; without one, document upload.
+  const upload = (reason: string): KycRoute =>
+    fallback && country
+      ? {
+          type: "vendor",
+          gateway: null,
+          gatewayName: null,
+          countryGateway: gateway,
+          vendor: fallback,
+          reason: `${reason.replace(/, so KYC is by document upload\.$/, "")}, so ${fallback.vendorName} checks your ID.`,
+        }
+      : { type: "government_id", gateway: null, gatewayName: null, countryGateway: gateway, reason };
   if (!country) return upload("The country is not known yet, so KYC is by document upload.");
   if (!gateway) return upload(`${countryName(country)} has no payment gateway set, so KYC is by document upload.`);
   if (!coverage || !coverage.countries.includes(country)) {
@@ -56,18 +73,38 @@ export function chooseKycRoute(input: {
 export async function resolveKycRoute(countryCode: string | null | undefined): Promise<KycRoute> {
   const code = (countryCode ?? "").trim().toUpperCase() || null;
   if (!code) return chooseKycRoute({ countryCode: null, gatewayCode: null });
-  const [routes, connected] = await Promise.all([paymentRoutes().catch(() => []), connectedIdentityGateways().catch(() => [] as string[])]);
+  const [routes, connected, vendors] = await Promise.all([
+    paymentRoutes().catch(() => []),
+    connectedIdentityGateways().catch(() => [] as string[]),
+    readyKycVendorsByCountry().catch(() => new Map<string, KycVendorChoice>()),
+  ]);
   const route = routes.find((row) => row.countryCode === code) ?? null;
-  return chooseKycRoute({ countryCode: code, gatewayCode: route?.providerCode ?? null, gatewayName: route?.providerName ?? null, connectedGateways: connected });
+  return chooseKycRoute({
+    countryCode: code,
+    gatewayCode: route?.providerCode ?? null,
+    gatewayName: route?.providerName ?? null,
+    connectedGateways: connected,
+    fallbackVendor: vendors.get(code) ?? null,
+  });
 }
 
 /** KYC routes for every routed country at once (admin lists). */
 export async function kycRoutesByCountry(): Promise<Map<string, KycRoute>> {
-  const [routes, connected] = await Promise.all([paymentRoutes().catch(() => []), connectedIdentityGateways().catch(() => [] as string[])]);
+  const [routes, connected, vendors] = await Promise.all([
+    paymentRoutes().catch(() => []),
+    connectedIdentityGateways().catch(() => [] as string[]),
+    readyKycVendorsByCountry().catch(() => new Map<string, KycVendorChoice>()),
+  ]);
   return new Map(
     routes.map((row) => [
       row.countryCode,
-      chooseKycRoute({ countryCode: row.countryCode, gatewayCode: row.providerCode, gatewayName: row.providerName, connectedGateways: connected }),
+      chooseKycRoute({
+        countryCode: row.countryCode,
+        gatewayCode: row.providerCode,
+        gatewayName: row.providerName,
+        connectedGateways: connected,
+        fallbackVendor: vendors.get(row.countryCode) ?? null,
+      }),
     ]),
   );
 }

@@ -9,6 +9,7 @@ import { kycDetailsRecord, listKycRequirements } from "@/lib/kyc-document";
 import { resolveKycRoute, type KycRoute } from "@/lib/kyc-routing";
 import { kycTypeByCode } from "@/lib/kyc-types";
 import { redirect } from "next/navigation";
+import { VendorKycLauncher } from "@/app/dashboard/kyc/vendor-kyc-launcher";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Identity KYC" };
@@ -154,6 +155,28 @@ export default async function DashboardKycPage({ searchParams }: Props) {
               </Link>
             </>
           )}
+        </article>
+      ) : kyc.code === "vendor" ? (
+        <article className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
+          <h2 className="font-display text-lg font-bold text-indigo">ID check by {route?.vendor?.vendorName ?? "our ID-check partner"}</h2>
+          <p className="mt-2 text-sm text-muted">
+            {route?.vendor?.vendorName ?? "Our ID-check partner"} asks for a photo of your ID and a live selfie on its own
+            secure screen. Influrios does not store these photos. Your KYC is marked complete when the check passes.
+          </p>
+          {submission?.kycModel === "vendor" && submission.status === "pending_gateway" ? (
+            <p className="mt-3 rounded-lg bg-[#F5F7FF] p-3 text-sm text-indigo">
+              Your last check is still in progress. If you closed the screen before finishing, start it again.
+            </p>
+          ) : null}
+          {submission?.kycModel === "vendor" && submission.status === "rejected" && submission.rejectionReason ? (
+            <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              <span className="font-semibold">The last check did not pass:</span> {submission.rejectionReason}
+            </p>
+          ) : null}
+          <VendorKycLauncher
+            vendorName={route?.vendor?.vendorName ?? "Our ID-check partner"}
+            label={submission?.kycModel === "vendor" ? "Start the ID check again" : "Start ID check"}
+          />
         </article>
       ) : kyc.code === "government_id" ? (
         <article className="rounded-2xl border border-[#E4EBFF] bg-white p-4">

@@ -150,6 +150,30 @@ function identityStep(input: {
     };
   }
 
+  if (input.kycType === "vendor") {
+    if (input.kycSubmission === "pending_gateway") {
+      return {
+        id: "identity",
+        label: "Verify your identity",
+        detail: "Your ID check is in progress. If you closed it before finishing, start it again.",
+        done: false,
+        pending: true,
+        action: { kind: "link", href: "/dashboard/kyc", label: "View identity status" },
+      };
+    }
+    return {
+      id: "identity",
+      label: "Verify your identity",
+      detail:
+        input.kycSubmission === "rejected"
+          ? "Your last ID check did not pass. Start it again to continue."
+          : "Take a photo of your ID and a live selfie to get paid.",
+      done: false,
+      pending: false,
+      action: { kind: "link", href: "/dashboard/kyc", label: "Start ID check" },
+    };
+  }
+
   // gateway KYC
   if (input.kycSubmission === "pending_gateway") {
     return {
