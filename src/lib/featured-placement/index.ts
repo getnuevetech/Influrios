@@ -151,7 +151,8 @@ export type FeaturedOffer = {
   settings: FeaturedSettings;
   slug: string;
   canBuy: boolean;
-  packages: (FeaturedPackage & { startsAt: Date; startsNow: boolean })[];
+  /** totalCents is what this buyer pays (Pricing table: extras, tax and fees for their country); estimate is in their currency. */
+  packages: (FeaturedPackage & { startsAt: Date; startsNow: boolean; totalCents: number; estimate: string | null })[];
   current: { startsAt: Date; endsAt: Date } | null;
   next: { startsAt: Date; endsAt: Date } | null;
   freeAllowance: number;
@@ -180,14 +181,21 @@ export async function featuredOfferFor(userId: string, now = new Date()): Promis
   const plan = normalizePlanCode(creator.planTier) ?? "STARTER";
   const canBuy = planCanBuy(settings.buyerPlans, plan);
   const quote = (days: number) => nextStart({ now, days, slots: settings.maxSlots, runs, creatorSlug: creator.slug });
-  const packages = canBuy
-    ? settings.packages
-        .filter((pkg) => pkg.active)
-        .map((pkg) => {
-          const startsAt = quote(pkg.days);
-          return { ...pkg, startsAt, startsNow: startsAt.getTime() <= now.getTime() };
-        })
-    : [];
+  const active = canBuy ? settings.packages.filter((pkg) => pkg.active) : [];
+  const { buyerTaxCountry } = await import("@/lib/tax-settings");
+  const { oneOffPrice } = await import("@/lib/one-off-payments");
+  const { localEstimate, usdRates } = await import("@/lib/pricing/fx");
+  const buyerCountry = active.some((pkg) => pkg.priceCents > 0) ? await buyerTaxCountry(userId).catch(() => "") : "";
+  const rates = buyerCountry ? await usdRates().catch(() => null) : null;
+  const packages = await Promise.all(
+    active.map(async (pkg) => {
+      const startsAt = quote(pkg.days);
+      const priced = pkg.priceCents > 0 ? await oneOffPrice({ kind: "featured_placement", countryCode: buyerCountry, productPriceCents: pkg.priceCents, packageId: pkg.id }).catch(() => null) : null;
+      const totalCents = priced && priced.ok ? priced.totalCents : pkg.priceCents;
+      const estimate = totalCents > 0 ? await localEstimate(totalCents, buyerCountry, rates).catch(() => null) : null;
+      return { ...pkg, startsAt, startsNow: startsAt.getTime() <= now.getTime(), totalCents, estimate };
+    }),
+  );
   const runsMine = mine.flatMap((row) => (row.startsAt && row.endsAt ? [{ startsAt: row.startsAt, endsAt: row.endsAt }] : []));
   const current = runsMine.find((row) => row.startsAt.getTime() <= now.getTime()) ?? null;
   const next = runsMine.find((row) => row.startsAt.getTime() > now.getTime()) ?? null;
@@ -260,23 +268,25 @@ export async function startFeaturedPurchase(input: {
   if (!pkg) return { ok: false, error: "That package is no longer offered. Nothing was charged." };
   const creator = await creatorFor(input.userId);
   if (!creator) return { ok: false, error: "Publish your influencer card first." };
-  // Tax by the buyer's country: the Featured placement rate, else that country's Others rate, else none.
-  const { oneOffTax } = await import("@/lib/one-off-payments");
+  // The full price by the buyer's country, from the Pricing table: base, named extras, tax (the Featured placement
+  // rate, else that country's Others rate, else none) and the passed-on fee of the country's gateway.
+  const { oneOffPrice, priceLinesText } = await import("@/lib/one-off-payments");
   const { buyerTaxCountry } = await import("@/lib/tax-settings");
   const taxCountry = await buyerTaxCountry(input.userId).catch(() => "");
-  const tax = await oneOffTax({ kind: "featured_placement", countryCode: taxCountry, baseCents: pkg.priceCents, currency: FEATURED_CURRENCY });
-  if (!tax.ok) return { ok: false, error: tax.error };
+  const price = pkg.priceCents === 0 ? null : await oneOffPrice({ kind: "featured_placement", countryCode: taxCountry, productPriceCents: pkg.priceCents, packageId: pkg.id });
+  if (price && !price.ok) return { ok: false, error: price.error };
+  const priced = price && price.ok ? price : null;
   // Only the checkout opened last can be paid; older unpaid ones are closed.
   await prisma.featuredPlacement.updateMany({ where: { userId: input.userId, status: "pending" }, data: { status: "cancelled" } });
   const row = await prisma.featuredPlacement.create({
-    data: { creatorSlug: creator.slug, userId: input.userId, source: "purchase", packageId: pkg.id, packageName: pkg.name, days: pkg.days, amountCents: pkg.priceCents, taxCents: tax.taxCents, currency: FEATURED_CURRENCY },
+    data: { creatorSlug: creator.slug, userId: input.userId, source: "purchase", packageId: pkg.id, packageName: pkg.name, days: pkg.days, amountCents: priced?.baseCents ?? 0, taxCents: priced?.taxCents ?? 0, extraCents: priced?.extraCents ?? 0, feeCents: priced?.feeCents ?? 0, priceQuote: priced ? (JSON.parse(JSON.stringify({ lines: priced.lines, elements: priced.quote.elements })) as Prisma.InputJsonValue) : undefined, currency: FEATURED_CURRENCY },
   });
-  const totalCents = pkg.priceCents + tax.taxCents;
-  if (pkg.priceCents === 0) {
+  const totalCents = priced?.totalCents ?? 0;
+  if (!priced) {
     const confirmed = await confirmFeaturedPayment({ placementId: row.id, gateway: "none", paymentRef: `free_${row.id}`, amountCents: 0, currency: FEATURED_CURRENCY });
     return confirmed.ok ? { ok: true, url: `${input.returnUrl}?featured=started` } : { ok: false, error: confirmed.error };
   }
-  const title = `Influrios featured placement: ${pkg.name}${tax.taxCents > 0 ? ` (incl. ${(tax.taxCents / 100).toFixed(2)} ${FEATURED_CURRENCY} tax)` : ""}`;
+  const title = `Influrios featured placement: ${pkg.name} (${priceLinesText(priced.lines)})`.slice(0, 250);
   const successUrl = `${input.returnUrl}?featured=paid`;
   let opened: Opened;
   if (input.open) {
@@ -307,7 +317,7 @@ export async function startFeaturedPurchase(input: {
     return { ok: false, error: opened.error };
   }
   await prisma.featuredPlacement.update({ where: { id: row.id }, data: { gateway: opened.gateway, paymentRef: opened.ref } });
-  await audit(input.userId, "featured_purchase_started", row.id, { creatorSlug: creator.slug, packageId: pkg.id, amountCents: pkg.priceCents, taxCents: tax.taxCents, gateway: opened.gateway });
+  await audit(input.userId, "featured_purchase_started", row.id, { creatorSlug: creator.slug, packageId: pkg.id, amountCents: priced.baseCents, extraCents: priced.extraCents, feeCents: priced.feeCents, taxCents: priced.taxCents, lines: priced.lines, gateway: opened.gateway });
   return { ok: true, url: opened.url };
 }
 
@@ -332,7 +342,7 @@ export async function confirmFeaturedPayment(input: {
     if (!row) return { ok: false as const, error: "Featured placement not found." };
     if (row.status === "scheduled" || row.status === "refunded") return { ok: true as const, duplicate: true, row };
     if (row.status !== "pending") return { ok: false as const, error: "This checkout was closed; the payment is kept for a refund.", row };
-    if (input.amountCents < row.amountCents + row.taxCents || (row.amountCents > 0 && input.currency.toUpperCase() !== row.currency.toUpperCase())) {
+    if (input.amountCents < row.amountCents + row.extraCents + row.taxCents + row.feeCents || (row.amountCents > 0 && input.currency.toUpperCase() !== row.currency.toUpperCase())) {
       return { ok: false as const, error: "The payment is less than the package price; nothing was booked.", row };
     }
     const booked = await bookRun(tx, { creatorSlug: row.creatorSlug, days: row.days, now, slots: settings.maxSlots });
@@ -359,7 +369,7 @@ export async function confirmFeaturedPayment(input: {
     await audit(input.gateway, "featured_paid", row.id, { creatorSlug: row.creatorSlug, startsAt: row.startsAt, endsAt: row.endsAt, amountCents: row.amountCents });
     if (row.amountCents > 0 && row.gateway !== "none") {
       const { moveOneOffFee } = await import("@/lib/one-off-payments");
-      await moveOneOffFee({ gateway: row.gateway, kind: "featured_placement", id: row.id, amountCents: row.amountCents, taxCents: row.taxCents, currency: row.currency, chargeId: row.paymentId || undefined }).catch(() => undefined);
+      await moveOneOffFee({ gateway: row.gateway, kind: "featured_placement", id: row.id, amountCents: row.amountCents + row.extraCents, taxCents: row.taxCents, currency: row.currency, chargeId: row.paymentId || undefined }).catch(() => undefined);
     }
     if (row.userId) {
       const { syncAccountNotices } = await import("@/lib/account-notices");
@@ -378,7 +388,7 @@ export async function confirmFeaturedCheckout(placementId: string) {
   const { readOrderCheckout } = await import("@/lib/providers");
   const read = await readOrderCheckout(row.gateway, {
     ref: row.paymentRef,
-    amountCents: row.amountCents + row.taxCents,
+    amountCents: row.amountCents + row.extraCents + row.taxCents + row.feeCents,
     currency: row.currency,
     captureKey: `featcap_${row.id}`,
     orderKey: "placementId",

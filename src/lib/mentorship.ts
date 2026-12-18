@@ -4,6 +4,7 @@
  * mix into the Collaboration account unless explicitly enabled.
  */
 import { getCollabControlPlane, mentorshipEligibilityOk } from "@/lib/collab-control-plane";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { productSwitch } from "@/lib/product-switches";
 import { computePayoutReadiness } from "@/lib/payout-readiness";
@@ -149,7 +150,7 @@ export async function confirmMentorshipPayment(input: {
   });
   // The fee moves to Operations and the tax to Tax; if they can't yet, they stay listed as owing on Payment settings.
   const { moveOneOffFee } = await import("@/lib/one-off-payments");
-  await moveOneOffFee({ gateway: input.provider, kind: "mentorship", id: row.id, amountCents: row.amountCents, taxCents: row.taxCents, currency: "USD" }).catch(
+  await moveOneOffFee({ gateway: input.provider, kind: "mentorship", id: row.id, amountCents: row.amountCents + row.extraCents, taxCents: row.taxCents, currency: "USD" }).catch(
     () => undefined,
   );
   return { ok: true as const, duplicate: false };
@@ -170,9 +171,10 @@ async function airwallexMentorshipCredentials() {
 
 async function openPaidMentorshipCheckout(input: {
   requestId: string;
-  /** Tax included. */
+  /** Everything the buyer pays: base, extras, tax and the passed-on fee. */
   amountCents: number;
-  taxCents?: number;
+  /** The lines the buyer sees, for the checkout item name. */
+  linesText?: string;
   customerEmail?: string;
   userId?: string;
   countryCode?: string | null;
@@ -198,7 +200,7 @@ async function openPaidMentorshipCheckout(input: {
       secret: creds.secret,
       mode: creds.mode,
       amountCents: input.amountCents,
-      name: `Influrios mentorship session${input.taxCents ? ` (incl. ${(input.taxCents / 100).toFixed(2)} USD tax)` : ""}`,
+      name: `Influrios mentorship session${input.linesText ? ` (${input.linesText})` : ""}`.slice(0, 250),
       successUrl,
       cancelUrl,
       customerEmail: input.customerEmail,
@@ -221,7 +223,7 @@ async function openPaidMentorshipCheckout(input: {
       amountCents: input.amountCents,
       currency: "USD",
       countryCode: input.countryCode,
-      title: `Influrios mentorship session${input.taxCents ? ` (incl. ${(input.taxCents / 100).toFixed(2)} USD tax)` : ""}`,
+      title: `Influrios mentorship session${input.linesText ? ` (${input.linesText})` : ""}`.slice(0, 250),
       email: input.customerEmail,
       redirectUrl: successUrl,
     });
@@ -457,17 +459,18 @@ export async function requestMentorship(input: {
   const mentee = paid
     ? await prisma.creator.findUnique({ where: { id: input.menteeCreatorId }, select: { locationCountry: true, userId: true } }).catch(() => null)
     : null;
-  // Tax by the buyer's country: the Paid mentorship rate, else that country's Others rate, else none.
-  let taxCents = 0;
-  let sessionCents = 0;
+  // The full price by the buyer's country, from the Pricing table: base, named extras, tax (the Paid mentorship
+  // rate, else that country's Others rate, else none) and the passed-on fee of the country's gateway.
+  let price: Extract<Awaited<ReturnType<typeof import("@/lib/one-off-payments").oneOffPrice>>, { ok: true }> | null = null;
+  let linesText = "";
   if (paid) {
-    const { oneOffTax } = await import("@/lib/one-off-payments");
+    const { oneOffPrice, priceLinesText } = await import("@/lib/one-off-payments");
     const { buyerTaxCountry } = await import("@/lib/tax-settings");
     const country = await buyerTaxCountry(mentee?.userId ?? input.userId).catch(() => "");
-    sessionCents = await mentorshipSessionCents(country);
-    const tax = await oneOffTax({ kind: "mentorship", countryCode: country, baseCents: sessionCents, currency: "USD" });
-    if (!tax.ok) return { ok: false as const, error: tax.error };
-    taxCents = tax.taxCents;
+    const quoted = await oneOffPrice({ kind: "mentorship", countryCode: country, productPriceCents: MENTORSHIP_SESSION_CENTS });
+    if (!quoted.ok) return { ok: false as const, error: quoted.error };
+    price = quoted;
+    linesText = priceLinesText(quoted.lines);
   }
   const row = await prisma.mentorshipRequest.create({
     data: {
@@ -477,16 +480,19 @@ export async function requestMentorship(input: {
       paidRequested: paid,
       status: "pending",
       paymentStatus: "unpaid",
-      amountCents: paid ? sessionCents : 0,
-      taxCents,
+      amountCents: price?.baseCents ?? 0,
+      taxCents: price?.taxCents ?? 0,
+      extraCents: price?.extraCents ?? 0,
+      feeCents: price?.feeCents ?? 0,
+      priceQuote: price ? (JSON.parse(JSON.stringify({ lines: price.lines, elements: price.quote.elements })) as Prisma.InputJsonValue) : undefined,
     },
   });
   if (!paid) return { ok: true as const, request: row, usesCollaborationHolding: false as const, checkoutUrl: null };
   const { resolveCountry } = await import("@/lib/countries");
   const opened = await openPaidMentorshipCheckout({
     requestId: row.id,
-    amountCents: sessionCents + taxCents,
-    taxCents,
+    amountCents: price?.totalCents ?? 0,
+    linesText,
     customerEmail: input.customerEmail,
     userId: input.userId,
     countryCode: mentee?.locationCountry ? resolveCountry(mentee.locationCountry)?.code ?? null : null,

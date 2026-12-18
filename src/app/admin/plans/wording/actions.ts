@@ -27,7 +27,7 @@ async function save(area: WordingArea, formData: FormData, actor: string) {
 export async function actionSavePlanWording(formData: FormData) {
   const session = await requireAdminAction("plans.edit");
   const requested = String(formData.get("area") ?? "");
-  const area = requested === "limits" ? "limits" : requested === "fees" ? "fees" : "plans";
+  const area = requested === "limits" ? "limits" : requested === "fees" ? "fees" : requested === "pricing" ? "pricing" : "plans";
   await save(area, formData, session.email);
 }
 

@@ -34,6 +34,8 @@ type StripeObject = {
     ownerKey?: string;
     placementId?: string;
     taxCents?: string;
+    extraCents?: string;
+    feeCents?: string;
   } | null;
   subscription?: string | { id?: string } | null;
   status?: string | null;
@@ -336,6 +338,8 @@ export async function POST(req: NextRequest) {
         userId: object.metadata.userId?.trim() ?? "",
         amountCents: object.amount_total ?? 0,
         taxCents: Number(object.metadata.taxCents ?? 0) || 0,
+        extraCents: Number(object.metadata.extraCents ?? 0) || 0,
+        feeCents: Number(object.metadata.feeCents ?? 0) || 0,
         currency: object.currency ?? "usd",
         paid: object.payment_status === "paid",
       });
