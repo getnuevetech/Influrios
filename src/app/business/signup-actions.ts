@@ -44,6 +44,12 @@ export async function actionRegisterBusiness(formData: FormData) {
   if (!country) back("Country is required.");
   const knownCountry = resolveCountry(country);
   if (!knownCountry) back("Choose the country from the list.");
+  // A business in a country Influrios is not in yet joins the waitlist instead.
+  const { launchStatusOf } = await import("@/lib/launch-countries");
+  if (knownCountry && (await launchStatusOf(knownCountry.code)) === "off") {
+    const { notAvailableHref } = await import("@/lib/visitor-country");
+    redirect(notAvailableHref("/business", knownCountry.code));
+  }
   if (password !== confirmPassword) back("Passwords do not match.");
 
   const headerStore = await headers();

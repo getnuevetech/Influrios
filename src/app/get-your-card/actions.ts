@@ -152,6 +152,8 @@ export async function actionReturnSignIn(formData: FormData) {
 /** "Finish signup": opens the existing signup flow, prefilled from the temporary Card. */
 export async function actionFinishSignup() {
   const page = await actionLandingPath("card");
+  // Visitors from a country Influrios is not in yet join the waitlist instead of signing up.
+  await (await import("@/lib/visitor-country")).redirectIfSignupClosed(page);
   const account = await currentMarketingAccount();
   if (!account) back(page, { step: "return" });
   let draftId = "";

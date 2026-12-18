@@ -9,6 +9,7 @@ import { freshExamplePortrait, listExampleCardPortraits } from "@/lib/example-po
 import { demoCreators } from "@/lib/presentation-demo";
 import { currentLegalDocument } from "@/lib/legal";
 import { getSiteConfig } from "@/lib/site-config";
+import { redirectIfSignupClosed } from "@/lib/visitor-country";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Create account" };
@@ -21,6 +22,9 @@ export default async function SignupPage({ searchParams }: Props) {
   const params = await searchParams;
   const business = params.role?.toLowerCase() === "business";
   const next = safeNextPath(params.next, business ? "/business/home" : "/creator?welcome=1");
+  // Visitors from a country Influrios is not in yet join the waitlist instead.
+  const here = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0] !== "error"));
+  await redirectIfSignupClosed(here.size ? `/signup?${here.toString()}` : "/signup");
   const policy = await getSiteConfig();
   const [terms, privacy, portraits] = await Promise.all([
     currentLegalDocument("terms-of-service").catch(() => null),

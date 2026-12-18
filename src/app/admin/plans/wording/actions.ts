@@ -34,7 +34,8 @@ export async function actionSavePlanWording(formData: FormData) {
 /** Landing page lines show the marketing temporary-account days, so they follow Marketing. */
 export async function actionSaveMarketingWording(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
-  await save("marketing", formData, session.email);
+  // Country availability wording is visitor-facing marketing text too.
+  await save(String(formData.get("area") ?? "") === "availability" ? "availability" : "marketing", formData, session.email);
 }
 
 /** Featured placement lines show the package prices and days set with the influencer cards. */
