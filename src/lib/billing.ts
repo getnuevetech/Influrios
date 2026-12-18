@@ -901,7 +901,9 @@ export async function completeCheckout(sessionId: string, opts?: {
       sku: session.sku,
       userId: session.userId,
       creatorSlug: slug,
-      externalId: session.stripeSessionId || session.id,
+      // The Stripe subscription id, so plan changes and renewals can find it. The webhook keys the row
+      // the same way, so both paths land on one row.
+      externalId: confirmed.subscriptionId || session.stripeSessionId || session.id,
       billingInterval: session.billingInterval,
     });
   } catch (error) {
@@ -1029,3 +1031,28 @@ export async function markWebhookReceived() {
   });
 }
 
+
+type StripeRefRow = { id: string; provider: string; externalId: string };
+
+/**
+ * Older return-page confirmations saved the checkout session id (cs_) instead of the Stripe
+ * subscription id (sub_), so plan changes could not find the subscription. This swaps in the real id.
+ * When the webhook already saved a row under the sub_ id, that row is kept and the cs_ row is retired.
+ */
+export async function repairStripeSubscriptionRef<T extends StripeRefRow>(row: T): Promise<T> {
+  if (row.provider !== "stripe" || !row.externalId.startsWith("cs_")) return row;
+  const creds = await stripeCredentials();
+  if (!creds.ok) return row;
+  const { readCheckoutSubscriptionId } = await import("@/lib/stripe-admin");
+  const subscriptionId = await readCheckoutSubscriptionId(creds.secret, row.externalId);
+  if (!subscriptionId) return row;
+  const existing = await prisma.subscriptionState.findUnique({
+    where: { provider_externalId: { provider: "stripe", externalId: subscriptionId } },
+  });
+  if (existing) {
+    await prisma.subscriptionState.update({ where: { id: row.id }, data: { status: "replaced" } });
+    return existing as unknown as T;
+  }
+  await prisma.subscriptionState.update({ where: { id: row.id }, data: { externalId: subscriptionId } });
+  return { ...row, externalId: subscriptionId };
+}
