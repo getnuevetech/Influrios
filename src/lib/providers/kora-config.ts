@@ -15,6 +15,9 @@ export type KoraSettings = {
   environment: KoraEnvironment;
   /** Admin confirmed Kora Identity is approved and tested; only then does Kora run the ID check. */
   identityCheckOn: boolean;
+  /** Kora split rule references (Kora dashboard) for plan payments and one-off fees. Deals are never split. */
+  splitSubscription: string;
+  splitOneOff: string;
 };
 
 type KoraSource = {
@@ -24,6 +27,8 @@ type KoraSource = {
   webhookSecret?: string | null;
   baseUrl?: string | null;
   identityCheckOn?: boolean | null;
+  splitSubscription?: string | null;
+  splitOneOff?: string | null;
 };
 
 /** Settings only when the gateway is on and holds a valid secret key. */
@@ -39,6 +44,8 @@ export function koraSettingsFrom(row: KoraSource | null): KoraSettings | null {
     webhookSecret: (row.webhookSecret ?? "").trim() || secretKey,
     environment,
     identityCheckOn: Boolean(row.identityCheckOn),
+    splitSubscription: (row.splitSubscription ?? "").trim(),
+    splitOneOff: (row.splitOneOff ?? "").trim(),
   };
 }
 
@@ -57,5 +64,7 @@ export async function loadKoraConfig(): Promise<KoraSettings | null> {
     webhookSecret: row.webhookCipher ? decryptSecret(row.webhookCipher) : "",
     baseUrl: row.baseUrl,
     identityCheckOn: extra.identityCheckOn === "on",
+    splitSubscription: extra.splitSubscription,
+    splitOneOff: extra.splitOneOff,
   });
 }

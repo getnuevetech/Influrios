@@ -187,6 +187,10 @@ export type ProviderExtra = {
   identityCheckOn?: string;
   /** How subscriptions renew on this gateway: "gateway" (its own subscription service) or "pay_link". */
   subscriptionMode?: string;
+  /** Kora: split rule reference (set up on the Kora dashboard) applied to plan payments. */
+  splitSubscription?: string;
+  /** Kora: split rule reference applied to one-off fees (featured, mentorship, paired-collaboration fees). */
+  splitOneOff?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -211,6 +215,8 @@ export function readProviderExtra(extraJson: unknown): ProviderExtra {
     industryCategoryCode: extraString(raw, "industryCategoryCode"),
     identityCheckOn: extraString(raw, "identityCheckOn"),
     subscriptionMode: extraString(raw, "subscriptionMode"),
+    splitSubscription: extraString(raw, "splitSubscription"),
+    splitOneOff: extraString(raw, "splitOneOff"),
     integrationKey: extraString(raw, "integrationKey"),
     userId: extraString(raw, "userId"),
     oauthBaseUrl: extraString(raw, "oauthBaseUrl"),
@@ -241,6 +247,8 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
   if (patch.industryCategoryCode !== undefined) putExtraString(next, "industryCategoryCode", patch.industryCategoryCode);
   if (patch.identityCheckOn !== undefined) putExtraString(next, "identityCheckOn", patch.identityCheckOn);
   if (patch.subscriptionMode !== undefined) putExtraString(next, "subscriptionMode", patch.subscriptionMode);
+  if (patch.splitSubscription !== undefined) putExtraString(next, "splitSubscription", patch.splitSubscription);
+  if (patch.splitOneOff !== undefined) putExtraString(next, "splitOneOff", patch.splitOneOff);
   if (patch.integrationKey !== undefined) putExtraString(next, "integrationKey", patch.integrationKey);
   if (patch.userId !== undefined) putExtraString(next, "userId", patch.userId);
   if (patch.oauthBaseUrl !== undefined) putExtraString(next, "oauthBaseUrl", patch.oauthBaseUrl);
@@ -256,6 +264,8 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
     !next.industryCategoryCode &&
     !next.identityCheckOn &&
     !next.subscriptionMode &&
+    !next.splitSubscription &&
+    !next.splitOneOff &&
     !next.integrationKey &&
     !next.userId &&
     !next.oauthBaseUrl
@@ -581,6 +591,8 @@ export async function listProviders(kind: "ai" | "payment" | "signing" | "connec
       industryCategoryCode: extra.industryCategoryCode ?? "",
       identityCheckOn: extra.identityCheckOn === "on",
       subscriptionMode: subscriptionModeFor(row.code, extra),
+      splitSubscription: extra.splitSubscription ?? "",
+      splitOneOff: extra.splitOneOff ?? "",
       integrationKey: extra.integrationKey ?? "",
       userId: extra.userId ?? "",
       oauthBaseUrl: extra.oauthBaseUrl ?? "",
@@ -610,6 +622,8 @@ export async function saveProvider(input: {
   industryCategoryCode?: string;
   identityCheckOn?: boolean;
   subscriptionMode?: string;
+  splitSubscription?: string;
+  splitOneOff?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -666,6 +680,8 @@ export async function saveProvider(input: {
     ...(input.industryCategoryCode !== undefined ? { industryCategoryCode: input.industryCategoryCode.slice(0, 60) } : {}),
     ...(input.identityCheckOn !== undefined ? { identityCheckOn: input.identityCheckOn ? "on" : "" } : {}),
     ...(input.subscriptionMode !== undefined ? { subscriptionMode: input.subscriptionMode === "gateway" ? "gateway" : "pay_link" } : {}),
+    ...(input.splitSubscription !== undefined ? { splitSubscription: input.splitSubscription.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) } : {}),
+    ...(input.splitOneOff !== undefined ? { splitOneOff: input.splitOneOff.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) } : {}),
     ...(input.integrationKey !== undefined ? { integrationKey: input.integrationKey.slice(0, 120) } : {}),
     ...(input.userId !== undefined ? { userId: input.userId.slice(0, 120) } : {}),
     ...(input.oauthBaseUrl !== undefined ? { oauthBaseUrl: input.oauthBaseUrl.slice(0, 200) } : {}),
@@ -1133,15 +1149,17 @@ export async function gatewayTaxMover(gateway: string) {
   const code = gateway.trim().toLowerCase();
   if (code === "stripe") return (await import("@/lib/stripe-release")).moveTaxOnStripe;
   if (code === "airwallex") return (await import("@/lib/providers/airwallex-money")).moveTaxOnAirwallex;
+  if (code === "kora") return (await import("@/lib/providers/kora-refunds")).moveTaxOnKora;
   return null;
 }
 
 /** Gateways whose deal tax moves to their own Tax account (Stripe codes start with "stripe"). */
-export const TAX_TRANSFER_GATEWAYS = ["stripe", "airwallex"] as const;
+export const TAX_TRANSFER_GATEWAYS = ["stripe", "airwallex", "kora"] as const;
 
 /** Hourly: retry fee transfers to Operations on gateways that settle them asynchronously. */
 export async function sweepGatewayFees() {
   await (await import("@/lib/providers/airwallex-money")).sweepAirwallexFees();
+  await (await import("@/lib/providers/kora-payouts")).sweepKoraFees().catch(() => undefined);
 }
 
 export const SUBSCRIPTION_MODES = ["gateway", "pay_link"] as const;
