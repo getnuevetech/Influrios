@@ -160,10 +160,7 @@ export async function actionStartCheckout(formData: FormData) {
   if (!gate.ok) {
     const { countryByCode } = await import("@/lib/countries");
     const { wordingText } = await import("@/lib/wording/store");
-    const message =
-      gate.status === "soon"
-        ? await wordingText("availability.paymentsSoon", { country: countryByCode(address.country)?.name ?? address.country })
-        : gate.error;
+    const message = await wordingText("availability.paymentsSoon", { country: countryByCode(address.country)?.name ?? address.country });
     redirect(`${returnTo}?error=` + encodeURIComponent(message));
   }
   const tax = await subscriptionCheckoutContext(sku, address.country);

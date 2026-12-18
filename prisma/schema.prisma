@@ -210,7 +210,7 @@ model Country {
   enabled  Boolean @default(true)
   currency String
   locale   String  @default("en")
-  /// live (everything open) | soon (sign up, no payments yet) | off (waitlist only). No row: off.
+  /// Not read: a country is Live when its Country route is on with a gateway (src/lib/launch-countries.ts).
   launchStatus String @default("off")
 }
 

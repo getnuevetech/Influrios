@@ -121,7 +121,7 @@ export async function emailCountryWaitlist(input: { countryCode: string; actor: 
   const country = countryByCode(code);
   if (!code || !country) throw new Error("Choose a country.");
   const { launchStatusOf } = await import("@/lib/launch-countries");
-  if ((await launchStatusOf(code)) === "off") throw new Error(`${country.name} is Not available. Set it to Live or Coming soon first.`);
+  if ((await launchStatusOf(code)) === "off") throw new Error(`${country.name} is not live yet. Turn its route on with a gateway in Country routes first.`);
   const [{ sendMail }, { getWording }, { renderWording }, { getAppOrigin }] = await Promise.all([
     import("@/lib/mail"),
     import("@/lib/wording/store"),

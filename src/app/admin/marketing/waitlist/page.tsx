@@ -30,9 +30,9 @@ export default async function AdminCountryWaitlistPage({ searchParams }: { searc
         <h1 className="font-display text-2xl font-bold text-indigo">Country waitlist</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           {total} {total === 1 ? "person is" : "people are"} waiting for Influrios in their country. They joined from the &quot;not in your country
-          yet&quot; page. Countries are set in{" "}
-          <Link href="/admin/payment-settings?section=routes#launch-countries" className="text-violet underline">
-            Payment settings &gt; Country routes &gt; Launch countries
+          yet&quot; page. A country goes live when its route is on with a gateway in{" "}
+          <Link href="/admin/payment-settings?section=routes" className="text-violet underline">
+            Payment settings &gt; Country routes
           </Link>
           ; the page and email wording is in{" "}
           <Link href="/admin/plans/wording#availability" className="text-violet underline">
@@ -72,7 +72,7 @@ export default async function AdminCountryWaitlistPage({ searchParams }: { searc
                     <td className="py-2 pr-3 text-right">{row.notNotified}</td>
                     <td className="py-2 pr-3">
                       {status === "off" ? (
-                        <span className="text-xs text-muted">Open the country first</span>
+                        <span className="text-xs text-muted">Not live yet</span>
                       ) : row.notNotified === 0 ? (
                         <span className="text-xs text-emerald-700">Everyone emailed</span>
                       ) : canSend ? (

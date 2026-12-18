@@ -27,7 +27,6 @@ describe("visitor country", () => {
 
   it("closes sign up only in a Not available country", () => {
     assert.equal(signupOpen({ status: "off" }), false);
-    assert.equal(signupOpen({ status: "soon" }), true);
     assert.equal(signupOpen({ status: "live" }), true);
     assert.equal(signupOpen({ status: null }), true);
   });

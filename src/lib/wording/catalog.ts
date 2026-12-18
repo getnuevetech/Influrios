@@ -36,7 +36,7 @@ export const WORDING_AREAS: Record<WordingArea, { title: string; intro: string }
   },
   availability: {
     title: "Country availability",
-    intro: "What visitors from a country Influrios is not in yet see, and the message where payments are not open yet. {country} is the visitor's country; {name} is the name they typed. Countries are set in Payment settings > Country routes > Launch countries.",
+    intro: "What visitors from a country Influrios is not in yet see, and the message where payments are not open yet. {country} is the visitor's country; {name} is the name they typed. A country is live when its route is on with a gateway in Payment settings > Country routes.",
   },
   pricing: {
     title: "Prices at checkout",
@@ -316,7 +316,7 @@ const AVAILABILITY_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
   },
   "availability.paymentsSoon": {
     label: "Payments not open yet",
-    where: "Checkout and plan purchase for a Coming soon country",
+    where: "Checkout and plan purchase for a member whose country is not live",
     placeholders: ["country"],
     default: "Payments open in {country} soon. Your card and profile are ready to use, and we'll email you when deals, paid plans and payouts open. Nothing was charged.",
   },

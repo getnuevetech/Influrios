@@ -1,24 +1,27 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { launchStatusOf, moneyGateFor, normalizeLaunchStatus, setLaunchStatusesForTests } from "./launch-countries";
+import { launchStatusFromRoute, launchStatusOf, moneyGateFor, setLaunchStatusesForTests } from "./launch-countries";
 import { resolveGatewayFor } from "./payment-gateway-resolver";
 import { useReadyStripeDefault } from "./test-support/deal-gateway";
 
 describe("launch countries", () => {
   const restore = useReadyStripeDefault();
-  setLaunchStatusesForTests(new Map([["US", "live"], ["NG", "soon"]]));
+  setLaunchStatusesForTests(new Map([["US", "live"]]));
   after(() => {
     setLaunchStatusesForTests(undefined);
     restore();
   });
 
-  it("reads unknown values as Not available", () => {
-    assert.equal(normalizeLaunchStatus("LIVE"), "live");
-    assert.equal(normalizeLaunchStatus(""), "off");
-    assert.equal(normalizeLaunchStatus("open"), "off");
+  it("is Live only when the route is on with a gateway and not Blocked", () => {
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "stripe" }), "live");
+    assert.equal(launchStatusFromRoute({ active: false, gatewayCode: "stripe" }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "" }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: null }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "airwallex", blocked: true }), "off");
+    assert.equal(launchStatusFromRoute({ active: undefined, gatewayCode: undefined }), "off");
   });
 
-  it("answers Not available for a country with no status, and nothing for an unknown code", async () => {
+  it("answers Coming soon for a country with no route, and nothing for an unknown code", async () => {
     assert.equal(await launchStatusOf("br"), "off");
     assert.equal(await launchStatusOf(""), null);
     assert.equal(await launchStatusOf("USA"), null);
@@ -27,27 +30,46 @@ describe("launch countries", () => {
   it("lets money move only in a Live country", async () => {
     assert.deepEqual(await moneyGateFor("US"), { ok: true });
     assert.deepEqual(await moneyGateFor(null), { ok: true });
-    const soon = await moneyGateFor("NG", "Nigeria");
-    assert.equal(soon.ok, false);
-    if (!soon.ok) assert.match(soon.error, /Payments are not open in Nigeria yet/);
-    const off = await moneyGateFor("BR", "Brazil");
+    const off = await moneyGateFor("NG", "Nigeria");
     assert.equal(off.ok, false);
-    if (!off.ok) assert.match(off.error, /not available in Brazil/);
+    if (!off.ok) assert.match(off.error, /Payments are not open in Nigeria yet/);
   });
 
   it("keeps the default gateway from taking payments outside Live countries", async () => {
     const live = await resolveGatewayFor({ countryCode: "US", flow: "DEAL" });
     assert.equal(live.ok, true);
-    const soon = await resolveGatewayFor({ countryCode: "NG", flow: "DEAL" });
-    assert.equal(soon.ok, false);
     const off = await resolveGatewayFor({ countryCode: "BR", flow: "SUBSCRIPTION" });
     assert.equal(off.ok, false);
     if (!off.ok) assert.match(off.error, /Nothing was charged/);
   });
 
+  it("reads Country routes from the database", async () => {
+    const { prisma } = await import("./db");
+    setLaunchStatusesForTests(undefined);
+    const prior = process.env.INFLURIOS_LAUNCH_GATE;
+    delete process.env.INFLURIOS_LAUNCH_GATE;
+    const code = "AQ";
+    try {
+      await prisma.countryActivationCorridor.upsert({
+        where: { countryCode: code },
+        create: { countryCode: code, active: true, collectionProviderCode: "stripe", gatewaySource: "country" },
+        update: { active: true, collectionProviderCode: "stripe", gatewaySource: "country" },
+      });
+      assert.equal(await launchStatusOf(code), "live");
+      await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: false } });
+      assert.equal(await launchStatusOf(code), "off");
+      await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: true, collectionProviderCode: null } });
+      assert.equal(await launchStatusOf(code), "off");
+    } finally {
+      await prisma.countryActivationCorridor.deleteMany({ where: { countryCode: code } });
+      if (prior !== undefined) process.env.INFLURIOS_LAUNCH_GATE = prior;
+      setLaunchStatusesForTests(new Map([["US", "live"]]));
+    }
+  });
+
   it("is off for the rest of the test suite", async () => {
     setLaunchStatusesForTests(null);
     assert.equal(await launchStatusOf("BR"), "live");
-    setLaunchStatusesForTests(new Map([["US", "live"], ["NG", "soon"]]));
+    setLaunchStatusesForTests(new Map([["US", "live"]]));
   });
 });

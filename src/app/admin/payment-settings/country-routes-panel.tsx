@@ -30,7 +30,7 @@ import { decidePaymentRoute } from "@/lib/payment-route";
 import { loadPayoutFallbackCurrency } from "@/lib/payout-readiness";
 import { loadGatewayFacts } from "@/lib/payment-flow-facts";
 import { chainMissing, PAYMENT_FLOW_LABELS, PAYMENT_FLOWS } from "@/lib/payment-flows";
-import { LaunchCountriesPanel } from "@/app/admin/payment-settings/launch-countries-panel";
+import { launchStatusFromRoute } from "@/lib/launch-countries";
 import { BLOCKED_GROUP_NAME, isBlockedGroupName, pickGateway, recentBlockedPayments } from "@/lib/payment-gateway-resolver";
 import { getDefaultBackupGateway, listProviders } from "@/lib/providers";
 import { loadRouteReadinessContext, routeMissing } from "@/lib/route-readiness";
@@ -151,10 +151,15 @@ export async function CountryRoutesPanel({
       ...(defaultGateway && !blocked ? [{ code: defaultGateway.code, source: "default" as const }] : []),
     ];
     const dealChoice = pickGateway({ candidates, facts, flow: "DEAL", countryName: corridor.countryCode });
-    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice };
+    // Live: route on with a gateway (and not Blocked). Everything else is Coming soon and takes no money.
+    const launch = launchStatusFromRoute({ active: corridor.active, gatewayCode: corridor.collectionProviderCode, blocked });
+    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice, launch };
   });
-  const noGateway = rows.filter((row) => row.corridor.active && !row.blocked && !row.dealChoice.ok);
-  const unready = rows.filter((row) => row.corridor.active && !row.decision.blockedReason && row.missing.length > 0);
+  const liveRows = rows.filter((row) => row.launch === "live");
+  const soonRows = rows.filter((row) => row.launch !== "live");
+  // Only Live countries take money, so only they can be "missing" a gateway or account.
+  const noGateway = rows.filter((row) => row.launch === "live" && row.corridor.active && !row.blocked && !row.dealChoice.ok);
+  const unready = rows.filter((row) => row.launch === "live" && row.corridor.active && !row.decision.blockedReason && row.missing.length > 0);
   const editCode = (params.route ?? "").toUpperCase();
   const editing = rows.find((row) => row.corridor.countryCode === editCode) ?? null;
   const available = countriesAvailableForCorridor(corridors.map((row) => row.countryCode));
@@ -186,8 +191,6 @@ export async function CountryRoutesPanel({
           Saved {params.saved}.
         </p>
       ) : null}
-
-      <LaunchCountriesPanel />
 
       <section id="default-gateway" className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
         <h3 className="font-display text-lg font-bold text-indigo">Default gateway</h3>
@@ -346,7 +349,11 @@ export async function CountryRoutesPanel({
 
       <section className="overflow-x-auto rounded-2xl border border-[#E4EBFF] bg-white">
         <div className="border-b border-[#E4EBFF] px-4 py-3">
-          <h3 className="font-display text-lg font-bold text-indigo">Countries</h3>
+          <h3 className="font-display text-lg font-bold text-indigo">Live countries</h3>
+          <p className="mt-1 text-sm text-muted">
+            A country is live when its route is on and it has a gateway (its own or its group&apos;s). Only live countries can sign up
+            and pay. Every other country is Coming soon: its visitors see the waitlist message.
+          </p>
         </div>
         {unready.length > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EBFF] bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -370,12 +377,12 @@ export async function CountryRoutesPanel({
               <th className="px-4 py-3">Gateway</th>
               <th className="px-4 py-3">Currency</th>
               <th className="px-4 py-3">Can complete a deal</th>
-              <th className="px-4 py-3">On</th>
+              <th className="px-4 py-3" title="The country route switch. Off refuses every new payment for the country.">Route</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ corridor, decision, missing, group, blocked, dealChoice }) => (
+            {liveRows.map(({ corridor, jurisdiction, decision, missing, group, blocked, dealChoice }) => (
               <tr key={corridor.countryCode} className="border-b border-[#E4EBFF] align-top last:border-0">
                 <td className="px-4 py-3 font-semibold text-indigo">
                   {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}
@@ -395,7 +402,15 @@ export async function CountryRoutesPanel({
                 </td>
                 <td className="px-4 py-3">{decision.currency ?? "—"}</td>
                 <td className="px-4 py-3 text-xs">
-                  {decision.blockedReason && corridor.collectionProviderCode ? (
+                  {jurisdiction?.protectedPaymentsEnabled === false && corridor.collectionProviderCode ? (
+                    <span className="text-amber-800">
+                      Protected payments are off for this country. Turn them on in{" "}
+                      <Link href="/admin/marketplace/settings" className="underline">
+                        Marketplace settings
+                      </Link>
+                      .
+                    </span>
+                  ) : decision.blockedReason && corridor.collectionProviderCode ? (
                     <span className="text-amber-800">{decision.blockedReason}</span>
                   ) : !corridor.collectionProviderCode ? (
                     <span className="text-muted">No gateway</span>
@@ -430,15 +445,39 @@ export async function CountryRoutesPanel({
                 </td>
               </tr>
             ))}
-            {rows.length === 0 ? (
+            {liveRows.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-6 text-muted">
-                  No countries yet. Add one below, or create a group.
+                  No live countries yet. Give a country a gateway (or put it in a group with one) and turn its route on.
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
+        {soonRows.length > 0 ? (
+          <div className="border-t border-[#E4EBFF] px-4 py-3">
+            <AdminCollapse title="Coming soon" subtitle={`${soonRows.length} countr${soonRows.length === 1 ? "y" : "ies"}: route off, no gateway, or Blocked`}>
+              <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {soonRows.map(({ corridor, blocked }) => (
+                  <li key={corridor.countryCode} className="flex items-center justify-between gap-2">
+                    <span>
+                      {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}{" "}
+                      <span className="text-xs text-muted">
+                        {blocked ? "Blocked" : !corridor.collectionProviderCode ? "no gateway" : "route off"}
+                      </span>
+                    </span>
+                    <Link
+                      href={`${paymentSettingsHref("routes", { route: corridor.countryCode })}#edit-country`}
+                      className="text-xs font-semibold text-violet hover:underline"
+                    >
+                      Edit
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </AdminCollapse>
+          </div>
+        ) : null}
       </section>
 
       {editing ? (
