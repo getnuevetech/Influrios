@@ -3,10 +3,9 @@ import type { PaymentProviderAdapter } from "@/lib/payment-provider-adapter";
 import { parseKoraEvent, verifyKoraWebhook } from "@/lib/providers/kora";
 
 export function createKoraPaymentAdapter(): PaymentProviderAdapter {
-  const notYet = "Kora refunds are not connected yet. Nothing was refunded.";
   return {
     async getCapabilities() {
-      return { code: "kora", funding: true, release: true, partialRefund: false, webhook: true };
+      return { code: "kora", funding: true, release: true, partialRefund: true, webhook: true };
     },
     async createFundingIntent() {
       return { ok: false, error: "Kora checkouts open from the deal's payment page." };
@@ -26,11 +25,13 @@ export function createKoraPaymentAdapter(): PaymentProviderAdapter {
       const { releaseMilestoneOnKora } = await import("@/lib/providers/kora-payouts");
       return releaseMilestoneOnKora(input);
     },
-    async createPartialRefund() {
-      return { ok: false, error: notYet };
+    async createPartialRefund(input) {
+      const { refundDealOnKora } = await import("@/lib/providers/kora-refunds");
+      return refundDealOnKora({ fundingId: input.fundingId, amountCents: input.amountCents, milestoneId: input.milestoneId });
     },
-    async createFullRefund() {
-      return { ok: false, error: notYet };
+    async createFullRefund(input) {
+      const { refundDealOnKora } = await import("@/lib/providers/kora-refunds");
+      return refundDealOnKora({ fundingId: input.fundingId });
     },
     async getPayoutStatus(reference) {
       const { koraPayoutStatus } = await import("@/lib/providers/kora-payouts");
