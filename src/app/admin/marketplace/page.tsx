@@ -142,8 +142,8 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
         </Link>
         <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Payouts &amp; releases</h1>
         <p className="mt-2">
-          <Link href="/admin/marketplace/settings" className="text-sm font-semibold text-violet hover:underline">
-            Marketplace settings: provider, country deal rules, rates and templates →
+          <Link href="/admin/payment-settings?section=deal-rules" className="text-sm font-semibold text-violet hover:underline">
+            Deal rules: review window, limits, automatic approval, country deal rules →
           </Link>
         </p>
         <p className="mt-1 max-w-2xl text-sm text-muted">

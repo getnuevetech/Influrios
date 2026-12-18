@@ -105,7 +105,6 @@ const SIDE_GROUPS: SideGroup[] = [
         module: "listings",
         icon: "default",
       },
-      { href: "/admin/marketplace/settings", label: "Marketplace settings", module: "marketplace", icon: "value" },
       { href: "/admin/matching", label: "Managed Matching", module: "matching", icon: "agency" },
       { href: "/admin/pairings", label: "Influencer Pairings", module: "matching", icon: "agency" },
       { href: "/admin/intelligence", label: "Intelligence", module: "intelligence", icon: "stats" },

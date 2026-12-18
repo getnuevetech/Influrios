@@ -26,7 +26,7 @@ describe("funding schedule", () => {
   it("leaves no staged or recurring switches, sweeps or screens behind", () => {
     const files = [
       "src/lib/marketplace-ledger.ts",
-      "src/app/admin/marketplace/settings/page.tsx",
+      "src/app/admin/marketplace/deal-settings.tsx",
       "src/app/admin/marketplace/actions.ts",
       "src/app/admin/payment-settings/country-routes-panel.tsx",
       "src/app/payments/payments-panel.tsx",

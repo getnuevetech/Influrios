@@ -28,7 +28,7 @@ describe("process timing", () => {
 describe("one default review window", () => {
   it("is edited only on Process clocks; Marketplace settings keeps it and offers only the country override", async () => {
     const { readFileSync } = await import("node:fs");
-    const page = readFileSync("src/app/admin/marketplace/settings/page.tsx", "utf8");
+    const page = readFileSync("src/app/admin/marketplace/deal-settings.tsx", "utf8");
     assert.equal(page.split('name="reviewWindowHours"').length - 1, 1, "only the per-country override field remains");
     assert.match(page, /Change it on Payment settings → Process clocks/);
     const actions = readFileSync("src/app/admin/marketplace/actions.ts", "utf8");

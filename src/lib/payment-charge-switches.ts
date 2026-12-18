@@ -72,7 +72,7 @@ export const PAYMENT_CHARGE_SWITCHES = [
     label: "Change order",
     defaultEnabled: true,
     stopped: "Nothing was changed.",
-    description: "Changes the gross before the provider confirms the hold. Marketplace settings can also turn change orders off.",
+    description: "Changes the gross before the provider confirms the hold. Payment settings → Deal rules can also turn change orders off.",
   },
   {
     key: "cancellation_refund",
@@ -96,7 +96,7 @@ export const PAYMENT_CHARGE_SWITCHES = [
     label: "Partial refund",
     defaultEnabled: true,
     stopped: "Nothing was refunded.",
-    description: "Refunds part of a milestone after a dispute. Marketplace settings can also turn partial refunds off.",
+    description: "Refunds part of a milestone after a dispute. Payment settings → Deal rules can also turn partial refunds off.",
   },
   {
     key: "prefund_cancel",

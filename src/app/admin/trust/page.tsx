@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
-import { hasPermission } from "@/lib/admin-auth";
+import { DealSettingsNotice, AttributionClaimsSection, DisputeReasonsSection } from "@/app/admin/marketplace/deal-settings";
+
+import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { actionAddLedgerEvidence, actionDecideLedgerDispute } from "@/app/admin/trust/ledger-actions";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { marketplaceConfig } from "@/lib/marketplace-ledger";
@@ -16,6 +18,8 @@ type Props = {
     advanced?: string;
     evidence?: string;
     error?: string;
+    mktSaved?: string;
+    mktError?: string;
   }>;
 };
 
@@ -25,6 +29,7 @@ export default async function AdminTrustPage({ searchParams }: Props) {
   const session = await requireAdminPage("trust");
   const canMediate = hasPermission(session, "trust.mediate");
   const params = await searchParams;
+  const dealParams = { mktSaved: params.mktSaved, mktError: params.mktError };
   const [ledgerDisputes, marketplace] = await Promise.all([
     listMilestoneDisputes().catch(() => []),
     marketplaceConfig().catch(() => null),
@@ -202,6 +207,13 @@ export default async function AdminTrustPage({ searchParams }: Props) {
           /trust
         </Link>
       </p>
+      {canAccessModule(session, "marketplace") ? (
+        <div className="mt-8 space-y-4">
+          <DealSettingsNotice params={dealParams} />
+          <DisputeReasonsSection session={session} params={dealParams} />
+          <AttributionClaimsSection session={session} params={dealParams} />
+        </div>
+      ) : null}
     </div>
   );
 }

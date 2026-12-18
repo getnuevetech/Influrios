@@ -89,7 +89,7 @@ export async function LaunchControlsPanel() {
       </AdminCollapse>
       <AdminCollapse title="Process clocks" subtitle="Review windows, quote life, retries and reminders">
           <p className="mt-1 text-sm text-muted">
-            These clocks start at the previous fixed values. A review window is copied onto a milestone when it is funded, and a quote expiry is copied when the deal is signed. The other clocks are read each time the job runs. The review window here is the default for every country; a country can override it under Marketplace settings → Country deal rules. Attribution days stay on Marketplace settings. Login lockout, webhook signature age, and mail timeouts stay fixed.
+            These clocks start at the previous fixed values. A review window is copied onto a milestone when it is funded, and a quote expiry is copied when the deal is signed. The other clocks are read each time the job runs. The review window here is the default for every country; a country can override it under Deal rules → Country deal rules. Attribution days are on Deal rules. Login lockout, webhook signature age, and mail timeouts stay fixed.
           </p>
           {canApprove && timing ? (
             <form action={actionSaveProcessTimings} className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -118,7 +118,7 @@ export async function LaunchControlsPanel() {
               <label className="flex gap-2"><input type="checkbox" name="teamFundingEnabled" defaultChecked={launchGate?.teamFundingEnabled} /> Team funding</label>
               <label className="flex gap-2"><input type="checkbox" name="allInBudgetEntryEnabled" defaultChecked={launchGate?.allInBudgetEntryEnabled} /> All-in budget entry</label>
               <p className="text-xs text-muted">
-                Automatic milestone approval is on Marketplace settings → Review and limits. Payout approval and the provider send live on Payouts &amp; releases → Payout release. Saving this form leaves those switches as they are.
+                Automatic milestone approval is on Payment settings → Deal rules. Payout approval and the provider send live on Payouts &amp; releases → Payout release. Saving this form leaves those switches as they are.
               </p>
               <input name="reason" required minLength={8} placeholder="Reason for this change" className="rounded-lg border px-3 py-2" aria-label="Reason for this change" />
               <button className="w-fit rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">Save funding paths</button>

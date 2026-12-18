@@ -2,8 +2,10 @@ import Link from "next/link";
 import { actionDeleteContractDocument, actionSaveContractTemplate, actionVoidContractDocument } from "@/app/admin/contracts/actions";
 import { contractMayBeDeleted, contractMayBeVoided } from "@/lib/signed-funding";
 import { repairSignedAgreements } from "@/lib/signed-funding-apply";
-import { hasPermission } from "@/lib/admin-auth";
+import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { requireAdminPage } from "@/app/admin/guard";
+import { DealSettingsNotice, MilestoneTemplatesSection } from "@/app/admin/marketplace/deal-settings";
+
 import {
   CONTRACT_VARIABLES,
   contractPartyProgress,
@@ -14,12 +16,13 @@ import { prisma } from "@/lib/db";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Contracts · Admin" };
 
-type Props = { searchParams: Promise<{ error?: string; saved?: string; deleted?: string; voided?: string; page?: string }> };
+type Props = { searchParams: Promise<{ error?: string; saved?: string; deleted?: string; voided?: string; page?: string; mktSaved?: string; mktError?: string }> };
 
 export default async function AdminContractsPage({ searchParams }: Props) {
   const session = await requireAdminPage("contracts");
   await repairSignedAgreements().catch(() => 0);
   const params = await searchParams;
+  const dealParams = { mktSaved: params.mktSaved, mktError: params.mktError };
   const canView = hasPermission(session, "contracts.view");
   const canEdit = hasPermission(session, "contracts.templates");
   const canDelete = hasPermission(session, "contracts.delete");
@@ -137,6 +140,12 @@ export default async function AdminContractsPage({ searchParams }: Props) {
           )}
         </form>
       </section>
+      {canAccessModule(session, "marketplace") ? (
+        <div className="mt-8 space-y-4">
+          <DealSettingsNotice params={dealParams} />
+          <MilestoneTemplatesSection session={session} params={dealParams} />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -227,8 +227,8 @@ export function marketplaceProviderGateMessage(provider: {
     return {
       ready: false as const,
       label: code,
-      detail: `Marketplace provider ${code} is not configured on Marketplace settings.`,
-      blocker: `Marketplace provider ${code} is not configured on Marketplace settings.`,
+      detail: `Marketplace provider ${code} is not configured on Payment settings → Deal rules.`,
+      blocker: `Marketplace provider ${code} is not configured on Payment settings → Deal rules.`,
     };
   }
   if (provider.webhook === "missing") {
@@ -236,7 +236,7 @@ export function marketplaceProviderGateMessage(provider: {
       ready: false as const,
       label,
       detail: `${label} — webhook secret missing`,
-      blocker: `Marketplace provider ${label} needs a webhook secret on Marketplace settings.`,
+      blocker: `Marketplace provider ${label} needs a webhook secret on Payment settings → Deal rules.`,
     };
   }
   if (provider.enabled === false) {

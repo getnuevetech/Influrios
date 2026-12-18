@@ -50,7 +50,7 @@ describe("jurisdiction capability parsing", () => {
     assert.throws(() => parseCapabilityDate("11/08/2026"), /YYYY-MM-DD/);
     assert.equal(capabilityDateInputValue(end), "2026-11-08");
     const actions = readFileSync("src/app/admin/marketplace/actions.ts", "utf8");
-    assert.match(actions, /\/admin\/marketplace\/settings\?saved=jurisdiction/);
+    assert.match(actions, /\/admin\/payment-settings\?section=deal-rules&mktSaved=jurisdiction/);
     assert.equal(actions.includes('redirect("/admin/marketplace?saved=jurisdiction")'), false);
   });
 

@@ -19,6 +19,8 @@ import { PaymentSwitchesPanel } from "@/app/admin/payment-switches/switches-pane
 import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-panel";
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
 import { PricingPanel } from "@/app/admin/payment-settings/pricing-panel";
+import { DealRulesPanel } from "@/app/admin/payment-settings/deal-rules-panel";
+import { DealSettingsNotice, ExchangeRatesSection, type DealSettingsParams } from "@/app/admin/marketplace/deal-settings";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
 import { canAccessModule, getAdminSession } from "@/lib/admin-auth";
 
@@ -71,7 +73,16 @@ export default async function PaymentSettingsPage({
   const panelParams = Promise.resolve(params);
   const canFinance = canAccessModule(session, "collab_finance");
   const canCommerce = canAccessModule(session, "commerce");
-  const canSwitches = canAccessModule(session, "marketplace") || canFinance;
+  const canMarketplace = canAccessModule(session, "marketplace");
+  const canSwitches = canMarketplace || canFinance;
+  const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  const dealParams: DealSettingsParams = {
+    mktSaved: one(params.mktSaved),
+    mktError: one(params.mktError),
+    code: one(params.code),
+    wiseRate: one(params.wiseRate),
+    wiseCurrency: one(params.wiseCurrency),
+  };
 
   return (
     <div className="space-y-6">
@@ -79,7 +90,7 @@ export default async function PaymentSettingsPage({
         <div>
           <h1 className="font-display text-3xl font-bold text-indigo">Payment settings</h1>
           <p className="mt-2 max-w-3xl text-sm text-muted">
-            Providers and connections, account roles, country routes, fees, and pricing (country prices and tax). Saving a form does not
+            Providers and connections, account roles, country routes, fees, deal rules, and pricing (country prices and tax). Saving a form does not
             start a charge or move money that is already with a provider.
           </p>
         </div>
@@ -89,6 +100,12 @@ export default async function PaymentSettingsPage({
         <>
           <AdminGatewaysPanel searchParams={panelParams} />
           <FlowReadinessPanel />
+          {canMarketplace ? (
+            <div className="mx-auto max-w-5xl space-y-3">
+              <DealSettingsNotice params={dealParams} />
+              <ExchangeRatesSection session={session} params={dealParams} />
+            </div>
+          ) : null}
         </>
       ) : null}
       {section === "roles" ? (
@@ -137,6 +154,7 @@ export default async function PaymentSettingsPage({
           {canSwitches ? <PaymentSwitchesPanel searchParams={panelParams} /> : null}
         </>
       ) : null}
+      {section === "deal-rules" ? <DealRulesPanel session={session} params={dealParams} /> : null}
       {section === "tax" ? (
         <>
           <PricingPanel />

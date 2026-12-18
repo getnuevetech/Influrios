@@ -99,7 +99,10 @@ export async function actionRemoveCountryFromLive(formData: FormData) {
     redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  revalidatePath("/admin/marketplace/settings");
-  const back = String(formData.get("returnTo") ?? "") === "marketplace" ? "/admin/marketplace/settings?" : "/admin/payment-settings?section=routes&";
-  redirect(`${back}saved=${encodeURIComponent(back.includes("marketplace") ? `removal of ${name} from Live` : `${name} removed from the live list`)}`);
+  const dealRules = String(formData.get("returnTo") ?? "") === "marketplace";
+  redirect(
+    dealRules
+      ? `/admin/payment-settings?section=deal-rules&mktSaved=${encodeURIComponent(`removal of ${name} from Live`)}`
+      : `/admin/payment-settings?section=routes&saved=${encodeURIComponent(`${name} removed from the live list`)}`,
+  );
 }
