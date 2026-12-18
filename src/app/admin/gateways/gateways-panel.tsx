@@ -4,11 +4,13 @@ import {
   actionSaveConnect,
   actionSaveGateway,
   actionSetDefaultBackupGateway,
+  actionTestKora,
 } from "@/app/admin/gateways/actions";
 import { RemoveGatewayButton } from "@/app/admin/gateways/remove-gateway-button";
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { hasPermission } from "@/lib/admin-auth";
+import { getAppOrigin } from "@/lib/billing";
 import { productSwitch } from "@/lib/product-switches";
 import { gatewayCredentialLabels, getDefaultBackupGateway, listProviders } from "@/lib/providers";
 
@@ -45,9 +47,11 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
       ? "Gateway removed."
       : params.saved === "default"
         ? "Default gateway saved."
-        : params.saved
-          ? "Saved."
-          : null;
+        : params.saved && params.saved.startsWith("Kora ")
+          ? params.saved
+          : params.saved
+            ? "Saved."
+            : null;
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -237,6 +241,12 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                   className={inputClass}
                 />
               </label>
+              {provider.code === "kora" ? (
+                <p className="rounded-xl bg-[#F8FAFF] px-3 py-2 text-xs text-muted sm:col-span-2">
+                  Webhook URL for the Kora dashboard:{" "}
+                  <code className="text-indigo">{`${getAppOrigin()}/api/marketplace/webhook`}</code>
+                </p>
+              ) : null}
               {gatewayCredentialLabels(provider.code).note ? (
                 <p className="text-xs text-muted sm:col-span-2">{gatewayCredentialLabels(provider.code).note}</p>
               ) : null}
@@ -252,6 +262,13 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
             </form>
             {canEdit ? (
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E4EBFF] pt-3">
+                {provider.code === "kora" ? (
+                  <form action={actionTestKora}>
+                    <button type="submit" className="text-xs font-semibold text-violet hover:underline">
+                      Test the Kora key
+                    </button>
+                  </form>
+                ) : null}
                 {!provider.isDefaultBackup ? (
                   <form action={actionSetDefaultBackupGateway}>
                     <input type="hidden" name="providerId" value={provider.id} />
