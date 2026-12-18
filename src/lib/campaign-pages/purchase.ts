@@ -1,3 +1,4 @@
+import { splitPaidAmount } from "@/lib/one-off-split";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
@@ -49,6 +50,17 @@ export async function extraPageOffer(owner: CampaignOwner) {
   };
 }
 
+/** The extra page price this buyer pays (Pricing table: extras, tax and fees for their country) and a local estimate. */
+export async function extraPageBuyerPrice(priceCents: number, buyerUserId: string) {
+  const { buyerTaxCountry } = await import("@/lib/tax-settings");
+  const { oneOffPrice } = await import("@/lib/one-off-payments");
+  const { localEstimate } = await import("@/lib/pricing/fx");
+  const country = await buyerTaxCountry(buyerUserId).catch(() => "");
+  const priced = await oneOffPrice({ kind: "campaign_credit", countryCode: country, productPriceCents: priceCents }).catch(() => null);
+  const totalCents = priced && priced.ok ? priced.totalCents : priceCents;
+  return { totalCents, priceLabel: priceLabel(totalCents) ?? "", estimate: await localEstimate(totalCents, country).catch(() => null) };
+}
+
 /**
  * Open Stripe Checkout for one extra page. Nothing is created here: the credit appears only when Stripe
  * confirms the payment, once per Checkout session.
@@ -67,16 +79,16 @@ export async function startExtraPagePurchase(input: {
   const open = input.open ?? (await stripeOpener());
   if (!open) return { ok: false, error: "Payments aren't set up yet. Nothing was charged." };
   if (typeof open !== "function") return { ok: false, error: open.error };
-  // Tax by the buyer's country: the Extra campaign page rate, else that country's Others rate, else none.
+  // The full price by the buyer's country, from the Pricing table: base, named extras, tax (the Extra campaign
+  // page rate, else that country's Others rate, else none) and the passed-on fee of the country's gateway.
   const { buyerTaxCountry } = await import("@/lib/tax-settings");
-  const { oneOffTax } = await import("@/lib/one-off-payments");
+  const { oneOffPrice, priceLinesText } = await import("@/lib/one-off-payments");
   const country = input.countryCode !== undefined ? input.countryCode : await buyerTaxCountry(input.actorUserId).catch(() => "");
-  const tax = await oneOffTax({ kind: "campaign_credit", countryCode: country, baseCents: offer.priceCents, currency: "USD" });
-  if (!tax.ok) return { ok: false, error: tax.error };
-  const taxNote = tax.taxCents > 0 ? ` (incl. ${priceLabel(tax.taxCents) ?? ""} tax)` : "";
+  const price = await oneOffPrice({ kind: "campaign_credit", countryCode: country, productPriceCents: offer.priceCents });
+  if (!price.ok) return { ok: false, error: price.error };
   const opened = await open({
-    amountCents: offer.priceCents + tax.taxCents,
-    name: `Influrios extra campaign page${taxNote}`,
+    amountCents: price.totalCents,
+    name: `Influrios extra campaign page (${priceLinesText(price.lines)})`.slice(0, 250),
     successUrl: `${input.returnUrl}?notice=bought`,
     cancelUrl: `${input.returnUrl}?error=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
     customerEmail: input.email || undefined,
@@ -84,9 +96,11 @@ export async function startExtraPagePurchase(input: {
       purpose: CREDIT_PURPOSE,
       ownerKey: input.owner.key,
       userId: input.actorUserId,
-      priceCents: String(offer.priceCents),
-      taxCents: String(tax.taxCents),
-      taxCountry: tax.countryCode,
+      priceCents: String(price.baseCents),
+      extraCents: String(price.extraCents),
+      feeCents: String(price.feeCents),
+      taxCents: String(price.taxCents),
+      taxCountry: price.countryCode,
     },
   });
   if (!opened.ok) return { ok: false, error: opened.error };
@@ -94,7 +108,7 @@ export async function startExtraPagePurchase(input: {
     actor: input.actorUserId,
     action: "purchase_started",
     objectType: "CampaignPageCredit",
-    after: { ownerKey: input.owner.key, checkoutSessionId: opened.id, amountCents: offer.priceCents, taxCents: tax.taxCents, taxCountry: tax.countryCode },
+    after: { ownerKey: input.owner.key, checkoutSessionId: opened.id, amountCents: price.baseCents, extraCents: price.extraCents, feeCents: price.feeCents, taxCents: price.taxCents, taxCountry: price.countryCode, lines: price.lines },
   });
   return { ok: true, url: opened.url };
 }
@@ -111,6 +125,9 @@ export async function confirmCampaignCreditPayment(input: {
   amountCents: number;
   /** The tax part of amountCents, as quoted when the checkout opened. */
   taxCents?: number;
+  /** Named extras and the passed-on gateway fee in amountCents, as quoted when the checkout opened. */
+  extraCents?: number;
+  feeCents?: number;
   currency: string;
   paid: boolean;
 }): Promise<{ ok: true; creditId: string; duplicate: boolean } | { ok: false; pending?: boolean; error: string }> {
@@ -120,8 +137,9 @@ export async function confirmCampaignCreditPayment(input: {
   const existing = await prisma.campaignPageCredit.findUnique({ where: { checkoutSessionId: input.checkoutSessionId } });
   if (existing) return { ok: true, creditId: existing.id, duplicate: true };
   const settings = await getCampaignPageSettings();
-  const taxCents = Math.min(Math.max(0, Math.round(input.taxCents ?? 0)), Math.max(0, input.amountCents));
-  const feeCents = input.amountCents - taxCents;
+  const parts = splitPaidAmount({ amountCents: input.amountCents, taxCents: input.taxCents, extraCents: input.extraCents, feeCents: input.feeCents });
+  const { taxCents, extraCents } = parts;
+  const feeCents = parts.baseCents;
   try {
     const credit = await prisma.campaignPageCredit.create({
       data: {
@@ -131,6 +149,8 @@ export async function confirmCampaignCreditPayment(input: {
         checkoutSessionId: input.checkoutSessionId,
         amountCents: feeCents,
         taxCents,
+        extraCents,
+        feeCents: parts.feeCents,
         currency: (input.currency || "usd").toLowerCase(),
         aiCopy: settings.extraAiCopy,
         aiImages: settings.extraAiImages,
@@ -143,11 +163,11 @@ export async function confirmCampaignCreditPayment(input: {
       action: "credit_bought",
       objectType: "CampaignPageCredit",
       pageId: credit.id,
-      after: { ownerKey: input.ownerKey, checkoutSessionId: input.checkoutSessionId, amountCents: feeCents, taxCents },
+      after: { ownerKey: input.ownerKey, checkoutSessionId: input.checkoutSessionId, amountCents: feeCents, extraCents, gatewayFeeCents: parts.feeCents, taxCents },
     });
     // The fee moves to Operations and the tax to Tax; if they can't yet, they stay listed as owing on Payment settings.
     const { moveOneOffFee } = await import("@/lib/one-off-payments");
-    await moveOneOffFee({ gateway: "stripe", kind: "campaign_credit", id: credit.id, amountCents: credit.amountCents, taxCents: credit.taxCents, currency: credit.currency }).catch(
+    await moveOneOffFee({ gateway: "stripe", kind: "campaign_credit", id: credit.id, amountCents: credit.amountCents + credit.extraCents, taxCents: credit.taxCents, currency: credit.currency }).catch(
       () => undefined,
     );
     return { ok: true, creditId: credit.id, duplicate: false };

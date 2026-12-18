@@ -410,6 +410,11 @@ model MentorshipRequest {
   amountCents     Int      @default(0)
   /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
   taxCents        Int      @default(0)
+  /// Pricing table elements, beyond the base (amountCents) and tax: named extras and the passed-on gateway fee.
+  extraCents      Int      @default(0)
+  feeCents        Int      @default(0)
+  /// The price quote the buyer saw (lines and elements), for receipts.
+  priceQuote      Json?
   updatedAt       DateTime @updatedAt
   createdAt       DateTime @default(now())
 
@@ -3754,6 +3759,11 @@ model CampaignPageCredit {
   amountCents       Int                @default(0)
   /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
   taxCents          Int                @default(0)
+  /// Pricing table elements, beyond the base (amountCents) and tax: named extras and the passed-on gateway fee.
+  extraCents      Int      @default(0)
+  feeCents        Int      @default(0)
+  /// The price quote the buyer saw (lines and elements), for receipts.
+  priceQuote      Json?
   currency          String             @default("usd")
   /// AI uses that came with this page and the longest run it allows, copied from settings at purchase.
   aiCopy            Int                @default(0)
@@ -4350,6 +4360,11 @@ model FeaturedPlacement {
   amountCents Int       @default(0)
   /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
   taxCents    Int       @default(0)
+  /// Pricing table elements, beyond the base (amountCents) and tax: named extras and the passed-on gateway fee.
+  extraCents      Int      @default(0)
+  feeCents        Int      @default(0)
+  /// The price quote the buyer saw (lines and elements), for receipts.
+  priceQuote      Json?
   currency    String    @default("USD")
   gateway     String    @default("")
   /// Stripe Checkout session id or Airwallex checkout session id.
