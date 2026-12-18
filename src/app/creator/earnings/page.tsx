@@ -190,7 +190,9 @@ export default async function CreatorEarningsPage({ searchParams }: Props) {
   ]);
 
   const hasConnectAccount = Boolean(gatewayAccountId(identity?.creator?.payoutGatewayAccounts, "stripe"));
-  const hasProviderAccount = Boolean(gatewayAccountId(identity?.creator?.payoutGatewayAccounts, "airwallex"));
+  const hasProviderAccount = Boolean(
+    gatewayAccountId(identity?.creator?.payoutGatewayAccounts, "airwallex") || gatewayAccountId(identity?.creator?.payoutGatewayAccounts, "kora"),
+  );
   const hasVerifiedPayoutMethod =
     identity?.creator?.payoutProfile?.primaryStatus === "VERIFIED" ||
     identity?.creator?.payoutProfile?.primaryStatus === "PENDING" ||

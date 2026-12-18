@@ -805,7 +805,7 @@ async function creatorPayoutRailGuard(userId: string) {
     stripeConnectReady: await stripeConnectReady().catch(() => false),
     providerReady: Boolean(await loadAirwallexConfig().catch(() => null)),
     hasStripeConnectAccount: Boolean(gatewayAccountId(creator.payoutGatewayAccounts, "stripe")),
-    hasProviderAccount: Boolean(gatewayAccountId(creator.payoutGatewayAccounts, "airwallex")),
+    hasProviderAccount: Boolean(gatewayAccountId(creator.payoutGatewayAccounts, "airwallex") || gatewayAccountId(creator.payoutGatewayAccounts, "kora")),
   });
   return { ok: true as const, rail };
 }
@@ -823,6 +823,8 @@ export async function actionOpenConnectedAccount() {
         : "Connected-account payout setup is not available for this corridor. Nothing was opened.",
     );
   }
+  // Kora pays a bank account or mobile money wallet saved on its own payout page.
+  if (guard.rail.collectionProviderCode === "kora") redirect("/creator/earnings/kora");
   // Terms, account and bank details are set up step by step on the Airwallex payout page.
   redirect("/creator/earnings/airwallex");
 }
