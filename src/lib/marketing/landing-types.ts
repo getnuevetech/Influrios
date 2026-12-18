@@ -48,7 +48,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // src/app
   "about", "account", "admin", "agency", "api", "billing", "business", "c", "campaign-brief", "card", "card-preview",
   "categories", "claim", "collab-ideas", "collaboration", "creator", "creators", "dashboard", "discover", "faq",
-  "get-your-card", "global-collab", "go", "invite", "legal", "login", "lp", "mentorship", "myfiles", "notifications", "p",
+  "get-your-card", "global-collab", "go", "invite", "legal", "login", "lp", "mentorship", "myfiles", "not-available", "notifications", "p",
   "payments", "pricing", "q", "register", "settings", "signup", "support", "trust", "uploads",
   // public
   "brand", "demo", "fonts", "marketing",

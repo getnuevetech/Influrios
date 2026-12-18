@@ -214,6 +214,28 @@ model Country {
   launchStatus String @default("off")
 }
 
+/// A visitor from a country Influrios is not in yet, asking to hear when it launches there.
+model CountryWaitlistEntry {
+  id                  String    @id @default(cuid())
+  email               String
+  name                String
+  /// The country they want Influrios in.
+  countryCode         String
+  /// The country their visit came from (IP or header), when known.
+  detectedCountryCode String    @default("")
+  /// influencer | business | blank
+  audience            String    @default("")
+  /// Page they were trying to open.
+  source              String    @default("")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  /// When the launch email went to them.
+  notifiedAt          DateTime?
+
+  @@unique([email, countryCode])
+  @@index([countryCode, createdAt])
+}
+
 model FeatureFlag {
   key         String  @id
   enabled     Boolean @default(false)

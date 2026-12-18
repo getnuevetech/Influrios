@@ -55,6 +55,9 @@ export async function actionRegister(formData: FormData) {
   if (formData.get("consent") !== "on") {
     back(returnTo, "Consent is required to create an account.", next);
   }
+  // Same check as the sign-up page, for a form posted from an old tab.
+  const { redirectIfSignupClosed } = await import("@/lib/visitor-country");
+  await redirectIfSignupClosed(returnTo);
   const headerStore = await headers();
   const ip = clientIp(headerStore);
   const locked = await lockoutMessage("register", ip, email);

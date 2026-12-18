@@ -165,6 +165,8 @@ export async function actionBriefReturnSignIn(formData: FormData) {
 /** "Finish signup": the existing business signup. The saved brief stays here until the account ends. */
 export async function actionBriefFinishSignup() {
   const page = await actionLandingPath("brief");
+  // Visitors from a country Influrios is not in yet join the waitlist instead of signing up.
+  await (await import("@/lib/visitor-country")).redirectIfSignupClosed(page);
   const account = await currentMarketingAccount();
   if (!account) back(page, { step: "return" });
   await startBriefSignup(account.id);

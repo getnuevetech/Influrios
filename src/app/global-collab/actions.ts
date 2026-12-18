@@ -134,6 +134,8 @@ export async function actionConceptReturnSignIn(formData: FormData) {
 export async function actionConceptFinishSignup(formData: FormData) {
   const page = await actionLandingPath("global");
   const id = text(formData, "r", 40);
+  // Visitors from a country Influrios is not in yet join the waitlist instead of signing up.
+  await (await import("@/lib/visitor-country")).redirectIfSignupClosed(page);
   const account = await currentMarketingAccount();
   if (!account) back(page, { step: "return" });
   let draftId = "";
