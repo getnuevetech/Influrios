@@ -38,6 +38,8 @@ export function payoutMethodsCompatibleWithCollection(
   const railAllow: PayoutMethod[] | null =
     collection === "stripe" || isConnectedAccountCollectionProvider(collection)
       ? ["usd_bank", "local_bank"]
+      : collection === "kora"
+        ? ["local_bank", "mpesa"]
       : collection === "flutterwave"
         ? ["flutterwave_payout", "local_bank", "mpesa"]
         : collection === "mpesa"
@@ -517,6 +519,19 @@ export function choosePayoutOnboardingRail(input: {
       emptyHint: showProvider
         ? null
         : "Your country corridor is ready, but the connected-account payment provider is not enabled yet. Ask an admin to enable it on Payment gateways (client id, API key, base URL, and Enabled).",
+    });
+  }
+
+  if (input.corridorActive && collection === "kora") {
+    // Kora pays a bank account or mobile money wallet saved on the Kora payout page.
+    return choice({
+      rail: "provider",
+      countryCode,
+      collectionProviderCode: collection,
+      showStripe: false,
+      showProvider: true,
+      reason: "Corridor collection route is Kora.",
+      emptyHint: null,
     });
   }
 
