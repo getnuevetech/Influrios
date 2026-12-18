@@ -219,7 +219,7 @@ export async function ensureMarketplaceDefaults() {
     {
       code: "NG",
       label: "Nigeria",
-      protectedPaymentsEnabled: false,
+      protectedPaymentsEnabled: true,
       escrowTermAllowed: false,
       fullPrefundingEnabled: false,
       managedIntroductionEnabled: false,
@@ -382,7 +382,8 @@ export async function saveMarketplaceSettings(input: {
 export async function saveJurisdiction(input: {
   code: string;
   label: string;
-  protectedPaymentsEnabled: boolean;
+  /** Deal money is always held by the country's gateway; defaults to on. */
+  protectedPaymentsEnabled?: boolean;
   escrowTermAllowed: boolean;
   fullPrefundingEnabled?: boolean;
   managedIntroductionEnabled?: boolean;
@@ -437,7 +438,7 @@ export async function saveJurisdiction(input: {
   };
   const reviewWindowHours = parseOptionalInt(input.reviewWindowHours, "Review window hours", 8760);
   const maxRevisions = parseOptionalInt(input.maxRevisions, "Max revisions", 20);
-  const protectedPaymentsEnabled = input.protectedPaymentsEnabled;
+  const protectedPaymentsEnabled = input.protectedPaymentsEnabled ?? true;
   const data = {
     label,
     protectedPaymentsEnabled,

@@ -383,7 +383,7 @@ export async function CountryRoutesPanel({
             </tr>
           </thead>
           <tbody>
-            {liveRows.map(({ corridor, jurisdiction, decision, missing, group, blocked, dealChoice }) => (
+            {liveRows.map(({ corridor, decision, missing, group, blocked, dealChoice }) => (
               <tr key={corridor.countryCode} className="border-b border-[#E4EBFF] align-top last:border-0">
                 <td className="px-4 py-3 font-semibold text-indigo">
                   {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}
@@ -403,15 +403,7 @@ export async function CountryRoutesPanel({
                 </td>
                 <td className="px-4 py-3">{decision.currency ?? "—"}</td>
                 <td className="px-4 py-3 text-xs">
-                  {jurisdiction?.protectedPaymentsEnabled === false && corridor.collectionProviderCode ? (
-                    <span className="text-amber-800">
-                      Protected payments are off for this country. Turn them on in{" "}
-                      <Link href="/admin/marketplace/settings" className="underline">
-                        Marketplace settings
-                      </Link>
-                      .
-                    </span>
-                  ) : decision.blockedReason && corridor.collectionProviderCode ? (
+                  {decision.blockedReason && corridor.collectionProviderCode ? (
                     <span className="text-amber-800">{decision.blockedReason}</span>
                   ) : !corridor.collectionProviderCode ? (
                     <span className="text-muted">No gateway</span>

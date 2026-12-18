@@ -2118,7 +2118,7 @@ model ProviderCommand {
 model CollaborationJurisdiction {
   code                       String    @id
   label                      String
-  protectedPaymentsEnabled   Boolean   @default(false)
+  protectedPaymentsEnabled   Boolean   @default(true)
   escrowTermAllowed          Boolean   @default(false)
   /// Full one-shot prefunding (schedule kind "once").
   fullPrefundingEnabled      Boolean   @default(true)

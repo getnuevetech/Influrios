@@ -56,6 +56,19 @@ export async function launchStatusOf(countryCode: string | null | undefined): Pr
   return launchStatusFromRoute({ active: route?.active, gatewayCode: route?.collectionProviderCode, blocked: blocked.has(code) });
 }
 
+/** Every Live country code, read from Country routes (route on + gateway, not Blocked). */
+export async function liveCountryCodes(): Promise<Set<string>> {
+  const [routes, blocked] = await Promise.all([
+    prisma.countryActivationCorridor.findMany({ select: { countryCode: true, active: true, collectionProviderCode: true } }),
+    import("@/lib/payment-gateway-resolver").then((lib) => lib.blockedCountryCodes()).catch(() => new Set<string>()),
+  ]);
+  return new Set(
+    routes
+      .filter((row) => launchStatusFromRoute({ active: row.active, gatewayCode: row.collectionProviderCode, blocked: blocked.has(row.countryCode) }) === "live")
+      .map((row) => row.countryCode),
+  );
+}
+
 export type MoneyGate = { ok: true } | { ok: false; status: LaunchStatus; error: string };
 
 /** Money may move for this country only when it is Live. Unknown country: allowed (the gateway decides). */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { launchStatusFromRoute, launchStatusOf, moneyGateFor, setLaunchStatusesForTests } from "./launch-countries";
+import { launchStatusFromRoute, launchStatusOf, liveCountryCodes, moneyGateFor, setLaunchStatusesForTests } from "./launch-countries";
 import { resolveGatewayFor } from "./payment-gateway-resolver";
 import { useReadyStripeDefault } from "./test-support/deal-gateway";
 
@@ -61,12 +61,14 @@ describe("launch countries", () => {
       await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: true, collectionProviderCode: null } });
       assert.equal(await launchStatusOf(code), "off");
       await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: true, collectionProviderCode: "stripe" } });
+      assert.ok((await liveCountryCodes()).has(code));
       const { removeCountryFromLive } = await import("./country-gateways");
       await removeCountryFromLive({ countryCode: code, actor: "test" });
       const after = await prisma.countryActivationCorridor.findUnique({ where: { countryCode: code } });
       assert.equal(after?.active, false);
       assert.equal(after?.collectionProviderCode, null);
       assert.equal(await launchStatusOf(code), "off");
+      assert.ok(!(await liveCountryCodes()).has(code));
     } finally {
       await prisma.countryActivationCorridor.deleteMany({ where: { countryCode: code } });
       if (prior !== undefined) process.env.INFLURIOS_LAUNCH_GATE = prior;
