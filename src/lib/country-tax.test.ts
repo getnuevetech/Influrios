@@ -548,7 +548,11 @@ describe("saved tax rule identity", () => {
       "Influencer service",
       "Business collaboration fee",
       "Influencer collaboration fee",
+      "Extra campaign page",
+      "Featured placement",
+      "Paid mentorship",
       "Setup fee",
+      "Others (any other product)",
     ]);
     assert.equal(options.filter((item) => item.value.startsWith("subscription:")).length, 2);
   });

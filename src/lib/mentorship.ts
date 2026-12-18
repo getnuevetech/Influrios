@@ -138,9 +138,9 @@ export async function confirmMentorshipPayment(input: {
       checkoutRef: row.checkoutRef || input.checkoutRef,
     },
   });
-  // The fee moves to Operations; if it can't yet, it stays listed as owing on Payment settings.
+  // The fee moves to Operations and the tax to Tax; if they can't yet, they stay listed as owing on Payment settings.
   const { moveOneOffFee } = await import("@/lib/one-off-payments");
-  await moveOneOffFee({ gateway: input.provider, kind: "mentorship", id: row.id, amountCents: row.amountCents, currency: "USD" }).catch(
+  await moveOneOffFee({ gateway: input.provider, kind: "mentorship", id: row.id, amountCents: row.amountCents, taxCents: row.taxCents, currency: "USD" }).catch(
     () => undefined,
   );
   return { ok: true as const, duplicate: false };
@@ -161,7 +161,9 @@ async function airwallexMentorshipCredentials() {
 
 async function openPaidMentorshipCheckout(input: {
   requestId: string;
+  /** Tax included. */
   amountCents: number;
+  taxCents?: number;
   customerEmail?: string;
   userId?: string;
   countryCode?: string | null;
@@ -187,7 +189,7 @@ async function openPaidMentorshipCheckout(input: {
       secret: creds.secret,
       mode: creds.mode,
       amountCents: input.amountCents,
-      name: "Influrios mentorship session",
+      name: `Influrios mentorship session${input.taxCents ? ` (incl. ${(input.taxCents / 100).toFixed(2)} USD tax)` : ""}`,
       successUrl,
       cancelUrl,
       customerEmail: input.customerEmail,
@@ -426,6 +428,19 @@ export async function requestMentorship(input: {
   }
 
   const paid = Boolean(input.paidRequested) && paidOn;
+  const mentee = paid
+    ? await prisma.creator.findUnique({ where: { id: input.menteeCreatorId }, select: { locationCountry: true, userId: true } }).catch(() => null)
+    : null;
+  // Tax by the buyer's country: the Paid mentorship rate, else that country's Others rate, else none.
+  let taxCents = 0;
+  if (paid) {
+    const { oneOffTax } = await import("@/lib/one-off-payments");
+    const { buyerTaxCountry } = await import("@/lib/tax-settings");
+    const country = await buyerTaxCountry(mentee?.userId ?? input.userId).catch(() => "");
+    const tax = await oneOffTax({ kind: "mentorship", countryCode: country, baseCents: MENTORSHIP_SESSION_CENTS, currency: "USD" });
+    if (!tax.ok) return { ok: false as const, error: tax.error };
+    taxCents = tax.taxCents;
+  }
   const row = await prisma.mentorshipRequest.create({
     data: {
       mentorCreatorId: input.mentorCreatorId,
@@ -435,16 +450,15 @@ export async function requestMentorship(input: {
       status: "pending",
       paymentStatus: "unpaid",
       amountCents: paid ? MENTORSHIP_SESSION_CENTS : 0,
+      taxCents,
     },
   });
   if (!paid) return { ok: true as const, request: row, usesCollaborationHolding: false as const, checkoutUrl: null };
-  const mentee = await prisma.creator
-    .findUnique({ where: { id: input.menteeCreatorId }, select: { locationCountry: true } })
-    .catch(() => null);
   const { resolveCountry } = await import("@/lib/countries");
   const opened = await openPaidMentorshipCheckout({
     requestId: row.id,
-    amountCents: MENTORSHIP_SESSION_CENTS,
+    amountCents: MENTORSHIP_SESSION_CENTS + taxCents,
+    taxCents,
     customerEmail: input.customerEmail,
     userId: input.userId,
     countryCode: mentee?.locationCountry ? resolveCountry(mentee.locationCountry)?.code ?? null : null,

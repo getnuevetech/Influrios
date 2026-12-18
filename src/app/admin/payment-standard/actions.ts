@@ -85,6 +85,10 @@ const CUSTOMER_ROLE: Record<ChargeFamily, string> = {
   influencer_fee: "influencer",
   influencer_service: "services",
   other: "business",
+  campaign_page: "subscriber",
+  featured_placement: "influencer",
+  mentorship: "influencer",
+  others: "subscriber",
 };
 
 export async function actionSaveTaxConfiguration(formData: FormData): Promise<{ ok: true; id: string; summary?: string } | { ok: false; error: string }> {

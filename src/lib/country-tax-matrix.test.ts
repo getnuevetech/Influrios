@@ -43,7 +43,8 @@ describe("country tax table", () => {
   it("puts each country on a row and each product in its own column", () => {
     const matrix = countryTaxMatrix({ rules: [...usRules, ...gbRules], plans, fees });
     assert.deepEqual(matrix.columns.map((column) => column.label), [
-      "All subscription plans", "Starter", "Pro", "Influencer service", "Business collaboration fee", "Influencer collaboration fee", "Setup fee",
+      "All subscription plans", "Starter", "Pro", "Influencer service", "Business collaboration fee", "Influencer collaboration fee",
+      "Extra campaign page", "Featured placement", "Paid mentorship", "Setup fee", "Others (any other product)",
     ]);
     assert.deepEqual(matrix.rows.map((row) => row.countryCode), ["GB", "US"]);
     const us = matrix.rows.find((row) => row.countryCode === "US");
@@ -164,5 +165,47 @@ describe("country tax table", () => {
     const starter = calculateCountryTax({ rules: usRules, chargeId: "plan_starter", family: "subscription", countryCode: "US", baseCents: 10_000, currency: "USD", at: "2026-12-16T00:00:00.000Z" });
     assert.equal(pro.taxCents, 725);
     assert.equal(starter.taxCents, 500);
+  });
+});
+
+describe("Others fallback and one-off products", () => {
+  const at = "2026-12-16T00:00:00.000Z";
+  const others = rule({ id: "ph_others", countryCode: "PH", family: "others", method: "percentage", ratePercent: 12 });
+  const featured = rule({ id: "ph_feat", countryCode: "PH", family: "featured_placement", method: "percentage", ratePercent: 5 });
+
+  it("a product with its own rate uses it; one without uses the country's Others rate", () => {
+    const own = calculateCountryTax({ rules: [others, featured], chargeId: "", family: "featured_placement", countryCode: "PH", baseCents: 10_000, currency: "USD", at });
+    const fallback = calculateCountryTax({ rules: [others, featured], chargeId: "", family: "campaign_page", countryCode: "PH", baseCents: 10_000, currency: "USD", at });
+    const subscription = calculateCountryTax({ rules: [others], chargeId: "plan_pro", family: "subscription", countryCode: "PH", baseCents: 10_000, currency: "USD", at });
+    assert.equal(own.taxCents, 500);
+    assert.equal(fallback.taxCents, 1_200);
+    assert.equal(fallback.ruleId, "ph_others");
+    assert.equal(subscription.taxCents, 1_200);
+  });
+
+  it("a country with neither a product rate nor Others has no rule", () => {
+    const none = calculateCountryTax({ rules: [others], chargeId: "", family: "mentorship", countryCode: "US", baseCents: 10_000, currency: "USD", at });
+    assert.equal(none.ok, false);
+    assert.equal(none.status, "missing_rule");
+  });
+
+  it("one-off charges add no tax when the country has no rate, and stop on a broken rule", async () => {
+    const { oneOffTaxFrom } = await import("@/lib/one-off-payments");
+    const none = calculateCountryTax({ rules: [], chargeId: "", family: "mentorship", countryCode: "US", baseCents: 4_900, currency: "USD", at });
+    assert.deepEqual(oneOffTaxFrom(none, "US"), { ok: true, taxCents: 0, reason: "No tax rate for this country.", countryCode: "US" });
+    const taxed = calculateCountryTax({ rules: [others], chargeId: "", family: "mentorship", countryCode: "PH", baseCents: 4_900, currency: "USD", at });
+    const result = oneOffTaxFrom(taxed, "PH");
+    assert.equal(result.ok && result.taxCents, 588);
+    const twin = rule({ id: "ph_others_2", countryCode: "PH", family: "others", method: "percentage", ratePercent: 10 });
+    const conflict = calculateCountryTax({ rules: [others, twin], chargeId: "", family: "mentorship", countryCode: "PH", baseCents: 4_900, currency: "USD", at });
+    assert.equal(oneOffTaxFrom(conflict, "PH").ok, false);
+  });
+
+  it("shows the add-on and Others columns in the table", () => {
+    const matrix = countryTaxMatrix({ rules: [others, featured], plans, fees });
+    const ph = matrix.rows.find((row) => row.countryCode === "PH");
+    assert.equal(ph?.cells["family:others"]?.ratePercent, 12);
+    assert.equal(ph?.cells["family:featured_placement"]?.ratePercent, 5);
+    assert.equal(matrix.columns.at(-1)?.key, "family:others");
   });
 });
