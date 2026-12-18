@@ -6,8 +6,10 @@ import { redirect } from "next/navigation";
 import { getCreatorSessionDraft } from "@/lib/claim";
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { prisma } from "@/lib/db";
-import { listKycRequirements, submitDocumentKyc } from "@/lib/kyc-document";
+import { appOrigin } from "@/lib/creator-og";
+import { listKycRequirements, startVendorKycSubmission, submitDocumentKyc } from "@/lib/kyc-document";
 import { resolveKycRoute } from "@/lib/kyc-routing";
+import { kycVendorAdapter } from "@/lib/kyc-vendors";
 
 function isNextRedirect(error: unknown) {
   return (
@@ -74,4 +76,39 @@ export async function actionSubmitDocumentKyc(formData: FormData) {
   }
   revalidatePath("/dashboard/kyc");
   redirect("/dashboard/kyc?saved=submitted");
+}
+
+export type VendorKycStart = { ok: true; browser: Record<string, unknown> } | { ok: false; error: string };
+
+/** Start the fallback vendor ID check (Smile ID) for the influencer's country and return what the browser needs. */
+export async function actionStartVendorKyc(): Promise<VendorKycStart> {
+  await requireSensitiveStepUp({ returnTo: "/dashboard/kyc" });
+  const { draft, creator, countryCode, route } = await creatorContext();
+  if (!countryCode) return { ok: false, error: "Set your country on your profile first." };
+  if (route.type !== "vendor" || !route.vendor) return { ok: false, error: "Your country uses a different KYC type." };
+  const existing = await prisma.creatorKycSubmission.findUnique({ where: { creatorSlug: draft.slug }, select: { status: true } });
+  if (existing?.status === "verified") return { ok: false, error: "Your identity check is already complete." };
+  const adapter = await kycVendorAdapter(route.vendor.vendor);
+  if (!adapter) return { ok: false, error: `${route.vendor.vendorName} is not available right now. Try again later.` };
+  try {
+    const launch = await adapter.start({
+      userId: draft.slug,
+      countryCode,
+      product: route.vendor.product,
+      callbackUrl: `${appOrigin()}/api/kyc/${route.vendor.vendor.replace("_", "-")}/callback`,
+    });
+    await startVendorKycSubmission({
+      slug: draft.slug,
+      creatorId: creator?.id ?? null,
+      countryCode,
+      vendor: launch.vendor,
+      jobId: launch.jobId,
+    });
+    revalidatePath("/dashboard/kyc");
+    return { ok: true, browser: launch.browser };
+  } catch (error) {
+    if (isNextRedirect(error)) throw error;
+    console.error("vendor kyc start", error);
+    return { ok: false, error: `Could not start the ${route.vendor.vendorName} check. Try again in a minute.` };
+  }
 }

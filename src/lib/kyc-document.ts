@@ -537,3 +537,102 @@ export async function adminSetCreatorKyc(input: {
   });
   return creator;
 }
+
+/**
+ * Fallback vendor check (Smile ID today): record the job the influencer is about to start.
+ * The submission waits as pending_gateway until the vendor's result arrives.
+ */
+export async function startVendorKycSubmission(input: {
+  slug: string;
+  creatorId: string | null;
+  countryCode: string;
+  vendor: string;
+  jobId: string;
+}) {
+  const data = {
+    creatorId: input.creatorId,
+    countryCode: input.countryCode,
+    kycModel: "vendor",
+    gatewayProviderId: null,
+    gatewaySessionId: input.jobId,
+    gatewaySessionUrl: "",
+    status: "pending_gateway",
+    rejectionReason: "",
+    reviewedBy: "",
+    reviewedAt: null,
+    verifiedByProvider: "",
+    identityExpiresAt: null,
+  };
+  const submission = await prisma.creatorKycSubmission.upsert({
+    where: { creatorSlug: input.slug },
+    update: data,
+    create: { creatorSlug: input.slug, ...data, detailsJson: { vendor: input.vendor } },
+  });
+  if (input.creatorId) {
+    await prisma.creator.update({ where: { id: input.creatorId }, data: { identityVerified: "PENDING" } }).catch(() => undefined);
+  }
+  return submission;
+}
+
+/**
+ * Apply a vendor result to the submission that started the job. A pass verifies the ID
+ * (verifiedByProvider = the vendor) and is screened against the sanctions lists; a fail lets the
+ * influencer try again; pending leaves the submission waiting.
+ */
+export async function completeVendorKyc(input: {
+  vendor: string;
+  result: {
+    jobId: string;
+    outcome: "passed" | "failed" | "pending";
+    reason: string;
+    fullName: string;
+    dateOfBirth: string;
+    documentExpiresAt: Date | null;
+  };
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const jobId = input.result.jobId.trim();
+  if (!jobId) throw new Error("The ID check result has no job reference.");
+  const submission = await prisma.creatorKycSubmission.findFirst({ where: { gatewaySessionId: jobId, kycModel: "vendor" } });
+  if (!submission) throw new Error("That ID check was not found.");
+  // A decided job is not decided again by a repeated callback.
+  if (submission.status === "verified" || submission.status === "rejected") return { submission, outcome: submission.status };
+  if (input.result.outcome === "pending") return { submission, outcome: "pending" as const };
+
+  const expired = input.result.documentExpiresAt && input.result.documentExpiresAt <= now;
+  const passed = input.result.outcome === "passed" && !expired;
+  const reason = passed
+    ? ""
+    : expired
+      ? "Your ID document has expired. Start the check again with a document that is still valid."
+      : (input.result.reason || "The ID check did not pass. Start it again with a clear photo of your ID.").slice(0, 500);
+  const legalName = input.result.fullName.trim().replace(/\s+/g, " ").slice(0, 200);
+  const dateOfBirth = isoDate(input.result.dateOfBirth) ? input.result.dateOfBirth.trim() : "";
+
+  const creator = await applyIdentityDecision({
+    creatorId: submission.creatorId,
+    creatorSlug: submission.creatorSlug,
+    decision: passed ? "verified" : "rejected",
+  });
+  const updated = await prisma.creatorKycSubmission.update({
+    where: { id: submission.id },
+    data: {
+      status: passed ? "verified" : "rejected",
+      creatorId: creator?.id ?? submission.creatorId,
+      rejectionReason: reason,
+      reviewedBy: input.vendor.slice(0, 120),
+      reviewedAt: now,
+      verifiedByProvider: passed ? input.vendor : "",
+      identityExpiresAt: passed ? input.result.documentExpiresAt : null,
+      ...(legalName ? { legalName } : {}),
+      ...(dateOfBirth ? { dateOfBirth } : {}),
+    },
+  });
+  if (passed) {
+    // The vendor checks the ID; Influrios still screens the verified name against the sanctions lists.
+    const { screenKycSubmission } = await import("@/lib/kyc-compliance");
+    await screenKycSubmission(updated.id, now).catch((error) => console.error("kyc sanctions screening", error));
+  }
+  return { submission: updated, outcome: passed ? ("verified" as const) : ("rejected" as const) };
+}

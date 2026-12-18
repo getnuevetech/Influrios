@@ -181,7 +181,7 @@ export async function kycPayoutBlock(input: { creatorSlug: string; creatorId?: s
   const latest = (check: KycCheck) => overrides.find((row) => row.check === check) ?? null;
 
   const submission = await prisma.creatorKycSubmission.findUnique({ where: { creatorSlug: input.creatorSlug }, include: { documents: true } });
-  if (submission?.kycModel === "government_id") {
+  if (submission?.kycModel === "government_id" || submission?.kycModel === "vendor") {
     await rescreenIfStale(submission, now).catch(() => undefined);
     const fresh = await prisma.creatorKycSubmission.findUnique({
       where: { id: submission.id },
@@ -198,9 +198,14 @@ export async function kycPayoutBlock(input: { creatorSlug: string; creatorId?: s
       });
     }
     const expired = submission.documents.find((document) => document.expiresAt && document.expiresAt <= now);
+    // A vendor-checked ID carries the expiry date the vendor read from the document.
+    const idExpired = submission.identityExpiresAt && submission.identityExpiresAt <= now;
     const expiry = latest("document_expiry");
-    if (expiry?.decision === "block" || (expired && expiry?.decision !== "clear")) {
-      reasons.push({ check: "document_expiry", message: `${expired?.label ?? "An identity document"} has expired. Upload a new one.` });
+    if (expiry?.decision === "block" || ((expired || idExpired) && expiry?.decision !== "clear")) {
+      const message = expired || !idExpired
+        ? `${expired?.label ?? "An identity document"} has expired. Upload a new one.`
+        : "Your verified ID has expired. Run the ID check again with a valid document.";
+      reasons.push({ check: "document_expiry", message });
     }
   }
 
