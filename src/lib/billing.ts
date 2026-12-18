@@ -648,6 +648,11 @@ export async function startCheckout(input: {
     amountOffCents: number | null;
     version: number;
   } | null;
+  /**
+   * Pricing table for the payer's country. When set, the plan is charged inline at unitCents per period
+   * (price with extras, before tax) and the passed-on fee is its own untaxed line.
+   */
+  pricing?: { unitCents: number; feeCents: number; feeName: string; opsCents: number } | null;
 }): Promise<StartCheckoutResult> {
   const product = getProduct(input.sku);
   const { findActivePlan } = await import("@/lib/entitlements-db");
@@ -708,7 +713,7 @@ export async function startCheckout(input: {
       resolved = await recurringOfferFor(input.sku, interval);
     }
     if (!resolved.ok) return { ok: false, error: `${resolved.reason} Nothing was charged.` };
-    if (interval === "year" && resolved.offer.priceId === "") {
+    if (interval === "year" && resolved.offer.priceId === "" && !input.pricing) {
       return { ok: false, error: "Annual billing is not available for this plan. Nothing was charged." };
     }
     const priceId =
@@ -717,7 +722,14 @@ export async function startCheckout(input: {
         : product
           ? await planMonthlyPriceId(product.sku, product.stripePriceEnv, product.creatorPlan ?? product.businessPlan)
           : customPrice;
-    const amountCents = resolved.offer.amountCents;
+    const amountCents = input.pricing ? input.pricing.unitCents : resolved.offer.amountCents;
+    const pricingLines = input.pricing
+      ? {
+          inlinePrice: true,
+          feeLine: input.pricing.feeCents > 0 ? { amountCents: input.pricing.feeCents, name: input.pricing.feeName } : null,
+          subscriptionMetadata: { pricingFeeCents: String(input.pricing.feeCents), pricingOpsCents: String(input.pricing.opsCents) },
+        }
+      : {};
     const origin = getAppOrigin();
     let taxRateId = "";
     if (input.taxPercent != null && input.taxPercent > 0) {
@@ -790,6 +802,7 @@ export async function startCheckout(input: {
         couponId,
         automaticTax: input.automaticTax === true && !taxRateId,
         taxRateId,
+        ...pricingLines,
       });
       if (!openedAttempt.ok) {
         await releaseDiscountReservation(reserved.reservation.id, "abandoned");
@@ -829,6 +842,7 @@ export async function startCheckout(input: {
       },
       automaticTax: input.automaticTax === true && !taxRateId,
       taxRateId,
+      ...pricingLines,
     });
     if (!opened.ok) return opened;
     await upsertAttempt({

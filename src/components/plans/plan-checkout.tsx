@@ -26,6 +26,8 @@ type Preview = {
   totalCents: number | null;
   subtotalCents: number | null;
   ratePercent?: number | null;
+  /** Lines from Payment settings > Pricing for the payer's country (extras, transaction fee). Null when the plan price applies as is. */
+  priceLines?: { key: string; label: string; amountCents: number }[] | null;
   reason: string;
   typedDiscount?: string;
   discountCents?: number | null;
@@ -370,7 +372,20 @@ export function PlanCheckout({
             <p className="mt-4 text-sm text-amber-950">{TAX_COPY.provider} <button type="button" className="font-semibold underline" onClick={() => void runPreview()}>Retry</button></p>
           ) : null}
           {notice === "unavailable" ? <p className="mt-4 text-sm text-amber-900">{TAX_COPY.unavailable}</p> : null}
-          {showBreakdown && lines && !recovery ? (
+          {showBreakdown && lines && !recovery && preview?.priceLines?.length ? (
+            <dl className="mt-4 space-y-1 rounded-2xl bg-[#F6F7FB] px-4 py-3 text-sm">
+              {preview.priceLines.map((line) => (
+                <div key={line.key} className={`flex justify-between ${line.key === "discount" ? "text-emerald-700" : ""}`}>
+                  <dt>{line.key === "base" ? (billingInterval === "year" ? "Annual price" : "Price") : line.key === "discount" ? `Code ${discountCode}` : line.key === "tax" && lines.ratePercent != null ? `${line.label} (${lines.ratePercent}%)` : line.label}</dt>
+                  <dd>{line.amountCents < 0 ? `−${money(-line.amountCents)}` : money(line.amountCents)}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between font-semibold"><dt>Amount due</dt><dd>{money(preview.totalCents ?? lines.totalCents)}</dd></div>
+              {preview?.renewalOn && preview.renewalPriceCents != null ? (
+                <p className="pt-1 text-xs text-muted">Renews {preview.renewalOn} at {money(preview.renewalPriceCents)}/{billingInterval === "year" ? "year" : "month"} plus applicable tax and fees.</p>
+              ) : null}
+            </dl>
+          ) : showBreakdown && lines && !recovery ? (
             <dl className="mt-4 space-y-1 rounded-2xl bg-[#F6F7FB] px-4 py-3 text-sm">
               <div className="flex justify-between"><dt>{billingInterval === "year" ? "Annual price" : "Subtotal"}</dt><dd>{money(discountCode && preview?.discountCents ? chargeCents : lines.baseCents)}</dd></div>
               {preview?.discountCents ? <div className="flex justify-between text-emerald-700"><dt>Code {discountCode}</dt><dd>−{money(preview.discountCents)}</dd></div> : null}

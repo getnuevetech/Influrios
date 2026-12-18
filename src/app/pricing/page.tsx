@@ -30,6 +30,11 @@ export default async function PricingPage({ searchParams }: Props) {
   const currentCode = identity?.creator?.planTier || identity?.planTier || null;
   const billingCountry = memberBillingCountry({ location: identity?.creator?.locationCountry });
   const views = annualOfferViews(annual);
+  // Plan prices for the member's country (else the visitor's), from Payment settings > Pricing.
+  const { countryPlanCards } = await import("@/lib/pricing/subscription");
+  const { visitorCountry } = await import("@/lib/visitor-country");
+  const cardCountry = billingCountry || ((await visitorCountry().catch(() => null))?.code ?? "");
+  const countryCards = await countryPlanCards({ plans: matrix.plans, annualBySku: views.amounts, countryCode: cardCountry });
   const taxByCode = await subscriptionTaxGates(matrix.plans, billingCountry || "US").catch(() => ({} as Record<string, import("@/lib/tax-configuration").PlanTaxGate>));
   await Promise.all(
     matrix.plans.map((plan) => {
@@ -44,9 +49,9 @@ export default async function PricingPage({ searchParams }: Props) {
       accountRole={account?.role}
       currentCode={currentCode}
       currentAmountCents={matrix.plans.find((plan) => plan.code === currentCode)?.amountCents ?? null}
-      matrix={matrix}
+      matrix={{ ...matrix, plans: countryCards.plans }}
       interval={parseBillingInterval(params.interval)}
-      annualBySku={views.amounts}
+      annualBySku={countryCards.annualBySku}
       annualCheckoutBySku={views.checkout}
       taxByCode={taxByCode}
       billingCountry={billingCountry}

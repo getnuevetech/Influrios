@@ -1637,6 +1637,9 @@ model SubscriptionState {
   /// The price per period before tax, the tax, and their currency, for pay-link renewals.
   amountCents        Int                         @default(0)
   taxCents           Int                         @default(0)
+  /// Pricing table, per period: the passed-on gateway fee and the part of amountCents that moves to Operations.
+  feeCents           Int                         @default(0)
+  opsCents           Int                         @default(0)
   currency           String                      @default("USD")
   renewalNotices     SubscriptionRenewalNotice[]
   charges            SubscriptionCharge[]
@@ -3362,6 +3365,10 @@ model SubscriptionCharge {
   /// Before tax.
   amountCents     Int
   taxCents        Int                @default(0)
+  /// Pricing table: the passed-on gateway fee (added after tax, stays in the main account) and the part of
+  /// amountCents that is named extras moving to Operations.
+  feeCents        Int                @default(0)
+  opsCents        Int                @default(0)
   /// The plan price per period before any first-period code; renewals charge this.
   baseCents       Int                @default(0)
   currency        String             @default("USD")

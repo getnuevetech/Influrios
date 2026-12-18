@@ -21,7 +21,12 @@ export type InvoiceSplit = {
   currency: string;
   paidCents: number;
   taxCents: number;
+  /** To Subscription: the amount before tax less the passed-on fee and the Operations extras. */
   netCents: number;
+  /** Named extras to Operations (Pricing table). */
+  operationsCents: number;
+  /** The passed-on gateway fee: stays in the platform balance. */
+  feeCents: number;
   chargeId: string;
   /** Set when the invoice was a destination charge: the whole amount already went to Subscription. */
   destinationTransferId: string;
@@ -56,6 +61,13 @@ export function invoiceSplit(invoice: Record<string, unknown>): InvoiceSplit | n
   const tax = fromLines > 0 ? fromLines : Math.max(0, Number(invoice.tax) || 0);
   // Never move more tax than was paid (a discount can bring the paid total under the tax line).
   const taxCents = Math.min(tax, paid);
+  // Pricing table parts kept on the subscription: the passed-on fee stays in the balance, extras go to Operations.
+  const details = invoice.subscription_details as { metadata?: Record<string, unknown> } | null | undefined;
+  const meta = details?.metadata ?? {};
+  const shares = { feeCents: Math.max(0, Number(meta.pricingFeeCents) || 0), opsCents: Math.max(0, Number(meta.pricingOpsCents) || 0) };
+  const net = paid - taxCents;
+  const feeCents = Math.min(shares.feeCents, net);
+  const opsCents = Math.min(shares.opsCents, net - feeCents);
   return {
     invoiceId: String(invoice.id ?? ""),
     invoiceNumber: String(invoice.number ?? ""),
@@ -64,7 +76,9 @@ export function invoiceSplit(invoice: Record<string, unknown>): InvoiceSplit | n
     currency: String(invoice.currency ?? "usd").toUpperCase(),
     paidCents: paid,
     taxCents,
-    netCents: paid - taxCents,
+    netCents: net - feeCents - opsCents,
+    operationsCents: opsCents,
+    feeCents,
     chargeId,
     destinationTransferId: destinationTransferId.startsWith("tr_") ? destinationTransferId : "",
     destinationAccount: ACCOUNT.test(destinationAccount) ? destinationAccount : "",
@@ -174,6 +188,26 @@ export async function splitSubscriptionInvoice(invoiceId: string) {
             details: { invoiceNumber: split.invoiceNumber, subscriptionId: split.subscriptionId, chargeId: split.chargeId },
           },
           () => transferTo(creds.secret, collection, split, split.netCents, "subscription_net", `subnet-${split.invoiceId}`),
+        );
+        if (!sent.ok) problems.push(sent.error);
+      }
+    }
+    if (split.operationsCents > 0) {
+      const operations = await platformAccountId("stripe", "OPERATIONS");
+      if (!ACCOUNT.test(operations)) problems.push("The Operations Stripe account is not set.");
+      else {
+        const sent = await tracked(
+          {
+            ...base,
+            kind: "fee_transfer",
+            fromRole: "PLATFORM",
+            toRole: "OPERATIONS",
+            toAccountId: operations,
+            amountCents: split.operationsCents,
+            idempotencyKey: `stripe:subops:${split.invoiceId}`,
+            details: { invoiceNumber: split.invoiceNumber, subscriptionId: split.subscriptionId, chargeId: split.chargeId, reason: "subscription extras" },
+          },
+          () => transferTo(creds.secret, operations, split, split.operationsCents, "subscription_extras", `subops-${split.invoiceId}`),
         );
         if (!sent.ok) problems.push(sent.error);
       }

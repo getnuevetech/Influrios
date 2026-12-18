@@ -117,3 +117,20 @@ export async function actionSaveGatewayFeeRate(formData: FormData): Promise<Resu
   revalidate();
   return { ok: true, message: "Fee rate saved. New prices use it; payments already open keep their fee." };
 }
+
+/** Move one country's current subscribers to the Pricing table price from their next renewal. */
+export async function actionApplyPricesToExisting(formData: FormData): Promise<Result> {
+  const session = await getAdminSession();
+  if (!session || !hasPermission(session, "tax.edit")) return { ok: false, error: NO_ACCESS };
+  const countryCode = String(formData.get("countryCode") ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(countryCode)) return { ok: false, error: "Choose a country." };
+  const { applyPricesToExisting } = await import("@/lib/pricing/subscription");
+  const result = await applyPricesToExisting({ countryCode, actor: session.email });
+  revalidate();
+  const parts = [
+    `${result.moved} ${result.moved === 1 ? "subscriber renews" : "subscribers renew"} at the new price from their next renewal`,
+    result.unchanged ? `${result.unchanged} already on it` : "",
+    result.gatewayKept ? `${result.gatewayKept} renewed by the gateway's own subscription service keep their price until they change plan` : "",
+  ].filter(Boolean);
+  return { ok: true, message: `${parts.join(". ")}.` };
+}

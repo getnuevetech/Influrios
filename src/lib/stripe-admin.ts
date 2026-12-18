@@ -290,9 +290,15 @@ export async function openStripeCheckout(input: {
   automaticTax?: boolean;
   taxRateId?: string;
   couponId?: string;
+  /** Pricing table: charge amountCents per period inline (no saved price), for monthly and yearly alike. */
+  inlinePrice?: boolean;
+  /** Pricing table: the passed-on gateway fee per period, its own recurring line with no tax. */
+  feeLine?: { amountCents: number; name: string } | null;
+  /** Kept on the subscription so each paid invoice can be split (fee stays, extras to Operations). */
+  subscriptionMetadata?: Record<string, string>;
 }) {
   const interval = input.interval === "year" ? "year" : "month";
-  if (interval === "year" && !input.priceId) {
+  if (interval === "year" && !input.priceId && !input.inlinePrice) {
     return { ok: false as const, error: "Annual billing is not available for this plan. Nothing was charged." };
   }
   const body = new URLSearchParams({
@@ -304,7 +310,7 @@ export async function openStripeCheckout(input: {
   body.set("metadata[billingInterval]", interval);
   body.set("subscription_data[metadata][billingInterval]", interval);
   // Each paid invoice is split afterwards: the amount before tax to Subscription, the tax to Tax.
-  if (input.priceId) {
+  if (input.priceId && !input.inlinePrice) {
     body.set("line_items[0][price]", input.priceId);
   } else {
     body.set("line_items[0][price_data][currency]", "usd");
@@ -313,7 +319,15 @@ export async function openStripeCheckout(input: {
     body.set("line_items[0][price_data][product_data][name]", input.name);
     body.set("line_items[0][price_data][product_data][description]", input.description);
   }
+  if (input.feeLine && input.feeLine.amountCents > 0) {
+    body.set("line_items[1][quantity]", "1");
+    body.set("line_items[1][price_data][currency]", "usd");
+    body.set("line_items[1][price_data][unit_amount]", String(input.feeLine.amountCents));
+    body.set("line_items[1][price_data][recurring][interval]", interval);
+    body.set("line_items[1][price_data][product_data][name]", input.feeLine.name);
+  }
   for (const [key, value] of Object.entries(input.metadata)) body.set(`metadata[${key}]`, value);
+  for (const [key, value] of Object.entries(input.subscriptionMetadata ?? {})) body.set(`subscription_data[metadata][${key}]`, value);
   if (input.customerEmail) body.set("customer_email", input.customerEmail);
   if (input.couponId) body.set("discounts[0][coupon]", input.couponId);
   if (input.taxRateId) {

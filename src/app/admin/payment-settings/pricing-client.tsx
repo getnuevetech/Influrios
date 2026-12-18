@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { actionSaveCountryPrices, actionSavePriceExtras } from "@/app/admin/payment-settings/pricing-actions";
+import { actionApplyPricesToExisting, actionSaveCountryPrices, actionSavePriceExtras } from "@/app/admin/payment-settings/pricing-actions";
 import { CenteredPopup, SearchableSelect } from "@/app/admin/payment-settings/tax-settings-client";
 import { calculateCountryTax, type CountryTaxRule } from "@/lib/country-tax";
 import { DEFAULT_COUNTRY, quotePrice, taxFamilyFor, type FeeRate, type PriceQuote, type PriceRow, type PriceSettings } from "@/lib/pricing/quote";
@@ -303,6 +303,22 @@ function CountryPriceDialog(props: Props & { initialCountry: string; onClose: ()
     }
   }
 
+  async function applyExisting() {
+    setPending(true);
+    setError("");
+    try {
+      const data = new FormData();
+      data.set("countryCode", countryCode);
+      const result = await actionApplyPricesToExisting(data);
+      if (!result.ok) setError(result.error);
+      else props.onSaved(`${nameOf(props.countries, countryCode)}: ${result.message}`);
+    } catch {
+      setError("Existing subscribers could not be moved.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   const choices = props.countries.map((c) => ({ value: c.code, label: c.name }));
 
   return (
@@ -392,7 +408,10 @@ function CountryPriceDialog(props: Props & { initialCountry: string; onClose: ()
               <button type="button" className="rounded-full px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50" onClick={() => setConfirmDelete(true)}>{isDefault ? "Clear defaults" : "Delete country prices"}</button>
             )
           ) : <span />}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {props.canEdit && existing && editingExisting && !isDefault ? (
+              <button type="button" disabled={pending} title="Subscribers in this country renew at these prices from their next renewal" className="rounded-full border px-4 py-2 text-sm font-semibold text-indigo disabled:opacity-50" onClick={() => void applyExisting()}>Apply to existing subscribers</button>
+            ) : null}
             <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold" onClick={props.onClose}>Cancel</button>
             {props.canEdit ? (
               <button type="button" disabled={pending || !countryCode} className="rounded-full bg-violet px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => void submit(Object.values(drafts))}>{pending ? "Saving…" : "Save prices"}</button>

@@ -69,6 +69,7 @@ export const koraSubscriptionOps: SubscriptionGatewayOps = {
   async splitPaid(split) {
     const moves = [
       { kind: "subscription_transfer" as const, toRole: "SUBSCRIPTION", amountCents: split.netCents, key: `sub_${split.ref}` },
+      { kind: "fee_transfer" as const, toRole: "OPERATIONS", amountCents: split.operationsCents ?? 0, key: `subops_${split.ref}` },
       { kind: "tax_transfer" as const, toRole: "TAX", amountCents: split.taxCents, key: `subtax_${split.ref}` },
     ];
     for (const move of moves) {
