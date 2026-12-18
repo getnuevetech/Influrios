@@ -108,7 +108,7 @@ export async function LaunchControlsPanel() {
             </form>
           ) : null}
       </AdminCollapse>
-      <AdminCollapse title="Extra funding paths" subtitle="Cross-border, team funding, automatic approval, all-in budget">
+      <AdminCollapse title="Extra funding paths" subtitle="Cross-border, team funding, all-in budget">
           <p className="mt-1 text-sm text-muted">
             Each path stays off until it is saved here. Turning one on does not charge a deal and does not approve live collection.
           </p>
@@ -116,10 +116,9 @@ export async function LaunchControlsPanel() {
             <form action={actionSaveDeferredFunding} className="mt-3 grid gap-2 text-sm">
               <label className="flex gap-2"><input type="checkbox" name="crossBorderFundingEnabled" defaultChecked={launchGate?.crossBorderFundingEnabled} /> Cross-border funding</label>
               <label className="flex gap-2"><input type="checkbox" name="teamFundingEnabled" defaultChecked={launchGate?.teamFundingEnabled} /> Team funding</label>
-              <label className="flex gap-2"><input type="checkbox" name="automaticMilestoneApprovalEnabled" defaultChecked={launchGate?.automaticMilestoneApprovalEnabled} /> Automatic milestone approval</label>
               <label className="flex gap-2"><input type="checkbox" name="allInBudgetEntryEnabled" defaultChecked={launchGate?.allInBudgetEntryEnabled} /> All-in budget entry</label>
               <p className="text-xs text-muted">
-                Payout approval and the provider send live on Marketplace ledger → Payout release. Saving this form leaves those switches as they are.
+                Automatic milestone approval is on Marketplace settings → Review and limits. Payout approval and the provider send live on Marketplace ledger → Payout release. Saving this form leaves those switches as they are.
               </p>
               <input name="reason" required minLength={8} placeholder="Reason for this change" className="rounded-lg border px-3 py-2" aria-label="Reason for this change" />
               <button className="w-fit rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">Save funding paths</button>

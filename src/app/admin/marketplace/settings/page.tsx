@@ -382,7 +382,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
                 defaultChecked={config.autoApprovalEnabled}
                 className="accent-violet"
               />
-              Run milestone auto-approval job when the review window expires
+              Automatic milestone approval: approve a submitted milestone when its review window ends (the only switch for this)
             </label>
             <label className="text-xs font-semibold text-muted">
               Kill fee % (current milestone after work begins)

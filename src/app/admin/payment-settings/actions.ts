@@ -84,7 +84,8 @@ export async function actionSaveDeferredFunding(formData: FormData) {
       switches: {
         crossBorderFundingEnabled: formData.get("crossBorderFundingEnabled") === "on",
         teamFundingEnabled: formData.get("teamFundingEnabled") === "on",
-        automaticMilestoneApprovalEnabled: formData.get("automaticMilestoneApprovalEnabled") === "on",
+        // Retired switch: automatic milestone approval is the Marketplace settings switch alone.
+        automaticMilestoneApprovalEnabled: gate?.automaticMilestoneApprovalEnabled === true,
         automaticProviderSwitchingEnabled: gate?.automaticProviderSwitchingEnabled === true,
         allInBudgetEntryEnabled: formData.get("allInBudgetEntryEnabled") === "on",
         automaticReleaseApprovalEnabled: gate?.automaticReleaseApprovalEnabled === true,

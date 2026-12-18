@@ -283,7 +283,7 @@ export async function marketplaceConfig() {
     riskControlsEnabled: settings?.riskControlsEnabled ?? true,
     maxOpenDisputes: settings?.maxOpenDisputes ?? 0,
     cancelUnconfirmed: settings?.cancelUnconfirmed ?? true,
-    autoApprovalEnabled: settings?.autoApprovalEnabled ?? true,
+    autoApprovalEnabled: settings?.autoApprovalEnabled ?? false,
     killFeeBps: settings?.killFeeBps ?? 2500,
     killFeeFixedCents: settings?.killFeeFixedCents ?? 0,
     attributionWindowDays: settings?.attributionWindowDays ?? 90,
@@ -1019,12 +1019,8 @@ export async function requestPrefund(input: {
  */
 export async function runAutoApprovalSweep(now = new Date()) {
   const settings = await prisma.marketplaceSettings.findUnique({ where: { id: "default" } });
-  if (settings && settings.autoApprovalEnabled === false) {
-    return { scanned: 0, approved: 0, skippedDispute: 0, disabled: true as const };
-  }
-  const { getLaunchGate } = await import("@/lib/launch-gate");
-  const gate = await getLaunchGate().catch(() => null);
-  if (!gate?.automaticMilestoneApprovalEnabled) {
+  // One switch: Deal rules → "Automatic milestone approval". The old second switch on the launch gate is no longer read.
+  if (!settings?.autoApprovalEnabled) {
     return { scanned: 0, approved: 0, skippedDispute: 0, disabled: true as const };
   }
   const due = await prisma.fundingMilestone.findMany({
