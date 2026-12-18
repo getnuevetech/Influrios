@@ -276,7 +276,9 @@ describe("admin plan dollar prices", () => {
     const member = readFileSync("src/components/plans/member-plan-page.tsx", "utf8");
     for (const source of [pricing, businessPlans, memberBilling, businessBilling]) {
       assert.match(source, /annualOfferViews/);
-      assert.match(source, /annualBySku=\{views\.amounts\}/);
+      // Annual amounts go through the country Pricing table before reaching the cards.
+      assert.match(source, /countryPlanCards\(\{[^}]*annualBySku: views\.amounts/);
+      assert.match(source, /annualBySku=\{countryCards\.annualBySku\}/);
       assert.match(source, /annualCheckoutBySku=\{views\.checkout\}/);
       assert.equal(source.includes("export {"), false);
     }
