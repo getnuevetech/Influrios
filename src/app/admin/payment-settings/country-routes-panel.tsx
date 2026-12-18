@@ -31,6 +31,7 @@ import { loadPayoutFallbackCurrency } from "@/lib/payout-readiness";
 import { loadGatewayFacts } from "@/lib/payment-flow-facts";
 import { chainMissing, PAYMENT_FLOW_LABELS, PAYMENT_FLOWS } from "@/lib/payment-flows";
 import { LaunchCountriesPanel } from "@/app/admin/payment-settings/launch-countries-panel";
+import { LAUNCH_STATUS_LABELS, normalizeLaunchStatus } from "@/lib/launch-countries";
 import { BLOCKED_GROUP_NAME, isBlockedGroupName, pickGateway, recentBlockedPayments } from "@/lib/payment-gateway-resolver";
 import { getDefaultBackupGateway, listProviders } from "@/lib/providers";
 import { loadRouteReadinessContext, routeMissing } from "@/lib/route-readiness";
@@ -106,6 +107,9 @@ export async function CountryRoutesPanel({
     loadGatewayFacts().catch(() => new Map()),
     recentBlockedPayments(8).catch(() => []),
   ]);
+  // Launch status decides whether a country takes money at all; show it before any gateway detail.
+  const launchRows = await prisma.country.findMany({ select: { code: true, launchStatus: true } }).catch(() => []);
+  const launchBy = new Map(launchRows.map((row) => [row.code, normalizeLaunchStatus(row.launchStatus)]));
   const canSetDefault = hasPermission(session, "gateways.edit");
   const defaultGaps = PAYMENT_FLOWS.map((flow) => ({
     flow,
@@ -151,10 +155,14 @@ export async function CountryRoutesPanel({
       ...(defaultGateway && !blocked ? [{ code: defaultGateway.code, source: "default" as const }] : []),
     ];
     const dealChoice = pickGateway({ candidates, facts, flow: "DEAL", countryName: corridor.countryCode });
-    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice };
+    const launch = launchBy.get(corridor.countryCode) ?? "off";
+    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice, launch };
   });
-  const noGateway = rows.filter((row) => row.corridor.active && !row.blocked && !row.dealChoice.ok);
-  const unready = rows.filter((row) => row.corridor.active && !row.decision.blockedReason && row.missing.length > 0);
+  const LAUNCH_ORDER = { live: 0, soon: 1, off: 2 } as const;
+  rows.sort((a, b) => LAUNCH_ORDER[a.launch] - LAUNCH_ORDER[b.launch] || a.corridor.countryCode.localeCompare(b.corridor.countryCode));
+  // Only Live countries take money, so only they can be "missing" a gateway or account.
+  const noGateway = rows.filter((row) => row.launch === "live" && row.corridor.active && !row.blocked && !row.dealChoice.ok);
+  const unready = rows.filter((row) => row.launch === "live" && row.corridor.active && !row.decision.blockedReason && row.missing.length > 0);
   const editCode = (params.route ?? "").toUpperCase();
   const editing = rows.find((row) => row.corridor.countryCode === editCode) ?? null;
   const available = countriesAvailableForCorridor(corridors.map((row) => row.countryCode));
@@ -366,20 +374,24 @@ export async function CountryRoutesPanel({
           <thead className="border-b border-[#E4EBFF] text-xs uppercase tracking-wide text-muted">
             <tr>
               <th className="px-4 py-3">Country</th>
+              <th className="px-4 py-3">Launch</th>
               <th className="px-4 py-3">Group</th>
               <th className="px-4 py-3">Gateway</th>
               <th className="px-4 py-3">Currency</th>
               <th className="px-4 py-3">Can complete a deal</th>
-              <th className="px-4 py-3">On</th>
+              <th className="px-4 py-3" title="The country route switch. Off refuses every new payment for the country.">Route</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ corridor, decision, missing, group, blocked, dealChoice }) => (
+            {rows.map(({ corridor, jurisdiction, decision, missing, group, blocked, dealChoice, launch }) => (
               <tr key={corridor.countryCode} className="border-b border-[#E4EBFF] align-top last:border-0">
                 <td className="px-4 py-3 font-semibold text-indigo">
                   {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}
                   <span className="block text-xs font-normal text-muted">{corridor.countryCode}</span>
+                </td>
+                <td className={`px-4 py-3 text-xs font-semibold ${launch === "live" ? "text-emerald-700" : launch === "soon" ? "text-amber-800" : "text-muted"}`}>
+                  {LAUNCH_STATUS_LABELS[launch]}
                 </td>
                 <td className="px-4 py-3">{group?.name ?? <span className="text-muted">—</span>}</td>
                 <td className="px-4 py-3">
@@ -395,7 +407,17 @@ export async function CountryRoutesPanel({
                 </td>
                 <td className="px-4 py-3">{decision.currency ?? "—"}</td>
                 <td className="px-4 py-3 text-xs">
-                  {decision.blockedReason && corridor.collectionProviderCode ? (
+                  {launch !== "live" ? (
+                    <span className="text-muted">No: not launched ({LAUNCH_STATUS_LABELS[launch]})</span>
+                  ) : jurisdiction?.protectedPaymentsEnabled === false && corridor.collectionProviderCode ? (
+                    <span className="text-amber-800">
+                      Protected payments are off for this country. Turn them on in{" "}
+                      <Link href="/admin/marketplace/settings" className="underline">
+                        Marketplace settings
+                      </Link>
+                      .
+                    </span>
+                  ) : decision.blockedReason && corridor.collectionProviderCode ? (
                     <span className="text-amber-800">{decision.blockedReason}</span>
                   ) : !corridor.collectionProviderCode ? (
                     <span className="text-muted">No gateway</span>
@@ -432,7 +454,7 @@ export async function CountryRoutesPanel({
             ))}
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-muted">
+                <td colSpan={8} className="px-4 py-6 text-muted">
                   No countries yet. Add one below, or create a group.
                 </td>
               </tr>
