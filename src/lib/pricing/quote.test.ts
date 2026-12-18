@@ -36,7 +36,10 @@ const tax12 = (cents: number) => ({ ok: true as const, taxCents: Math.round(cent
 test("country row wins, then the default row, then the product's own price", () => {
   const rows = [row({ id: "d", basePriceCents: 2000 }), row({ id: "ph", countryCode: "PH", basePriceCents: 1500 }), row({ id: "ke", countryCode: "KE", basePriceCents: null })];
   assert.equal(pickPriceRow(rows, { countryCode: "ph", productKey: "plan:PRO", period: "month" }).row?.id, "ph");
-  assert.equal(pickPriceRow(rows, { countryCode: "KE", productKey: "plan:PRO", period: "month" }).source, "default");
+  const ke = pickPriceRow(rows, { countryCode: "KE", productKey: "plan:PRO", period: "month" });
+  assert.equal(ke.source, "default");
+  assert.equal(ke.baseCents, 2000);
+  assert.equal(ke.row?.id, "ke"); // the country's own extras and switches still apply
   assert.equal(pickPriceRow(rows, { countryCode: "PH", productKey: "plan:PRO", period: "year" }).source, "product");
   const q = quotePrice({ rows: [], settings, countryCode: "US", productKey: "mentorship", period: "once", productPriceCents: 4900, feeRate: null, tax: () => ({ ok: true, taxCents: 0, reason: "" }), baseAccount: "OPERATIONS" });
   assert.equal(q.ok && q.baseSource, "product");

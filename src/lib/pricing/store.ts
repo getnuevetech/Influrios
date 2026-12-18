@@ -61,7 +61,7 @@ export async function primaryFeeRate(countryCode: string | null | undefined, rat
 export async function basePriceCents(input: { productKey: string; period: PricePeriod; countryCode?: string | null; fallbackCents: number }): Promise<number> {
   const rows = await loadPriceRows(input.productKey, input.countryCode);
   const picked = pickPriceRow(rows, { countryCode: input.countryCode ?? "", productKey: input.productKey, period: input.period });
-  return picked.row?.basePriceCents ?? input.fallbackCents;
+  return picked.baseCents ?? input.fallbackCents;
 }
 
 /** A full quote for one product in one country, with tax from the country tax table. */
@@ -101,4 +101,55 @@ export async function priceQuote(input: {
     return { ok: false, reason: `${calc.reason} Nothing was charged.` };
   };
   return quotePrice({ ...input, countryCode, rows, settings, feeRate, tax });
+}
+
+/** Everything the admin Pricing table needs: products, price rows, extras, fee rates and each country's gateway. */
+export async function loadPricingCatalog() {
+  const { pricingProducts } = await import("@/lib/pricing/table");
+  const { listAnnualOffers } = await import("@/lib/billing");
+  const { annualOfferKey } = await import("@/lib/billing-interval");
+  const { planMatchKeys } = await import("@/lib/tax-settings");
+  const { getCampaignPageSettings } = await import("@/lib/campaign-pages/settings");
+  const { getFeaturedSettings } = await import("@/lib/featured-placement");
+  const { MENTORSHIP_SESSION_CENTS } = await import("@/lib/mentorship");
+  const { defaultGatewayCode } = await import("@/lib/payment-gateway-resolver");
+  const { gatewayFamily } = await import("@/lib/payment-flows");
+  const { listProviders } = await import("@/lib/providers");
+  const [plans, annual, campaignRows, featured, rows, settings, feeRates, corridors, defaultGateway, providers] = await Promise.all([
+    prisma.entitlementPlan.findMany({ where: { active: true }, orderBy: [{ audience: "desc" }, { sortOrder: "asc" }, { name: "asc" }], select: { id: true, code: true, name: true, amountCents: true } }).catch(() => []),
+    listAnnualOffers().catch(() => ({} as Awaited<ReturnType<typeof listAnnualOffers>>)),
+    getCampaignPageSettings().catch(() => null),
+    getFeaturedSettings().catch(() => null),
+    prisma.countryPrice.findMany({ orderBy: [{ countryCode: "asc" }, { productKey: "asc" }] }).catch(() => []),
+    loadPriceSettings(),
+    loadFeeRates(),
+    prisma.countryActivationCorridor.findMany({ where: { collectionProviderCode: { not: null } }, select: { countryCode: true, collectionProviderCode: true } }).catch(() => []),
+    defaultGatewayCode().catch(() => null),
+    listProviders("payment").catch(() => []),
+  ]);
+  const products = pricingProducts({
+    plans: plans.map((plan) => ({
+      id: plan.id,
+      code: plan.code,
+      name: plan.name,
+      amountCents: plan.amountCents,
+      annualCents: annual[annualOfferKey(plan.code)]?.amountCents ?? null,
+      keys: planMatchKeys(plan),
+    })),
+    campaignPageCents: campaignRows?.extraPriceCents ?? null,
+    featured: (featured?.packages ?? []).filter((pkg) => pkg.active).map((pkg) => ({ id: pkg.id, name: pkg.name, priceCents: pkg.priceCents })),
+    mentorshipCents: MENTORSHIP_SESSION_CENTS,
+  });
+  const countryGateway: Record<string, string> = {};
+  for (const corridor of corridors) countryGateway[corridor.countryCode] = gatewayFamily(corridor.collectionProviderCode);
+  const gateways = [...new Set(providers.map((p) => gatewayFamily(p.code)).filter(Boolean))];
+  return {
+    products,
+    rows,
+    settings,
+    feeRates,
+    countryGateway,
+    defaultGateway: gatewayFamily(defaultGateway),
+    gateways: gateways.map((code) => ({ code, name: providers.find((p) => gatewayFamily(p.code) === code)?.name ?? code })),
+  };
 }
