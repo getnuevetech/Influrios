@@ -384,6 +384,8 @@ model MentorshipRequest {
   paymentProvider String?
   checkoutRef     String?
   amountCents     Int      @default(0)
+  /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
+  taxCents        Int      @default(0)
   updatedAt       DateTime @updatedAt
   createdAt       DateTime @default(now())
 
@@ -3722,6 +3724,8 @@ model CampaignPageCredit {
   /// Stripe Checkout session; one credit per payment.
   checkoutSessionId String?            @unique
   amountCents       Int                @default(0)
+  /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
+  taxCents          Int                @default(0)
   currency          String             @default("usd")
   /// AI uses that came with this page and the longest run it allows, copied from settings at purchase.
   aiCopy            Int                @default(0)
@@ -4316,6 +4320,8 @@ model FeaturedPlacement {
   packageName String    @default("")
   days        Int
   amountCents Int       @default(0)
+  /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
+  taxCents    Int       @default(0)
   currency    String    @default("USD")
   gateway     String    @default("")
   /// Stripe Checkout session id or Airwallex checkout session id.

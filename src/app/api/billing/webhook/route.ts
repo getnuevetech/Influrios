@@ -33,6 +33,7 @@ type StripeObject = {
     fundingId?: string;
     ownerKey?: string;
     placementId?: string;
+    taxCents?: string;
   } | null;
   subscription?: string | { id?: string } | null;
   status?: string | null;
@@ -334,6 +335,7 @@ export async function POST(req: NextRequest) {
         ownerKey: object.metadata.ownerKey?.trim() ?? "",
         userId: object.metadata.userId?.trim() ?? "",
         amountCents: object.amount_total ?? 0,
+        taxCents: Number(object.metadata.taxCents ?? 0) || 0,
         currency: object.currency ?? "usd",
         paid: object.payment_status === "paid",
       });

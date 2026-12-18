@@ -59,26 +59,42 @@ export async function startExtraPagePurchase(input: {
   email?: string;
   returnUrl: string;
   open?: Opener;
+  /** Tests set the buyer's country; otherwise it comes from their profile. */
+  countryCode?: string | null;
 }): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   const offer = await extraPageOffer(input.owner);
   if (!offer) return { ok: false, error: "Extra campaign pages aren't available on this plan." };
   const open = input.open ?? (await stripeOpener());
   if (!open) return { ok: false, error: "Payments aren't set up yet. Nothing was charged." };
   if (typeof open !== "function") return { ok: false, error: open.error };
+  // Tax by the buyer's country: the Extra campaign page rate, else that country's Others rate, else none.
+  const { buyerTaxCountry } = await import("@/lib/tax-settings");
+  const { oneOffTax } = await import("@/lib/one-off-payments");
+  const country = input.countryCode !== undefined ? input.countryCode : await buyerTaxCountry(input.actorUserId).catch(() => "");
+  const tax = await oneOffTax({ kind: "campaign_credit", countryCode: country, baseCents: offer.priceCents, currency: "USD" });
+  if (!tax.ok) return { ok: false, error: tax.error };
+  const taxNote = tax.taxCents > 0 ? ` (incl. ${priceLabel(tax.taxCents) ?? ""} tax)` : "";
   const opened = await open({
-    amountCents: offer.priceCents,
-    name: "Influrios extra campaign page",
+    amountCents: offer.priceCents + tax.taxCents,
+    name: `Influrios extra campaign page${taxNote}`,
     successUrl: `${input.returnUrl}?notice=bought`,
     cancelUrl: `${input.returnUrl}?error=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
     customerEmail: input.email || undefined,
-    metadata: { purpose: CREDIT_PURPOSE, ownerKey: input.owner.key, userId: input.actorUserId, priceCents: String(offer.priceCents) },
+    metadata: {
+      purpose: CREDIT_PURPOSE,
+      ownerKey: input.owner.key,
+      userId: input.actorUserId,
+      priceCents: String(offer.priceCents),
+      taxCents: String(tax.taxCents),
+      taxCountry: tax.countryCode,
+    },
   });
   if (!opened.ok) return { ok: false, error: opened.error };
   await campaignAudit(prisma, {
     actor: input.actorUserId,
     action: "purchase_started",
     objectType: "CampaignPageCredit",
-    after: { ownerKey: input.owner.key, checkoutSessionId: opened.id, amountCents: offer.priceCents },
+    after: { ownerKey: input.owner.key, checkoutSessionId: opened.id, amountCents: offer.priceCents, taxCents: tax.taxCents, taxCountry: tax.countryCode },
   });
   return { ok: true, url: opened.url };
 }
@@ -91,7 +107,10 @@ export async function confirmCampaignCreditPayment(input: {
   checkoutSessionId: string;
   ownerKey: string;
   userId: string;
+  /** What the buyer paid, tax included. */
   amountCents: number;
+  /** The tax part of amountCents, as quoted when the checkout opened. */
+  taxCents?: number;
   currency: string;
   paid: boolean;
 }): Promise<{ ok: true; creditId: string; duplicate: boolean } | { ok: false; pending?: boolean; error: string }> {
@@ -101,6 +120,8 @@ export async function confirmCampaignCreditPayment(input: {
   const existing = await prisma.campaignPageCredit.findUnique({ where: { checkoutSessionId: input.checkoutSessionId } });
   if (existing) return { ok: true, creditId: existing.id, duplicate: true };
   const settings = await getCampaignPageSettings();
+  const taxCents = Math.min(Math.max(0, Math.round(input.taxCents ?? 0)), Math.max(0, input.amountCents));
+  const feeCents = input.amountCents - taxCents;
   try {
     const credit = await prisma.campaignPageCredit.create({
       data: {
@@ -108,7 +129,8 @@ export async function confirmCampaignCreditPayment(input: {
         creatorUserId: owner.type === "creator" ? owner.id : null,
         workspaceId: owner.type === "business" ? owner.id : null,
         checkoutSessionId: input.checkoutSessionId,
-        amountCents: input.amountCents,
+        amountCents: feeCents,
+        taxCents,
         currency: (input.currency || "usd").toLowerCase(),
         aiCopy: settings.extraAiCopy,
         aiImages: settings.extraAiImages,
@@ -121,11 +143,11 @@ export async function confirmCampaignCreditPayment(input: {
       action: "credit_bought",
       objectType: "CampaignPageCredit",
       pageId: credit.id,
-      after: { ownerKey: input.ownerKey, checkoutSessionId: input.checkoutSessionId, amountCents: input.amountCents },
+      after: { ownerKey: input.ownerKey, checkoutSessionId: input.checkoutSessionId, amountCents: feeCents, taxCents },
     });
-    // The fee moves to Operations; if it can't yet, it stays listed as owing on Payment settings.
+    // The fee moves to Operations and the tax to Tax; if they can't yet, they stay listed as owing on Payment settings.
     const { moveOneOffFee } = await import("@/lib/one-off-payments");
-    await moveOneOffFee({ gateway: "stripe", kind: "campaign_credit", id: credit.id, amountCents: credit.amountCents, currency: credit.currency }).catch(
+    await moveOneOffFee({ gateway: "stripe", kind: "campaign_credit", id: credit.id, amountCents: credit.amountCents, taxCents: credit.taxCents, currency: credit.currency }).catch(
       () => undefined,
     );
     return { ok: true, creditId: credit.id, duplicate: false };

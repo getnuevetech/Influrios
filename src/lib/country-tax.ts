@@ -47,7 +47,12 @@ export const CHARGE_FAMILIES = [
   { id: "influencer_service", label: "Influencer service", group: "Collaborations" },
   { id: "business_fee", label: "Business collaboration fee", group: "Collaborations" },
   { id: "influencer_fee", label: "Influencer collaboration fee", group: "Collaborations" },
+  { id: "campaign_page", label: "Extra campaign page", group: "Add-ons" },
+  { id: "featured_placement", label: "Featured placement", group: "Add-ons" },
+  { id: "mentorship", label: "Paid mentorship", group: "Add-ons" },
   { id: "other", label: "Other charge", group: "Other charges" },
+  /** Fallback: any product or charge with no rule of its own in a country uses this rate. */
+  { id: "others", label: "Others (any other product)", group: "Others" },
 ] as const;
 
 export type ChargeFamily = (typeof CHARGE_FAMILIES)[number]["id"];
@@ -98,6 +103,10 @@ const FAMILY_FROM_STORED: Record<string, ChargeFamily> = {
   influencer_services: "influencer_service",
   influencer_service: "influencer_service",
   other: "other",
+  campaign_page: "campaign_page",
+  featured_placement: "featured_placement",
+  mentorship: "mentorship",
+  others: "others",
 };
 
 export function isChargeFamily(value: string): value is ChargeFamily {
@@ -336,6 +345,11 @@ export function countryProductOptions(input: {
     { value: "family:business_fee", label: familyLabel("business_fee"), group: "Collaborations" },
     { value: "family:influencer_fee", label: familyLabel("influencer_fee"), group: "Collaborations" },
   );
+  options.push(
+    { value: "family:campaign_page", label: familyLabel("campaign_page"), group: "Add-ons" },
+    { value: "family:featured_placement", label: familyLabel("featured_placement"), group: "Add-ons" },
+    { value: "family:mentorship", label: familyLabel("mentorship"), group: "Add-ons" },
+  );
   for (const fee of input.fees ?? []) {
     if (fee.purpose === "business_fee" || fee.purpose === "influencer_fee") continue;
     const id = fee.id.trim();
@@ -343,6 +357,7 @@ export function countryProductOptions(input: {
     if (!id || !label) continue;
     options.push({ value: `other:${id}`, label, group: "Other charges" });
   }
+  options.push({ value: "family:others", label: familyLabel("others"), group: "Others" });
   return options;
 }
 
@@ -409,7 +424,10 @@ export function matchCountryRule(rules: CountryTaxRule[], input: { countryCode: 
   const scoped = flagRuleConflicts(rules).filter((rule) => rule.effective && rule.countryCode === country && rule.family === input.family);
   const exact = scoped.filter((rule) => rule.chargeId && keys.has(rule.chargeId));
   const family = scoped.filter((rule) => !rule.chargeId);
-  const chosen = exact.length > 0 ? exact : family;
+  const fallback = exact.length === 0 && family.length === 0 && input.family !== "others"
+    ? flagRuleConflicts(rules).filter((rule) => rule.effective && rule.countryCode === country && rule.family === "others" && !rule.chargeId)
+    : [];
+  const chosen = exact.length > 0 ? exact : family.length > 0 ? family : fallback;
   if (chosen.some((rule) => rule.conflict) || chosen.length > 1) {
     return { ok: false, status: "conflict", error: `More than one tax rule covers ${familyLabel(input.family)} in ${country || "this country"}.` };
   }

@@ -1,11 +1,49 @@
 /**
- * One-off payments (paired collaboration fees, paid mentorship, extra campaign pages, featured placements) land in the
- * gateway's main account and the fee then moves to its Operations account. These have no tax line of
- * their own today, so nothing moves to Tax. Earlier payments that never moved are listed as owing.
+ * One-off payments (paid mentorship, extra campaign pages, featured placements) land in the gateway's main
+ * account. The fee then moves to its Operations account and any tax on it moves to the Tax account.
+ * Tax uses the buyer's country rate for that product, or the country's Others rate when the product has
+ * none. A country with neither adds no tax. Earlier payments that never moved are listed as owing.
  */
 import { prisma } from "@/lib/db";
 
 export type OneOffKind = "mentorship" | "campaign_credit" | "featured_placement";
+
+const TAX_FAMILY: Record<OneOffKind, "mentorship" | "campaign_page" | "featured_placement"> = {
+  mentorship: "mentorship",
+  campaign_credit: "campaign_page",
+  featured_placement: "featured_placement",
+};
+
+export type OneOffTax = { ok: true; taxCents: number; reason: string; countryCode: string } | { ok: false; error: string };
+
+/** Interpret one country calculation for a one-off charge. No rule, or a by-location rule with no address, adds no tax. */
+export function oneOffTaxFrom(
+  calc: { ok: boolean; status: string; taxCents: number | null; reason: string },
+  countryCode: string,
+): OneOffTax {
+  if (calc.ok) return { ok: true, taxCents: calc.taxCents ?? 0, reason: calc.reason, countryCode };
+  if (calc.status === "missing_rule" || calc.status === "missing_location") return { ok: true, taxCents: 0, reason: "No tax rate for this country.", countryCode };
+  return { ok: false, error: `${calc.reason} Nothing was charged.` };
+}
+
+/** Tax on one one-off charge for the buyer's country. A broken or conflicting rule stops the sale. */
+export async function oneOffTax(input: { kind: OneOffKind; countryCode: string | null | undefined; baseCents: number; currency: string }): Promise<OneOffTax> {
+  const countryCode = (input.countryCode ?? "").trim().toUpperCase();
+  if (input.baseCents <= 0 || !/^[A-Z]{2}$/.test(countryCode)) return { ok: true, taxCents: 0, reason: "No tax rate for this country.", countryCode };
+  const { loadCountryRules } = await import("@/lib/tax-settings");
+  const { calculateCountryTax } = await import("@/lib/country-tax");
+  const rules = await loadCountryRules().catch(() => []);
+  const calc = calculateCountryTax({
+    rules,
+    chargeId: "",
+    family: TAX_FAMILY[input.kind],
+    countryCode,
+    baseCents: input.baseCents,
+    currency: input.currency,
+    at: new Date().toISOString(),
+  });
+  return oneOffTaxFrom(calc, countryCode);
+}
 
 export function oneOffRef(kind: OneOffKind, id: string) {
   return `${kind}:${id}`;
@@ -17,23 +55,24 @@ const ONE_OFF_LABELS: Record<OneOffKind, string> = {
   featured_placement: "Featured placement fee",
 };
 
-/** Move one paid fee from the main account to Operations. Safe to repeat: the key makes it run once. */
+/** Move one paid fee to Operations and its tax to Tax. Safe to repeat: each key makes its move run once. */
 export async function moveOneOffFee(input: {
   gateway: string;
   kind: OneOffKind;
   id: string;
   amountCents: number;
+  taxCents?: number;
   currency: string;
   chargeId?: string;
 }) {
   const gateway = input.gateway.trim().toLowerCase();
   if (input.amountCents <= 0 || !gateway) return { ok: false as const, error: "Nothing to move." };
   const { platformAccountId } = await import("@/lib/platform-accounts");
-  const destination = await platformAccountId(gateway, "OPERATIONS");
-  if (!destination) return { ok: false as const, error: "The Operations account is not set; the fee stays in the main account." };
   const { moveOwnFunds } = await import("@/lib/providers");
   const ref = oneOffRef(input.kind, input.id);
-  return moveOwnFunds(gateway, {
+  const destination = await platformAccountId(gateway, "OPERATIONS");
+  if (!destination) return { ok: false as const, error: "The Operations account is not set; the fee stays in the main account." };
+  const fee = await moveOwnFunds(gateway, {
     kind: "fee_transfer",
     toRole: "OPERATIONS",
     destination,
@@ -44,28 +83,45 @@ export async function moveOneOffFee(input: {
     reference: `${ONE_OFF_LABELS[input.kind]} ${input.id}`.slice(0, 140),
     chargeId: input.chargeId,
   });
+  const taxCents = input.taxCents ?? 0;
+  if (taxCents <= 0) return fee;
+  const taxAccount = await platformAccountId(gateway, "TAX");
+  if (!taxAccount) return { ok: false as const, error: "The Tax account is not set; the tax stays in the main account." };
+  const tax = await moveOwnFunds(gateway, {
+    kind: "tax_transfer",
+    toRole: "TAX",
+    destination: taxAccount,
+    amountCents: taxCents,
+    currency: input.currency,
+    ref,
+    key: `oneofftax_${input.kind}_${input.id}`.slice(0, 120),
+    reference: `Tax ${ONE_OFF_LABELS[input.kind]} ${input.id}`.slice(0, 140),
+    chargeId: input.chargeId,
+  });
+  if (!fee.ok) return fee;
+  return tax;
 }
 
-export type OwingFee = { kind: OneOffKind; id: string; gateway: string; amountCents: number; currency: string; paidAt: Date };
+export type OwingFee = { kind: OneOffKind; id: string; gateway: string; amountCents: number; taxCents: number; currency: string; paidAt: Date };
 
 /** Paid one-off fees whose move to Operations never went out. */
 export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
   const [mentorship, credits, featured] = await Promise.all([
     prisma.mentorshipRequest.findMany({
       where: { paymentStatus: "paid", amountCents: { gt: 0 } },
-      select: { id: true, paymentProvider: true, amountCents: true, updatedAt: true },
+      select: { id: true, paymentProvider: true, amountCents: true, taxCents: true, updatedAt: true },
       orderBy: { updatedAt: "desc" },
       take,
     }),
     prisma.campaignPageCredit.findMany({
       where: { checkoutSessionId: { not: null }, amountCents: { gt: 0 }, NOT: { status: "refunded" } },
-      select: { id: true, amountCents: true, currency: true, createdAt: true },
+      select: { id: true, amountCents: true, taxCents: true, currency: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take,
     }),
     prisma.featuredPlacement.findMany({
       where: { source: "purchase", status: "scheduled", amountCents: { gt: 0 }, gateway: { notIn: ["", "none"] } },
-      select: { id: true, gateway: true, amountCents: true, currency: true, paidAt: true, createdAt: true },
+      select: { id: true, gateway: true, amountCents: true, taxCents: true, currency: true, paidAt: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take,
     }),
@@ -76,6 +132,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       id: row.id,
       gateway: (row.paymentProvider ?? "stripe").toLowerCase(),
       amountCents: row.amountCents,
+      taxCents: row.taxCents,
       currency: "USD",
       paidAt: row.updatedAt,
     })),
@@ -84,6 +141,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       id: row.id,
       gateway: "stripe",
       amountCents: row.amountCents,
+      taxCents: row.taxCents,
       currency: row.currency.toUpperCase(),
       paidAt: row.createdAt,
     })),
@@ -92,6 +150,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       id: row.id,
       gateway: row.gateway.toLowerCase(),
       amountCents: row.amountCents,
+      taxCents: row.taxCents,
       currency: row.currency.toUpperCase(),
       paidAt: row.paidAt ?? row.createdAt,
     })),
@@ -99,12 +158,16 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
   if (all.length === 0) return [];
   const moved = await prisma.moneyMovement.findMany({
     where: {
-      kind: "fee_transfer",
+      kind: { in: ["fee_transfer", "tax_transfer"] },
       status: { in: ["sent", "settled"] },
       subscriptionRef: { in: all.map((row) => oneOffRef(row.kind, row.id)) },
     },
-    select: { subscriptionRef: true },
+    select: { subscriptionRef: true, kind: true },
   });
-  const done = new Set(moved.map((row) => row.subscriptionRef));
-  return all.filter((row) => !done.has(oneOffRef(row.kind, row.id)));
+  const done = new Set(moved.map((row) => `${row.kind}|${row.subscriptionRef}`));
+  return all.filter((row) => {
+    const ref = oneOffRef(row.kind, row.id);
+    if (!done.has(`fee_transfer|${ref}`)) return true;
+    return row.taxCents > 0 && !done.has(`tax_transfer|${ref}`);
+  });
 }

@@ -439,3 +439,16 @@ export async function planTaxForCountry(input: { sku: string; countryCode: strin
   const total = preview.totalCents ?? input.amountCents + preview.taxCents;
   return { ok: true as const, taxCents: Math.max(0, total - input.amountCents) };
 }
+
+/** The country whose tax applies to a member's one-off purchase: their influencer profile, else their business profile. */
+export async function buyerTaxCountry(userId: string | null | undefined): Promise<string> {
+  const id = (userId ?? "").trim();
+  if (!id) return "";
+  const [creator, business] = await Promise.all([
+    prisma.creator.findUnique({ where: { userId: id }, select: { locationCountry: true } }).catch(() => null),
+    prisma.businessProfile.findUnique({ where: { userId: id }, select: { verifiedCountryCode: true, geography: true } }).catch(() => null),
+  ]);
+  const fromCreator = memberBillingCountry({ location: creator?.locationCountry });
+  if (fromCreator) return fromCreator;
+  return memberBillingCountry({ location: business?.geography, verifiedCountryCode: business?.verifiedCountryCode });
+}

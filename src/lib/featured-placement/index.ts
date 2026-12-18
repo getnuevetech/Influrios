@@ -260,20 +260,27 @@ export async function startFeaturedPurchase(input: {
   if (!pkg) return { ok: false, error: "That package is no longer offered. Nothing was charged." };
   const creator = await creatorFor(input.userId);
   if (!creator) return { ok: false, error: "Publish your influencer card first." };
+  // Tax by the buyer's country: the Featured placement rate, else that country's Others rate, else none.
+  const { oneOffTax } = await import("@/lib/one-off-payments");
+  const { buyerTaxCountry } = await import("@/lib/tax-settings");
+  const taxCountry = await buyerTaxCountry(input.userId).catch(() => "");
+  const tax = await oneOffTax({ kind: "featured_placement", countryCode: taxCountry, baseCents: pkg.priceCents, currency: FEATURED_CURRENCY });
+  if (!tax.ok) return { ok: false, error: tax.error };
   // Only the checkout opened last can be paid; older unpaid ones are closed.
   await prisma.featuredPlacement.updateMany({ where: { userId: input.userId, status: "pending" }, data: { status: "cancelled" } });
   const row = await prisma.featuredPlacement.create({
-    data: { creatorSlug: creator.slug, userId: input.userId, source: "purchase", packageId: pkg.id, packageName: pkg.name, days: pkg.days, amountCents: pkg.priceCents, currency: FEATURED_CURRENCY },
+    data: { creatorSlug: creator.slug, userId: input.userId, source: "purchase", packageId: pkg.id, packageName: pkg.name, days: pkg.days, amountCents: pkg.priceCents, taxCents: tax.taxCents, currency: FEATURED_CURRENCY },
   });
+  const totalCents = pkg.priceCents + tax.taxCents;
   if (pkg.priceCents === 0) {
     const confirmed = await confirmFeaturedPayment({ placementId: row.id, gateway: "none", paymentRef: `free_${row.id}`, amountCents: 0, currency: FEATURED_CURRENCY });
     return confirmed.ok ? { ok: true, url: `${input.returnUrl}?featured=started` } : { ok: false, error: confirmed.error };
   }
-  const title = `Influrios featured placement: ${pkg.name}`;
+  const title = `Influrios featured placement: ${pkg.name}${tax.taxCents > 0 ? ` (incl. ${(tax.taxCents / 100).toFixed(2)} ${FEATURED_CURRENCY} tax)` : ""}`;
   const successUrl = `${input.returnUrl}?featured=paid`;
   let opened: Opened;
   if (input.open) {
-    opened = await input.open({ id: row.id, amountCents: pkg.priceCents, title, successUrl, backUrl: input.returnUrl, countryCode: creator.locationCountry });
+    opened = await input.open({ id: row.id, amountCents: totalCents, title, successUrl, backUrl: input.returnUrl, countryCode: creator.locationCountry });
   } else {
     const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
     const choice = await resolveGatewayFor({ countryCode: creator.locationCountry, flow: "ONE_OFF" });
@@ -285,7 +292,7 @@ export async function startFeaturedPurchase(input: {
       opened = await openOrderCheckout(choice.code, {
         orderRef: `${ORDER_PREFIX}${row.id}`,
         metadata: { purpose: FEATURED_PURPOSE, placementId: row.id, userId: input.userId },
-        amountCents: pkg.priceCents,
+        amountCents: totalCents,
         currency: FEATURED_CURRENCY,
         title,
         email: input.email,
@@ -299,7 +306,7 @@ export async function startFeaturedPurchase(input: {
     return { ok: false, error: opened.error };
   }
   await prisma.featuredPlacement.update({ where: { id: row.id }, data: { gateway: opened.gateway, paymentRef: opened.ref } });
-  await audit(input.userId, "featured_purchase_started", row.id, { creatorSlug: creator.slug, packageId: pkg.id, amountCents: pkg.priceCents, gateway: opened.gateway });
+  await audit(input.userId, "featured_purchase_started", row.id, { creatorSlug: creator.slug, packageId: pkg.id, amountCents: pkg.priceCents, taxCents: tax.taxCents, gateway: opened.gateway });
   return { ok: true, url: opened.url };
 }
 
@@ -324,7 +331,7 @@ export async function confirmFeaturedPayment(input: {
     if (!row) return { ok: false as const, error: "Featured placement not found." };
     if (row.status === "scheduled" || row.status === "refunded") return { ok: true as const, duplicate: true, row };
     if (row.status !== "pending") return { ok: false as const, error: "This checkout was closed; the payment is kept for a refund.", row };
-    if (input.amountCents < row.amountCents || (row.amountCents > 0 && input.currency.toUpperCase() !== row.currency.toUpperCase())) {
+    if (input.amountCents < row.amountCents + row.taxCents || (row.amountCents > 0 && input.currency.toUpperCase() !== row.currency.toUpperCase())) {
       return { ok: false as const, error: "The payment is less than the package price; nothing was booked.", row };
     }
     const booked = await bookRun(tx, { creatorSlug: row.creatorSlug, days: row.days, now, slots: settings.maxSlots });
@@ -351,7 +358,7 @@ export async function confirmFeaturedPayment(input: {
     await audit(input.gateway, "featured_paid", row.id, { creatorSlug: row.creatorSlug, startsAt: row.startsAt, endsAt: row.endsAt, amountCents: row.amountCents });
     if (row.amountCents > 0 && row.gateway !== "none") {
       const { moveOneOffFee } = await import("@/lib/one-off-payments");
-      await moveOneOffFee({ gateway: row.gateway, kind: "featured_placement", id: row.id, amountCents: row.amountCents, currency: row.currency, chargeId: row.paymentId || undefined }).catch(() => undefined);
+      await moveOneOffFee({ gateway: row.gateway, kind: "featured_placement", id: row.id, amountCents: row.amountCents, taxCents: row.taxCents, currency: row.currency, chargeId: row.paymentId || undefined }).catch(() => undefined);
     }
     if (row.userId) {
       const { syncAccountNotices } = await import("@/lib/account-notices");
@@ -370,7 +377,7 @@ export async function confirmFeaturedCheckout(placementId: string) {
   const { readOrderCheckout } = await import("@/lib/providers");
   const read = await readOrderCheckout(row.gateway, {
     ref: row.paymentRef,
-    amountCents: row.amountCents,
+    amountCents: row.amountCents + row.taxCents,
     currency: row.currency,
     captureKey: `featcap_${row.id}`,
     orderKey: "placementId",
