@@ -4338,3 +4338,63 @@ model FeaturedPlacement {
   @@index([creatorSlug, status])
   @@index([userId, createdAt])
 }
+
+/// Pricing table settings (one row, id "default"): the two admin-named extra charges.
+/// Names are admin wording; an extra is off until enabled and named.
+model PriceElementSettings {
+  id            String   @id @default("default")
+  extra1Enabled Boolean  @default(false)
+  extra1Name    String   @default("")
+  /// OPERATIONS | SUBSCRIPTION: the account this extra moves to on payment.
+  extra1Account String   @default("OPERATIONS")
+  extra2Enabled Boolean  @default(false)
+  extra2Name    String   @default("")
+  extra2Account String   @default("OPERATIONS")
+  updatedBy     String   @default("")
+  updatedAt     DateTime @updatedAt
+}
+
+/// A gateway's contracted transaction fee rates. The pricing quote passes the fee of a country's
+/// primary gateway to the customer. Basis points: 290 = 2.9%.
+model GatewayFeeRate {
+  /// Gateway family: stripe | airwallex | ...
+  gateway          String   @id
+  percentBps       Int      @default(0)
+  fixedCents       Int      @default(0)
+  internationalBps Int      @default(0)
+  conversionBps    Int      @default(0)
+  payoutCents      Int      @default(0)
+  version          Int      @default(1)
+  updatedBy        String   @default("")
+  updatedAt        DateTime @updatedAt
+}
+
+/// One country's price for one product and billing period. Country "*" is the default row
+/// (All other countries). A null base price falls back to the default row, then the product's own price.
+model CountryPrice {
+  id             String   @id @default(cuid())
+  /// ISO country code, or "*" for every country without a row of its own.
+  countryCode    String
+  /// plan:<CODE> | campaign_page | featured:<packageId> | mentorship | business_fee | influencer_fee | others
+  productKey     String
+  /// month | year | once
+  period         String   @default("once")
+  /// USD cents. Null uses the default row, then the product's own price.
+  basePriceCents Int?
+  /// Each extra: off | percent | fixed. Percent is of the base price, in basis points.
+  extra1Method   String   @default("off")
+  extra1Value    Int      @default(0)
+  extra2Method   String   @default("off")
+  extra2Value    Int      @default(0)
+  /// Shown as their own line; unticked folds the amount into the price line. Tax is always shown.
+  showFee        Boolean  @default(false)
+  showExtra1     Boolean  @default(true)
+  showExtra2     Boolean  @default(true)
+  version        Int      @default(1)
+  updatedBy      String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([countryCode, productKey, period])
+  @@index([productKey])
+}
