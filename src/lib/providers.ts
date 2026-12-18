@@ -559,7 +559,9 @@ async function seedIntegrationCatalog() {
       if (code !== "P2002") throw error;
     }
   }
-  // Payment gateways are added only from Admin → Payment gateways (no baked Stripe/Flutterwave shells).
+  // Payment gateways are added from Admin → Payment gateways. Kora is the exception: its integration is
+  // built in and needs the exact code "kora", so it is listed (switched off, no keys) ready for its keys.
+  await ensureProviderShell("payment", "kora", "Kora");
   await ensureProviderShell("search", "meilisearch", "Meilisearch");
   // Native in-app signing is primary and enabled by default; DocuSign stays optional.
   await ensureProviderShell("signing", "influrios", "Influrios in-app signing", true);
