@@ -54,6 +54,8 @@ export async function actionSaveGateway(formData: FormData) {
       ...(formData.has("industryCategoryCode") ? { industryCategoryCode: clean(formData.get("industryCategoryCode")) } : {}),
       ...(formData.has("identityCheckField") ? { identityCheckOn: formData.get("identityCheckOn") === "1" } : {}),
       ...(formData.has("subscriptionMode") ? { subscriptionMode: clean(formData.get("subscriptionMode")) } : {}),
+      ...(formData.has("splitSubscription") ? { splitSubscription: clean(formData.get("splitSubscription")) } : {}),
+      ...(formData.has("splitOneOff") ? { splitOneOff: clean(formData.get("splitOneOff")) } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the gateway.";

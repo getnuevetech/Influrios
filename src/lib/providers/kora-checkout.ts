@@ -47,6 +47,13 @@ export function koraPaymentCovers(row: { localCurrency: string; localMinor: numb
   return Math.round(paid.amount * 100) >= row.localMinor;
 }
 
+/** The admin's split rule for this kind of payment. Deal money is never split: it stays held until payout. */
+export function koraSplitFor(purpose: KoraPurpose, settings: { splitSubscription: string; splitOneOff: string }) {
+  if (purpose === "funding") return "";
+  if (purpose === "subscription") return settings.splitSubscription;
+  return settings.splitOneOff;
+}
+
 function newReference(purpose: KoraPurpose) {
   return `inf_${purpose.slice(0, 4)}_${randomBytes(9).toString("hex")}`;
 }
@@ -110,6 +117,7 @@ export async function openKoraCheckout(
   if (!local.ok) return local;
 
   const reference = newReference(input.purpose);
+  const split = koraSplitFor(input.purpose, settings);
   await prisma.koraCharge.create({
     data: {
       reference,
@@ -138,6 +146,7 @@ export async function openKoraCheckout(
       notification_url: `${appOrigin()}/api/marketplace/webhook`,
       customer: { email, ...(input.name?.trim() ? { name: input.name.trim().slice(0, 80) } : {}) },
       metadata: { purpose: input.purpose, object_id: input.objectId.slice(0, 50) },
+      ...(split ? { split_reference: split } : {}),
     },
   });
   const url = opened.ok ? (opened.data?.checkout_url ?? "").trim() : "";

@@ -15,7 +15,8 @@ export type KoraEventHandler = (event: KoraEvent) => Promise<KoraEventResult>;
 async function koraEventHandlers(): Promise<KoraEventHandler[]> {
   const { koraChargeEventHandler } = await import("@/lib/providers/kora-checkout");
   const { koraTransferEventHandler } = await import("@/lib/providers/kora-payouts");
-  return [koraChargeEventHandler, koraTransferEventHandler];
+  const { koraRefundEventHandler } = await import("@/lib/providers/kora-refunds");
+  return [koraChargeEventHandler, koraTransferEventHandler, koraRefundEventHandler];
 }
 
 export function koraEventId(event: KoraEvent) {
