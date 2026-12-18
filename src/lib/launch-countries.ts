@@ -1,30 +1,28 @@
 /**
- * Which countries Influrios is open in. Each country is Live (everything open), Coming soon (sign up and
- * build a profile, but no money moves until its gateway is ready) or Not available (waitlist only).
- * A country with no row, or no status, is Not available. Money only ever moves for a Live country:
- * the gateway resolver refuses the rest, so the default gateway can never pick them up by failover.
+ * Which countries Influrios is open in, read straight from Country routes: a country is Live when its route is on
+ * and it has a gateway (its own or its group's). Every other country is Coming soon: visitors from there see the
+ * waitlist message, and no money moves. There is no separate list to keep in step.
  */
 import { prisma } from "@/lib/db";
 import { countryByCode } from "@/lib/countries";
 
-export const LAUNCH_STATUSES = ["live", "soon", "off"] as const;
+export const LAUNCH_STATUSES = ["live", "off"] as const;
 export type LaunchStatus = (typeof LAUNCH_STATUSES)[number];
 
 export const LAUNCH_STATUS_LABELS: Record<LaunchStatus, string> = {
   live: "Live",
-  soon: "Coming soon",
-  off: "Not available",
+  off: "Coming soon",
 };
-
-export function normalizeLaunchStatus(value: unknown): LaunchStatus {
-  const text = String(value ?? "").trim().toLowerCase();
-  return (LAUNCH_STATUSES as readonly string[]).includes(text) ? (text as LaunchStatus) : "off";
-}
 
 /** A country code we can decide on: two letters. Anything else is "unknown", never refused on a guess. */
 export function launchCountryCode(value: string | null | undefined): string | null {
   const code = (value ?? "").trim().toUpperCase();
   return /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
+/** Live means the route is on and has a gateway, and the country is not in the Blocked group. */
+export function launchStatusFromRoute(input: { active: boolean | null | undefined; gatewayCode: string | null | undefined; blocked?: boolean }): LaunchStatus {
+  return input.active && (input.gatewayCode ?? "").trim() && !input.blocked ? "live" : "off";
 }
 
 let testStatuses: Map<string, LaunchStatus> | null | undefined;
@@ -49,8 +47,13 @@ export async function launchStatusOf(countryCode: string | null | undefined): Pr
   if (!code) return null;
   if (gateOff()) return "live";
   if (testStatuses) return testStatuses.get(code) ?? "off";
-  const row = await prisma.country.findUnique({ where: { code }, select: { launchStatus: true } }).catch(() => null);
-  return normalizeLaunchStatus(row?.launchStatus);
+  const [route, blocked] = await Promise.all([
+    prisma.countryActivationCorridor
+      .findUnique({ where: { countryCode: code }, select: { active: true, collectionProviderCode: true } })
+      .catch(() => null),
+    import("@/lib/payment-gateway-resolver").then((lib) => lib.blockedCountryCodes()).catch(() => new Set<string>()),
+  ]);
+  return launchStatusFromRoute({ active: route?.active, gatewayCode: route?.collectionProviderCode, blocked: blocked.has(code) });
 }
 
 export type MoneyGate = { ok: true } | { ok: false; status: LaunchStatus; error: string };
@@ -60,59 +63,5 @@ export async function moneyGateFor(countryCode: string | null | undefined, count
   const status = await launchStatusOf(countryCode);
   if (status == null || status === "live") return { ok: true };
   const name = countryName || countryByCode(countryCode)?.name || (countryCode ?? "").toUpperCase();
-  return {
-    ok: false,
-    status,
-    error:
-      status === "soon"
-        ? `Payments are not open in ${name} yet. Nothing was charged.`
-        : `Influrios is not available in ${name} yet. Nothing was charged.`,
-  };
-}
-
-export type LaunchCountryRow = { code: string; name: string; status: LaunchStatus };
-
-/** Every country that is Live or Coming soon, Live first, then by name. */
-export async function listLaunchCountries(): Promise<LaunchCountryRow[]> {
-  const rows = await prisma.country.findMany({
-    where: { launchStatus: { in: ["live", "soon"] } },
-    select: { code: true, name: true, launchStatus: true },
-  });
-  return rows
-    .map((row) => ({ code: row.code, name: countryByCode(row.code)?.name ?? row.name, status: normalizeLaunchStatus(row.launchStatus) }))
-    .sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name) : a.status === "live" ? -1 : 1));
-}
-
-/** Set a country's status, creating its Country row when needed. Audited. */
-export async function setLaunchStatus(input: { countryCode: string; status: string; actor: string; reason?: string }) {
-  const code = launchCountryCode(input.countryCode);
-  const country = countryByCode(code);
-  if (!code || !country) throw new Error("Choose a country from the list.");
-  if (!(LAUNCH_STATUSES as readonly string[]).includes(input.status)) throw new Error("Choose Live, Coming soon or Not available.");
-  const status = input.status as LaunchStatus;
-  const before = await prisma.country.findUnique({ where: { code } });
-  const currency = before?.currency || (await corridorCurrency(code)) || "USD";
-  await prisma.country.upsert({
-    where: { code },
-    update: { launchStatus: status },
-    create: { code, name: country.name, currency, locale: "en", enabled: true, launchStatus: status },
-  });
-  await prisma.auditLog
-    .create({
-      data: {
-        actor: input.actor,
-        action: "launch_country.status",
-        objectType: "Country",
-        objectId: code,
-        before: { launchStatus: normalizeLaunchStatus(before?.launchStatus) },
-        after: { launchStatus: status, reason: (input.reason ?? "").slice(0, 500) },
-      },
-    })
-    .catch(() => undefined);
-  return { code, name: country.name, status };
-}
-
-async function corridorCurrency(code: string) {
-  const { corridorCountryByCode } = await import("@/lib/corridor-countries");
-  return corridorCountryByCode(code)?.currency ?? null;
+  return { ok: false, status, error: `Payments are not open in ${name} yet. Nothing was charged.` };
 }
