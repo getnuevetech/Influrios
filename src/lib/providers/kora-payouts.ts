@@ -433,3 +433,14 @@ export async function koraPayoutStatus(reference: string, fetchImpl?: typeof fet
   if (!read.ok) return { error: read.error };
   return { status: String(read.data?.status ?? "unknown") };
 }
+
+/** Hourly: deals on Kora with earned fees not yet booked to Operations. */
+export async function sweepKoraFees(limit = 20) {
+  const owed = await prisma.collaborationFunding.findMany({
+    where: { providerCode: "kora", entries: { some: { kind: "fee_eligible" } } },
+    select: { id: true },
+    orderBy: { updatedAt: "desc" },
+    take: limit,
+  });
+  for (const row of owed) await settleKoraFees(row.id).catch(() => undefined);
+}
