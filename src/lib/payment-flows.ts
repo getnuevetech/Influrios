@@ -30,13 +30,28 @@ export const FLOW_ACCOUNTS: Record<PaymentFlow, readonly PlatformRole[]> = {
 /** Gateways that carry the Influrios account structure. Others (for example Flutterwave, M-Pesa) have no chain. */
 export const CHAIN_GATEWAYS = ["stripe", "airwallex"] as const;
 
+/**
+ * Full gateways with one balance per currency and no sub-accounts (Kora). The Collaboration, Subscription,
+ * Operations and Tax purposes are kept apart in the Influrios ledger instead of in separate gateway
+ * accounts, so no account ids are needed. Kora signs webhooks with the secret key, so no separate webhook
+ * secret is needed either.
+ */
+export const LEDGER_GATEWAYS = ["kora"] as const;
+
+/** Every gateway that can take a whole country: collections, payouts, refunds and its purposes. */
+export const FULL_GATEWAYS = [...CHAIN_GATEWAYS, ...LEDGER_GATEWAYS] as const;
+
+export function isLedgerGateway(code: string | null | undefined): boolean {
+  return (LEDGER_GATEWAYS as readonly string[]).includes(gatewayFamily(code));
+}
+
 /** "stripe_collab" → "stripe". The family decides which account structure applies. */
 export function gatewayFamily(code: string | null | undefined): string {
   return (code ?? "").trim().toLowerCase().split(/[_-]/)[0] ?? "";
 }
 
 export function hasAccountChain(code: string | null | undefined): boolean {
-  return (CHAIN_GATEWAYS as readonly string[]).includes(gatewayFamily(code));
+  return (FULL_GATEWAYS as readonly string[]).includes(gatewayFamily(code));
 }
 
 export type GatewayFacts = {
@@ -62,8 +77,10 @@ export function chainMissing(facts: GatewayFacts | null | undefined, flow: Payme
   if (facts.code.trim().toLowerCase() !== family) missing.push(`payments run only through the gateway with code "${family}"`);
   if (!facts.enabled) missing.push("gateway is off");
   if (!facts.hasSecret) missing.push("API key not saved");
-  if (!facts.hasWebhook) missing.push("webhook secret not saved");
+  if (!facts.hasWebhook && !isLedgerGateway(family)) missing.push("webhook secret not saved");
   if (flow === "SUBSCRIPTION" && !facts.takesSubscriptions) missing.push("does not take subscriptions");
+  // Ledger gateways keep each purpose in the Influrios ledger: no gateway account ids to check.
+  if (isLedgerGateway(family)) return missing;
   const roles = FLOW_ACCOUNTS[flow];
   const idFor = (role: PlatformRole) => (facts.accounts[role] ?? "").trim();
   for (const role of roles) {

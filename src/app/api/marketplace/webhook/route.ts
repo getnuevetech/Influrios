@@ -37,6 +37,13 @@ async function regionalResponse(provider: "flutterwave" | "mpesa", body: string,
 export async function POST(request: NextRequest) {
   const body = await request.text();
   const headerProvider = request.headers.get("x-influrios-provider")?.trim().toLowerCase() ?? "";
+  const koraSignature = request.headers.get("x-korapay-signature");
+  if (koraSignature || headerProvider === "kora") {
+    // Kora signs only the data object with the secret key; see providers/kora.ts.
+    const { handleKoraWebhook } = await import("@/lib/providers/kora-events");
+    const outcome = await handleKoraWebhook({ body, signature: koraSignature });
+    return NextResponse.json(outcome.json, { status: outcome.status });
+  }
   const verifHash = request.headers.get("verif-hash");
   const mpesaSig = request.headers.get("x-mpesa-signature");
   if (verifHash || headerProvider === "flutterwave") {
