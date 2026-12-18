@@ -136,3 +136,23 @@ export async function actionRemoveGateway(formData: FormData) {
   redirect("/admin/payment-settings?section=providers&saved=removed");
 }
 
+
+/** Reads Kora's balances with the saved secret key. Moves no money. */
+export async function actionTestKora() {
+  await requireAdminAction("gateways.edit");
+  const { loadKoraConfig } = await import("@/lib/providers/kora-config");
+  const { readKoraBalances } = await import("@/lib/providers/kora");
+  const settings = await loadKoraConfig().catch(() => null);
+  if (!settings) {
+    redirect(`/admin/payment-settings?section=providers&error=${encodeURIComponent("Save a Kora secret key (sk_test_… or sk_live_…) and enable Kora first.")}`);
+  }
+  const result = await readKoraBalances({ baseUrl: settings.baseUrl, secret: settings.secretKey });
+  if (!result.ok) {
+    redirect(`/admin/payment-settings?section=providers&error=${encodeURIComponent(`Kora refused the key: ${result.error}`)}`);
+  }
+  const env = settings.environment === "sandbox" ? "test" : "live";
+  const balances = result.data.length
+    ? result.data.map((row) => `${row.currency} ${row.available.toLocaleString("en-US")}`).join(", ")
+    : "no balances yet";
+  redirect(`/admin/payment-settings?section=providers&saved=${encodeURIComponent(`Kora ${env} key works. Balances: ${balances}.`)}`);
+}
