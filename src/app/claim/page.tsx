@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirectIfSignupClosed } from "@/lib/visitor-country";
 import { actionRegister } from "@/app/account/actions";
 import { actionCreateDraft } from "@/app/claim/actions";
 import { AccountAccessFrame } from "@/components/auth/access-frame";
@@ -24,6 +25,8 @@ const SOCIAL_HINTS = [
 
 export default async function ClaimPage({ searchParams }: Props) {
   const params = await searchParams;
+  // Visitors from a country Influrios is not in yet join the waitlist instead.
+  await redirectIfSignupClosed("/claim");
   const platformHint = SOCIAL_HINTS.find((item) => item.platform === params.platform);
   const source = (params.source || params.utm_source || "").trim();
   const campaign = (params.utm_campaign || "").trim();

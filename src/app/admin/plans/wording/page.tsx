@@ -22,6 +22,7 @@ export default async function WordingPage({ searchParams }: Props) {
     marketing: hasPermission(session, "marketing.edit"),
     featured: hasPermission(session, "cards.edit"),
     fees: hasPermission(session, "plans.edit"),
+    availability: hasPermission(session, "marketing.edit"),
   };
   const wording = await getWording();
   const areas = Object.keys(WORDING_AREAS) as WordingArea[];
@@ -43,7 +44,7 @@ export default async function WordingPage({ searchParams }: Props) {
         const keys = WORDING_KEYS.filter((key) => WORDING_SPECS[key].area === area);
         const editable = canEdit[area];
         return (
-          <form key={area} id={area} action={area === "marketing" ? actionSaveMarketingWording : area === "featured" ? actionSaveFeaturedWording : actionSavePlanWording} className="mt-6 card-surface space-y-4 p-6">
+          <form key={area} id={area} action={area === "marketing" || area === "availability" ? actionSaveMarketingWording : area === "featured" ? actionSaveFeaturedWording : actionSavePlanWording} className="mt-6 card-surface space-y-4 p-6">
             <input type="hidden" name="area" value={area} />
             <div>
               <h2 className="font-display text-lg font-bold text-indigo">{WORDING_AREAS[area].title}</h2>

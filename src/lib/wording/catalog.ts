@@ -6,7 +6,7 @@
 import { PLAN_FEATURE_META, planCountLineDefault } from "@/lib/plan-presentation";
 import { placeholdersIn } from "@/lib/wording/render";
 
-export type WordingArea = "plans" | "limits" | "marketing" | "featured" | "fees";
+export type WordingArea = "plans" | "limits" | "marketing" | "featured" | "fees" | "availability";
 
 export type WordingSpec = {
   area: WordingArea;
@@ -33,6 +33,10 @@ export const WORDING_AREAS: Record<WordingArea, { title: string; intro: string }
   fees: {
     title: "Plan-based fees",
     intro: "Lines about collaboration fees that depend on the payer's plan. The rate comes from the plan's own fee rule in Payment settings > Collaboration fees. Type a single - to hide a line.",
+  },
+  availability: {
+    title: "Country availability",
+    intro: "What visitors from a country Influrios is not in yet see, and the message where payments are not open yet. {country} is the visitor's country; {name} is the name they typed. Countries are set in Payment settings > Country routes > Launch countries.",
   },
   featured: {
     title: "Featured placement",
@@ -230,6 +234,75 @@ const FEE_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
   },
 };
 
+const AVAILABILITY_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
+  "availability.title": {
+    label: "Heading",
+    where: "Waitlist page, instead of sign up, for a country that is not available",
+    placeholders: ["country"],
+    default: "We're not in {country} yet",
+  },
+  "availability.body": {
+    label: "Message",
+    where: "Waitlist page, under the heading",
+    placeholders: ["country"],
+    default: "Influrios is opening country by country. Leave your name and email and we'll tell you the day we launch in {country}.",
+  },
+  "availability.unknownTitle": {
+    label: "Heading when the country is unknown",
+    where: "Waitlist page opened without a country",
+    placeholders: [],
+    default: "Influrios isn't in every country yet",
+  },
+  "availability.button": {
+    label: "Button",
+    where: "Waitlist form",
+    placeholders: [],
+    default: "Notify me",
+  },
+  "availability.privacy": {
+    label: "Email use note",
+    where: "Under the waitlist form",
+    placeholders: [],
+    default: "We only use your email to tell you when we launch.",
+  },
+  "availability.thanks": {
+    label: "After joining",
+    where: "Waitlist page, after the form is sent",
+    placeholders: ["name", "country"],
+    default: "Thanks, {name}. We'll email you when Influrios launches in {country}.",
+  },
+  "availability.banner": {
+    label: "Banner",
+    where: "Top of public pages for visitors from a country that is not available",
+    placeholders: ["country"],
+    default: "Influrios isn't in {country} yet. You can still look around.",
+  },
+  "availability.bannerLink": {
+    label: "Banner link",
+    where: "End of the banner",
+    placeholders: [],
+    default: "Get notified",
+  },
+  "availability.launchSubject": {
+    label: "Launch email subject",
+    where: "Email to a country's waitlist, sent from Marketing > Country waitlist",
+    placeholders: ["country"],
+    default: "Influrios is now open in {country}",
+  },
+  "availability.launchBody": {
+    label: "Launch email text",
+    where: "Email to a country's waitlist; {link} is the sign-up page",
+    placeholders: ["name", "country", "link"],
+    default: "Hi {name}, you asked us to tell you when Influrios opened in {country}. It's open now. Create your account here: {link}",
+  },
+  "availability.paymentsSoon": {
+    label: "Payments not open yet",
+    where: "Checkout and plan purchase for a Coming soon country",
+    placeholders: ["country"],
+    default: "Payments open in {country} soon. Your card and profile are ready to use, and we'll email you when deals, paid plans and payouts open. Nothing was charged.",
+  },
+};
+
 function planSpecs(): Record<string, WordingSpec> {
   const out: Record<string, WordingSpec> = {};
   for (const [key, meta] of Object.entries(PLAN_FEATURE_META)) {
@@ -246,6 +319,7 @@ export const WORDING_SPECS: Record<string, WordingSpec> = {
   ...Object.fromEntries(Object.entries(MARKETING_SPECS).map(([key, spec]) => [key, { area: "marketing" as const, max: 300, ...spec }])),
   ...Object.fromEntries(Object.entries(FEE_SPECS).map(([key, spec]) => [key, { area: "fees" as const, max: 200, ...spec }])),
   ...Object.fromEntries(Object.entries(FEATURED_SPECS).map(([key, spec]) => [key, { area: "featured" as const, max: 300, ...spec }])),
+  ...Object.fromEntries(Object.entries(AVAILABILITY_SPECS).map(([key, spec]) => [key, { area: "availability" as const, max: 300, ...spec }])),
 };
 
 export const WORDING_KEYS = Object.keys(WORDING_SPECS);
@@ -307,4 +381,6 @@ export const WORDING_SAMPLE: Record<string, number | string> = {
   price: "$19",
   start: "3 Jan 2027",
   end: "10 Jan 2027",
+  country: "Brazil",
+  link: "https://influrios.com/signup",
 };

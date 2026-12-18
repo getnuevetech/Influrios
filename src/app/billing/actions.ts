@@ -145,6 +145,18 @@ export async function actionStartCheckout(formData: FormData) {
   if (!/^[A-Z]{2}$/.test(address.country)) {
     redirect(`${returnTo}?error=` + encodeURIComponent("Choose your country to see the price with tax. Nothing was charged."));
   }
+  // Plans can be bought only in a Live launch country.
+  const { moneyGateFor } = await import("@/lib/launch-countries");
+  const gate = await moneyGateFor(address.country);
+  if (!gate.ok) {
+    const { countryByCode } = await import("@/lib/countries");
+    const { wordingText } = await import("@/lib/wording/store");
+    const message =
+      gate.status === "soon"
+        ? await wordingText("availability.paymentsSoon", { country: countryByCode(address.country)?.name ?? address.country })
+        : gate.error;
+    redirect(`${returnTo}?error=` + encodeURIComponent(message));
+  }
   const tax = await subscriptionCheckoutContext(sku, address.country);
   // A set tax rate only needs the country. Automatic (location) tax also needs the postal code and state.
   if (taxMethodNeedsLocation(tax.rule?.method ?? tax.policy?.calculationMethod) && !billingAddressReady(address)) {
