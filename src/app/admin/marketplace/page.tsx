@@ -2,14 +2,10 @@ import Link from "next/link";
 import { jobLabel, jobWhen, JOB_STATUS_LABEL } from "@/lib/job-labels";
 import { requireAnyAdminModule } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
-import { actionApproveReleasePush, actionCancelUnfundedPrefund, actionPushProviderRelease, actionRetryProviderRelease, actionSaveReleaseAutomation, actionScheduleMilestoneRelease } from "@/app/admin/marketplace/actions";
+import { actionApproveReleasePush, actionPushProviderRelease, actionRetryProviderRelease, actionSaveReleaseAutomation, actionScheduleMilestoneRelease } from "@/app/admin/marketplace/actions";
 import { prisma } from "@/lib/db";
 import { getLaunchGate } from "@/lib/launch-gate";
-import { readShareSnapshot } from "@/lib/fx-share";
 import { formatMoney } from "@/lib/money";
-import { listFundings } from "@/lib/marketplace-ledger";
-import { FEE_TYPE_LABELS, type FeeType } from "@/lib/collaboration-fees";
-import { feeTypeFromFundingSnapshot } from "@/lib/ledger";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { listFundingSweepResults } from "@/lib/jobs";
 import { releaseQueueStep } from "@/lib/collab-ops-jobs";
@@ -54,14 +50,12 @@ function releaseLogDetail(after: unknown) {
 
 export default async function AdminMarketplacePage({ searchParams }: Props) {
   const session = await requireAnyAdminModule(["marketplace", "payouts"]);
-  const canManage = hasPermission(session, "marketplace.manage");
   const canRelease = hasPermission(session, "payouts.release");
   const params = await searchParams;
   const launchGate = await getLaunchGate().catch(() => null);
   const approvalOn = launchGate?.automaticReleaseApprovalEnabled === true;
   const providerOn = launchGate?.automaticProviderReleaseEnabled === true;
-  const [fundings, payoutQueue, releaseLog] = await Promise.all([
-    listFundings({ q: params.q, status: params.status, page: Number(params.page) || 1 }),
+  const [payoutQueue, releaseLog] = await Promise.all([
     prisma.fundingMilestone.findMany({
       where: {
         status: { in: ["approved", "release_scheduled", "release_requested", "payout_failed", "returned"] },
@@ -120,12 +114,10 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
     if (detail) lastFailure.set(note.objectId ?? "", detail);
   }
   const sweeps = await listFundingSweepResults().catch(() => []);
-  const fundingRows = fundings.rows;
   // Show influencer names, not profile slugs.
   const slugs = [
     ...new Set([
       ...payoutQueue.map((row) => row.funding.creatorSlug),
-      ...fundingRows.map((row) => row.creatorSlug),
     ]),
   ];
   const creatorNames = new Map(
@@ -304,107 +296,10 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
         )}
       </AdminCollapse>
 
-      <section className="space-y-3">
-        <h2 className="font-display text-lg font-bold text-indigo">Funding records</h2>
-        <form className="flex flex-wrap gap-2" action="/admin/marketplace">
-          <input name="q" defaultValue={params.q ?? ""} placeholder="Business, creator, title, or id" className="rounded-xl border border-border px-3 py-2 text-sm" aria-label="Business, creator, title, or id" />
-          <select name="status" defaultValue={params.status ?? ""} className="rounded-xl border border-border px-3 py-2 text-sm" aria-label="Status">
-            <option value="">All statuses</option>
-            {["awaiting_provider", "held", "completed", "refunded", "payment_risk", "cancelled"].map((value) => (
-              <option key={value} value={value}>{value.replaceAll("_", " ")}</option>
-            ))}
-          </select>
-          <button type="submit" className="btn-secondary !py-2 text-sm">Search</button>
-        </form>
-        <p className="text-xs text-muted">
-          {fundings.total} prefund{fundings.total === 1 ? "" : "s"} · page {fundings.page} of {Math.max(1, Math.ceil(fundings.total / fundings.pageSize))}
-          {fundings.page > 1 ? (
-            <> · <Link className="font-semibold text-violet" href={`/admin/marketplace?q=${encodeURIComponent(params.q ?? "")}&status=${encodeURIComponent(params.status ?? "")}&page=${fundings.page - 1}`}>Previous</Link></>
-          ) : null}
-          {fundings.page * fundings.pageSize < fundings.total ? (
-            <> · <Link className="font-semibold text-violet" href={`/admin/marketplace?q=${encodeURIComponent(params.q ?? "")}&status=${encodeURIComponent(params.status ?? "")}&page=${fundings.page + 1}`}>Next</Link></>
-          ) : null}
-        </p>
-        {fundingRows.length === 0 ? <p className="text-sm text-muted">No prefunds match.</p> : null}
-        {fundingRows.map((funding) => {
-          const shares = readShareSnapshot(funding.shareSnapshotJson);
-          const feeType = feeTypeFromFundingSnapshot(funding.feeSnapshotJson);
-          const feeTypeLabel = FEE_TYPE_LABELS[feeType as FeeType] ?? feeType;
-          return (
-          <AdminCollapse
-            key={funding.id}
-            title={`${funding.businessName} → ${creatorName(funding.creatorSlug)}`}
-            subtitle={`${funding.status.replaceAll("_", " ")} · ${funding.title}`}
-          >
-          <article className="text-sm">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <Link
-                  href={`/admin/marketplace/${funding.id}`}
-                  className="inline-block text-xs font-semibold text-violet hover:underline"
-                >
-                  Open transaction →
-                </Link>
-                <Link
-                  href={`/admin/deals/${funding.id}`}
-                  className="ml-3 inline-block text-xs font-semibold text-violet hover:underline"
-                >
-                  Open deal →
-                </Link>
-              </div>
-            </div>
-            <p className="mt-2 text-muted">
-              Gross {formatMoney(funding.grossCents, funding.currency)} · {funding.currency} · provider {funding.providerCode} · fee snapshot{" "}
-              {formatMoney(funding.feeCents, funding.currency)}{feeTypeLabel ? ` (${feeTypeLabel})` : ""} · held by provider{" "}
-              {formatMoney(funding.ledger.heldCents, funding.currency)} · released{" "}
-              {formatMoney(funding.ledger.releasedCents, funding.currency)}
-              {funding.attributionLabel ? ` · ${funding.attributionLabel}` : ""}
-              {funding.repeatOf ? ` · repeat of ${funding.repeatOf.title}` : ""}
-              {funding.changeOrderCount > 0 ? ` · change orders ${funding.changeOrderCount} of ${funding.changeOrderLimit}` : ""}
-              {shares ? ` · share ${shares.map((party) => `${party.label} ${party.shareBps / 100}%`).join(", ")}` : ""}
-            </p>
-            {funding.status === "completed" && funding.ledger.heldCents > 0 ? (
-              <p className="mt-1 text-xs font-semibold text-amber-800">
-                Completed, but {formatMoney(funding.ledger.heldCents, funding.currency)} is still recorded as held. Check the
-                last release and fee entries against the provider.
-              </p>
-            ) : null}
-            {funding.changeOrders.map((order) => (
-              <p key={order.id} className="mt-1 text-xs text-indigo">
-                Change order {formatMoney(order.previousUsdCents)} → {formatMoney(order.nextUsdCents)}. {order.note}
-              </p>
-            ))}
-            {funding.status === "awaiting_provider" ? (
-              <div className="mt-2">
-                <p className="text-[11px] text-muted">
-                  This prefund stays unfunded until the provider webhook confirms it. A cancellation expires an unpaid checkout and waits if the charge result is unknown.
-                </p>
-                {canManage ? (
-                  <form action={actionCancelUnfundedPrefund} className="mt-2">
-                    <input type="hidden" name="fundingId" value={funding.id} />
-                    <button className="rounded-full border border-indigo px-3 py-1 text-xs font-bold text-indigo">
-                      Cancel unfunded prefund
-                    </button>
-                  </form>
-                ) : null}
-              </div>
-            ) : null}
-            <ul className="mt-2 space-y-1 text-indigo">
-              {funding.milestones.map((milestone) => (
-                <li key={milestone.id}>
-                  {milestone.title} · {formatMoney(milestone.amountCents, funding.currency)} · {milestone.status}
-                  {milestone.refundedCents > 0
-                    ? ` · refunded ${formatMoney(milestone.refundedCents, funding.currency)} · ${formatMoney(milestone.amountCents - milestone.refundedCents, funding.currency)} left`
-                    : ""}
-                  {milestone.revisionLimit > 0 ? ` · revisions ${milestone.revisionCount} of ${milestone.revisionLimit}` : " · no revisions"}
-                </li>
-              ))}
-            </ul>
-          </article>
-          </AdminCollapse>
-          );
-        })}
-      </section>
+      <p className="text-sm text-muted">
+        Every funded deal, with its milestones and provider events, is on{" "}
+        <Link href="/admin/deals?view=funding" className="font-semibold text-violet hover:underline">Deals → Funded deals</Link>.
+      </p>
     </div>
   );
 }

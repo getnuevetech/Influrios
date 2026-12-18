@@ -94,7 +94,7 @@ const SIDE_GROUPS: SideGroup[] = [
       {
         href: "/admin/deals",
         label: "Deals",
-        anyModules: ["collaborations", "contracts", "marketplace"],
+        anyModules: ["collaborations", "contracts", "marketplace", "payouts"],
         icon: "collab",
       },
       { href: "/admin/contracts", label: "Contracts", module: "contracts", icon: "faq" },

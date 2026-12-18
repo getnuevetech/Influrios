@@ -486,11 +486,12 @@ export async function actionCancelUnfundedPrefund(formData: FormData) {
   const session = await requireAdminAction("marketplace.manage");
   const { cancelUnfundedPrefund } = await import("@/lib/funding-checkout");
   const fundingId = String(formData.get("fundingId") ?? "").trim();
-  if (!fundingId) redirect("/admin/marketplace?error=" + encodeURIComponent("Choose a funding record."));
+  if (!fundingId) redirect("/admin/deals?view=funding&error=" + encodeURIComponent("Choose a funding record."));
   const result = await cancelUnfundedPrefund({ fundingId, actor: session.email });
-  if (!result.ok) redirect(`/admin/marketplace?error=${encodeURIComponent(result.error)}`);
+  if (!result.ok) redirect(`/admin/deals?view=funding&error=${encodeURIComponent(result.error)}`);
   revalidatePath("/admin/marketplace");
-  redirect("/admin/marketplace?saved=prefund_cancelled");
+  revalidatePath("/admin/deals");
+  redirect("/admin/deals?view=funding&saved=prefund_cancelled");
 }
 
 export async function actionAcceptFundingSettlement(formData: FormData) {
