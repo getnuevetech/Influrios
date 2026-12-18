@@ -210,6 +210,8 @@ model Country {
   enabled  Boolean @default(true)
   currency String
   locale   String  @default("en")
+  /// live (everything open) | soon (sign up, no payments yet) | off (waitlist only). No row: off.
+  launchStatus String @default("off")
 }
 
 model FeatureFlag {

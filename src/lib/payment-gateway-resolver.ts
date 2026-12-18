@@ -98,8 +98,12 @@ export async function resolveGatewayFor(input: {
 }): Promise<GatewayChoice> {
   const { loadGatewayFacts } = await import("@/lib/payment-flow-facts");
   const { corridorCountryByCode } = await import("@/lib/corridor-countries");
-  const [candidates, facts] = await Promise.all([gatewayCandidates(input.countryCode), loadGatewayFacts()]);
   const countryName = corridorCountryByCode(input.countryCode ?? "")?.name ?? (input.countryCode || "this country");
+  // Money only moves in a Live launch country; the default gateway never serves the others by failover.
+  const { moneyGateFor } = await import("@/lib/launch-countries");
+  const gate = await moneyGateFor(input.countryCode, corridorCountryByCode(input.countryCode ?? "")?.name);
+  if (!gate.ok) return { ok: false, error: gate.error, skipped: [] };
+  const [candidates, facts] = await Promise.all([gatewayCandidates(input.countryCode), loadGatewayFacts()]);
   return pickGateway({ candidates, facts, flow: input.flow, countryName, exclude: input.exclude });
 }
 

@@ -378,6 +378,11 @@ export async function computePayoutReadiness(input: {
   const blockers: string[] = [];
   if (!input.identityVerified) blockers.push("Influencer identity is not verified.");
   if (!countryCode) blockers.push("Influencer payout country is unknown.");
+  if (countryCode) {
+    const { moneyGateFor } = await import("@/lib/launch-countries");
+    const gate = await moneyGateFor(countryCode);
+    if (!gate.ok) blockers.push(gate.error.replace(" Nothing was charged.", ""));
+  }
   if (countryCode && !corridor?.active) blockers.push("Country corridor is not activated.");
   if (countryCode && corridor?.active && !gateway?.ready) {
     blockers.push(`Payment route not ready (${gateway?.reason ?? "no_route"}).`);
@@ -617,6 +622,20 @@ export async function resolvePayoutOnboardingRail(input: {
   const corridor = countryCode
     ? await prisma.countryActivationCorridor.findUnique({ where: { countryCode } })
     : null;
+  // Payout setup opens only in a Live launch country.
+  const { moneyGateFor } = await import("@/lib/launch-countries");
+  const gate = await moneyGateFor(countryCode);
+  if (!gate.ok) {
+    return choice({
+      rail: "none",
+      countryCode,
+      collectionProviderCode: corridor?.collectionProviderCode?.trim().toLowerCase() || null,
+      showStripe: false,
+      showProvider: false,
+      reason: gate.error,
+      emptyHint: gate.error.replace(" Nothing was charged.", " We'll email you when payouts open."),
+    });
+  }
   return choosePayoutOnboardingRail({
     countryCode,
     corridorActive: Boolean(corridor?.active),
