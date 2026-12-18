@@ -18,6 +18,8 @@ import {
 import { PaymentSwitchesPanel } from "@/app/admin/payment-switches/switches-panel";
 import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-panel";
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
+import { PricingPanel } from "@/app/admin/payment-settings/pricing-panel";
+import { GatewayFeesPanel } from "@/app/admin/payment-settings/gateway-fees-panel";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
 import { canAccessModule, getAdminSession } from "@/lib/admin-auth";
 
@@ -78,7 +80,7 @@ export default async function PaymentSettingsPage({
         <div>
           <h1 className="font-display text-3xl font-bold text-indigo">Payment settings</h1>
           <p className="mt-2 max-w-3xl text-sm text-muted">
-            Providers and connections, account roles, country routes, fees, and tax settings. Saving a form does not
+            Providers and connections, account roles, country routes, fees, and pricing (country prices and tax). Saving a form does not
             start a charge or move money that is already with a provider.
           </p>
         </div>
@@ -87,6 +89,7 @@ export default async function PaymentSettingsPage({
       {section === "providers" ? (
         <>
           <AdminGatewaysPanel searchParams={panelParams} />
+          <GatewayFeesPanel />
           <FlowReadinessPanel />
         </>
       ) : null}
@@ -138,6 +141,7 @@ export default async function PaymentSettingsPage({
       ) : null}
       {section === "tax" ? (
         <>
+          <PricingPanel />
           <TaxPoliciesPanel />
           <TaxCollectedPanel />
         </>

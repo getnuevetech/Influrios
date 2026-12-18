@@ -47,7 +47,7 @@ function countryName(countries: { code: string; name: string }[], code: string) 
   return countries.find((country) => country.code === code)?.name ?? code;
 }
 
-function CenteredPopup({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function CenteredPopup({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useAccountDialogBehavior(panelRef, onClose);
@@ -79,7 +79,7 @@ function CenteredPopup({ title, onClose, children, wide = false }: { title: stri
   );
 }
 
-function SearchableSelect({
+export function SearchableSelect({
   label,
   value,
   options,
@@ -235,8 +235,8 @@ export function TaxSettingsClient({
     <div className="mx-auto max-w-6xl space-y-4 px-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-muted">Payment settings / Tax</p>
-          <h2 className="font-display text-3xl font-bold text-indigo">Country tax rules</h2>
+          <p className="text-xs font-semibold text-muted">Payment settings / Pricing</p>
+          <h2 className="font-display text-3xl font-bold text-indigo">Tax rates</h2>
         </div>
         {canEdit ? (
           <button type="button" onClick={startCreate} className="rounded-full bg-violet px-4 py-2.5 text-sm font-semibold text-white">+ {COUNTRY_TAX_FIELDS.add}</button>
