@@ -22,7 +22,7 @@ describe("good standing", () => {
   });
 
   it("counts a verified Stripe account as both passes", () => {
-    const stripe = { gateway: "stripe", externalAccountId: "acct_123", status: "VERIFIED", beneficiaryId: null, nameCheck: "unchecked" };
+    const stripe = { gateway: "stripe", externalAccountId: "acct_123", status: "VERIFIED", beneficiaryId: "", nameCheck: "unchecked" };
     assert.deepEqual(goodStanding({ identityVerified: false, accounts: [stripe] }), { idPass: true, bankPass: true, reasons: [] });
   });
 });
