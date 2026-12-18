@@ -257,6 +257,7 @@ describe("narrowed permissions", () => {
 
   it("checks the right permission on exports, analytics and contract PDFs", () => {
     assert.match(source("app/admin/payment-settings/tax-export/route.ts"), /hasPermission\(session, "tax\.view"\)/);
+    assert.match(source("app/admin/marketing/waitlist/export/route.ts"), /hasPermission\(session, "marketing\.view"\)/);
     assert.match(source("app/api/short-links/[id]/analytics/route.ts"), /hasPermission\(admin, "shortlinks\.view"\)/);
     assert.match(source("app/collaboration/contracts/[id]/pdf/route.ts"), /hasPermission\(admin, "contracts\.view"\)/);
     assert.doesNotMatch(source("app/collaboration/contracts/[id]/pdf/route.ts"), /startsWith\("contracts\."\)/);

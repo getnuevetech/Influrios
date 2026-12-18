@@ -288,6 +288,12 @@ export async function SiteFooter() {
       </div>
       <div className="border-t border-white/10 py-4 text-center text-xs text-white/50">
         © {new Date().getFullYear()} Influrios. All rights reserved.
+        {/* DB-IP Lite (CC BY 4.0) finds a visitor's country for launch countries; its licence asks for this link. */}
+        <span className="ml-2">
+          <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" className="underline">
+            IP Geolocation by DB-IP
+          </a>
+        </span>
       </div>
     </footer>
   );

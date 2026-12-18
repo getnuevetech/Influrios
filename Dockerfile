@@ -130,6 +130,11 @@ RUN mkdir -p ./node_modules/.bin \
   && ln -sf ../prisma/build/index.js ./node_modules/.bin/prisma \
   && chmod +x ./node_modules/prisma/build/index.js
 
+# Visitor country for launch countries and the waitlist (DB-IP Lite, refreshed on every image build).
+ENV GEOIP_COUNTRY_DB=/app/geoip/dbip-country-lite.mmdb
+COPY deploy/scripts/fetch-geoip.sh /usr/local/bin/fetch-geoip.sh
+RUN sh /usr/local/bin/fetch-geoip.sh "$GEOIP_COUNTRY_DB"
+
 COPY deploy/docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

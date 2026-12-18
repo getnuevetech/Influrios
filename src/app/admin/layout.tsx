@@ -55,6 +55,7 @@ const SIDE_GROUPS: SideGroup[] = [
       { href: "/admin/marketing/pages", label: "Landing pages", module: "marketing", icon: "value" },
       { href: "/admin/marketing/traffic", label: "Traffic by channel", module: "marketing", icon: "stats" },
       { href: "/admin/marketing/links", label: "Tracked links", module: "marketing", icon: "value" },
+      { href: "/admin/marketing/waitlist", label: "Country waitlist", module: "marketing", icon: "accounts" },
       { href: "/admin/marketing/campaign-pages", label: "Campaign pages", module: "campaign_pages", icon: "value" },
       { href: "/admin/marketing/campaign-pages/list", label: "Campaign page list", module: "campaign_pages", icon: "stats" },
       { href: "/admin/marketing/featured", label: "Featured placement", module: "cards", icon: "cards" },
