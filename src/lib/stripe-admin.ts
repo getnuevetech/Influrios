@@ -379,6 +379,23 @@ export function parseStripeSubscription(payload: Record<string, unknown> | null)
   };
 }
 
+/** The subscription a completed subscription checkout made: its id, never the checkout's own cs_ id. */
+export function checkoutSubscriptionId(payload: Record<string, unknown> | null) {
+  const value = payload?.subscription;
+  const id = typeof value === "string" ? value : typeof asStripeRecord(value)?.id === "string" ? String(asStripeRecord(value)?.id) : "";
+  return /^sub_[A-Za-z0-9]+$/.test(id) ? id : "";
+}
+
+/** Reads which subscription a checkout session started. Empty when Stripe does not say. */
+export async function readCheckoutSubscriptionId(secret: string, checkoutSessionId: string) {
+  if (!checkoutId(checkoutSessionId)) return "";
+  try {
+    return checkoutSubscriptionId(await stripeCall("GET", `/v1/checkout/sessions/${checkoutSessionId}`, secret));
+  } catch {
+    return "";
+  }
+}
+
 export async function readStripeSubscription(secret: string, subscriptionId: string) {
   if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) {
     return { ok: false as const, error: "Stripe did not return the current subscription. Nothing was changed." };
@@ -801,7 +818,7 @@ export async function confirmStripeCheckout(input: {
     if (!payload || payload.status !== "complete" || !paid || !livemodeOk || metadata.localSessionId !== input.localId) {
       return { ok: false as const, error: "Stripe has not confirmed this payment. Nothing was changed." };
     }
-    return { ok: true as const };
+    return { ok: true as const, subscriptionId: checkoutSubscriptionId(payload) };
   } catch {
     return { ok: false as const, error: "Stripe has not confirmed this payment. Nothing was changed." };
   }

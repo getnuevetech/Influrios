@@ -74,6 +74,14 @@ async function stripeOfferFor(sku: string, interval: BillingInterval) {
 
 type SubscriptionRow = NonNullable<Awaited<ReturnType<typeof prisma.subscriptionState.findFirst>>>;
 
+/** Swaps a saved Stripe checkout id for the subscription id before Stripe is asked about it. */
+async function stripeRefRepaired<T extends { id: string; provider: string; externalId: string }>(found: Promise<T | null>) {
+  const row = await found;
+  if (!row) return row;
+  const { repairStripeSubscriptionRef } = await import("@/lib/billing");
+  return repairStripeSubscriptionRef(row).catch(() => row);
+}
+
 function gatewayName(provider: string) {
   const code = provider.trim().toLowerCase();
   if (code.startsWith("airwallex")) return "Airwallex";
@@ -568,10 +576,10 @@ export async function actionScheduleIntervalChange(formData: FormData) {
     redirect(`${returnTo}?interval=year&error=${encodeURIComponent("Agree to the subscription terms before scheduling the change. Nothing was changed.")}`);
   }
   const sku = String(formData.get("sku") ?? "").trim();
-  const subscription = await prisma.subscriptionState.findFirst({
+  const subscription = await stripeRefRepaired(prisma.subscriptionState.findFirst({
     where: { userId: account.id, status: { in: ["active", "trialing"] } },
     orderBy: { updatedAt: "desc" },
-  });
+  }));
   if (!subscription?.externalId) {
     redirect(`${returnTo}?interval=year&error=${encodeURIComponent("Resolve the subscription reference before changing it. Nothing was changed.")}`);
   }
@@ -624,10 +632,10 @@ export async function actionCancelScheduledChange(formData: FormData) {
   const returnTo = planPageReturn(formData.get("returnTo"));
   const account = await getAccountSession();
   if (!account) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
-  const subscription = await prisma.subscriptionState.findFirst({
+  const subscription = await stripeRefRepaired(prisma.subscriptionState.findFirst({
     where: { userId: account.id },
     orderBy: { updatedAt: "desc" },
-  });
+  }));
   if (subscription?.externalId && gatewayName(subscription.provider) !== "Stripe" && subscription.pendingPriceId) {
     const { clearPayLinkChange } = await import("@/lib/subscription-charges");
     await clearPayLinkChange(subscription.id);
@@ -651,10 +659,10 @@ export async function actionPreviewTierChange(formData: FormData) {
   if (!account) return { ok: false as const, message: "Sign in to review this change. Nothing was changed.", amountDueCents: null };
   const sku = String(formData.get("sku") ?? "").trim();
   const interval = parseBillingInterval(formData.get("interval"));
-  const subscription = await prisma.subscriptionState.findFirst({
+  const subscription = await stripeRefRepaired(prisma.subscriptionState.findFirst({
     where: { userId: account.id, status: { in: ["active", "trialing"] } },
     orderBy: { updatedAt: "desc" },
-  });
+  }));
   if (!subscription?.externalId) {
     return { ok: false as const, message: "Resolve the subscription reference before changing it. Nothing was changed.", amountDueCents: null };
   }
@@ -708,10 +716,10 @@ export async function actionChangeSubscriptionPrice(formData: FormData) {
   }
   const sku = String(formData.get("sku") ?? "").trim();
   const interval = parseBillingInterval(formData.get("interval"));
-  const subscription = await prisma.subscriptionState.findFirst({
+  const subscription = await stripeRefRepaired(prisma.subscriptionState.findFirst({
     where: { userId: account.id, status: { in: ["active", "trialing"] } },
     orderBy: { updatedAt: "desc" },
-  });
+  }));
   if (!subscription?.externalId) {
     redirect(`${returnTo}?error=${encodeURIComponent("Resolve the subscription reference before changing it. Nothing was changed.")}`);
   }
