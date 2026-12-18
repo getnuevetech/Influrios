@@ -16,7 +16,9 @@ import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
 import { ownerImageFrom } from "@/lib/campaign-pages/public";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
 import { assetsInUse } from "@/lib/campaign-pages/retention";
-import { extraPageOffer } from "@/lib/campaign-pages/purchase";
+import { extraPageBuyerPrice, extraPageOffer } from "@/lib/campaign-pages/purchase";
+import { PriceNotes } from "@/components/price-notes";
+import { getWording } from "@/lib/wording/store";
 import { campaignAnalytics, campaignShortUrl, listPlacements, MAX_PLACEMENTS, PLACEMENT_SOURCES, sourceLabel, type AnalyticsRow } from "@/lib/campaign-pages/tracking";
 import { campaignUsage, getOwnedCampaignPage, listCampaignPages, listFilter, type ListFilter } from "@/lib/campaign-pages/pages";
 import { campaignBasePath, campaignShortLabel, type CampaignAudience } from "@/lib/campaign-pages/paths";
@@ -106,7 +108,7 @@ export async function CampaignListScreen({
   const settings = await getCampaignPageSettings();
   if (!settings.enabled) notFound();
   const base = campaignBasePath(audience);
-  const { owner } = await loadOwner(audience);
+  const { session, owner } = await loadOwner(audience);
   const subtitle = "Build landing pages, share tracked links and see what works.";
   if (!owner) {
     return (
@@ -136,7 +138,9 @@ export async function CampaignListScreen({
   const filter = listFilter(searchParams.status);
   const q = typeof searchParams.q === "string" ? searchParams.q : "";
   const rows = await listCampaignPages(owner, { filter, q });
-  const [offer, messages] = await Promise.all([extraPageOffer(owner), getCampaignPageMessages()]);
+  const [baseOffer, messages, wording] = await Promise.all([extraPageOffer(owner), getCampaignPageMessages(), getWording()]);
+  const buyer = baseOffer ? await extraPageBuyerPrice(baseOffer.priceCents, session.id) : null;
+  const offer = baseOffer && buyer ? { ...baseOffer, priceLabel: buyer.priceLabel, totalCents: buyer.totalCents, estimate: buyer.estimate } : null;
   const atLimit = usage.used >= usage.max;
   const canEnd = campaignRoleAllows(owner.role, "end");
   const notice = typeof searchParams.notice === "string" ? searchParams.notice : "";
@@ -187,6 +191,7 @@ export async function CampaignListScreen({
             <p className="mt-1">
               {renderCampaignMessage(messages.offerBody, { price: offer.priceLabel, days: offer.maxRunDays, drafts: offer.aiCopy, images: offer.aiImages })}
             </p>
+            <PriceNotes wording={wording} totalCents={offer.totalCents} estimate={offer.estimate} />
           </div>
           <form action={actionBuyCampaignPage}>
             <input type="hidden" name="audience" value={audience} />

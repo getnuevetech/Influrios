@@ -6,7 +6,7 @@
 import { PLAN_FEATURE_META, planCountLineDefault } from "@/lib/plan-presentation";
 import { placeholdersIn } from "@/lib/wording/render";
 
-export type WordingArea = "plans" | "limits" | "marketing" | "featured" | "fees" | "availability";
+export type WordingArea = "plans" | "limits" | "marketing" | "featured" | "fees" | "availability" | "pricing";
 
 export type WordingSpec = {
   area: WordingArea;
@@ -37,6 +37,10 @@ export const WORDING_AREAS: Record<WordingArea, { title: string; intro: string }
   availability: {
     title: "Country availability",
     intro: "What visitors from a country Influrios is not in yet see, and the message where payments are not open yet. {country} is the visitor's country; {name} is the name they typed. Countries are set in Payment settings > Country routes > Launch countries.",
+  },
+  pricing: {
+    title: "Prices at checkout",
+    intro: "Lines beside a price on buy cards. Prices come from Payment settings > Pricing for the buyer's country; the local amount is an estimate from a daily USD rate. Type a single - to hide a line.",
   },
   featured: {
     title: "Featured placement",
@@ -219,6 +223,21 @@ const FEATURED_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
   },
 };
 
+const PRICING_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
+  "pricing.localEstimate": {
+    label: "Local currency estimate",
+    where: "Under a price on the Get featured card and the extra campaign page card, when the buyer's country uses another currency",
+    placeholders: ["amount"],
+    default: "About {amount} in your currency. You pay in USD; your bank sets the final rate.",
+  },
+  "pricing.includes": {
+    label: "What the price includes",
+    where: "Under a price on buy cards",
+    placeholders: [],
+    default: "Includes tax and fees for your country.",
+  },
+};
+
 const FEE_SPECS: Record<string, Omit<WordingSpec, "area" | "max">> = {
   "fees.planLine": {
     label: "Plan card fee line",
@@ -320,6 +339,7 @@ export const WORDING_SPECS: Record<string, WordingSpec> = {
   ...Object.fromEntries(Object.entries(FEE_SPECS).map(([key, spec]) => [key, { area: "fees" as const, max: 200, ...spec }])),
   ...Object.fromEntries(Object.entries(FEATURED_SPECS).map(([key, spec]) => [key, { area: "featured" as const, max: 300, ...spec }])),
   ...Object.fromEntries(Object.entries(AVAILABILITY_SPECS).map(([key, spec]) => [key, { area: "availability" as const, max: 300, ...spec }])),
+  ...Object.fromEntries(Object.entries(PRICING_SPECS).map(([key, spec]) => [key, { area: "pricing" as const, max: 200, ...spec }])),
 };
 
 export const WORDING_KEYS = Object.keys(WORDING_SPECS);
@@ -375,6 +395,7 @@ export const WORDING_SAMPLE: Record<string, number | string> = {
   host: "inflr.me",
   label: "Featured",
   percent: 8,
+  amount: "₦15,600",
   plan: "Business Pro",
   slots: 6,
   allowance: 7,

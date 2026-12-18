@@ -5,6 +5,7 @@
  * none. A country with neither adds no tax. Earlier payments that never moved are listed as owing.
  */
 import { prisma } from "@/lib/db";
+import type { PriceQuote } from "@/lib/pricing/quote";
 
 export type OneOffKind = "mentorship" | "campaign_credit" | "featured_placement";
 
@@ -45,6 +46,56 @@ export async function oneOffTax(input: { kind: OneOffKind; countryCode: string |
   return oneOffTaxFrom(calc, countryCode);
 }
 
+export type OneOffPrice =
+  | {
+      ok: true;
+      countryCode: string;
+      /** The base price after any discount: what moves to Operations with the extras. */
+      baseCents: number;
+      extraCents: number;
+      taxCents: number;
+      /** The passed-on gateway fee. It stays in the main account, where the gateway takes its own fee. */
+      feeCents: number;
+      totalCents: number;
+      lines: { label: string; amountCents: number }[];
+      quote: PriceQuote;
+    }
+  | { ok: false; error: string };
+
+const PRODUCT_KEY: Record<OneOffKind, string> = {
+  mentorship: "mentorship",
+  campaign_credit: "campaign_page",
+  featured_placement: "featured",
+};
+
+/**
+ * The full price of one one-off charge for the buyer's country, from the Pricing table: base, named extras
+ * (taxed like the base), tax and the passed-on fee of the country's gateway.
+ */
+export async function oneOffPrice(input: { kind: OneOffKind; countryCode: string | null | undefined; productPriceCents: number; packageId?: string }): Promise<OneOffPrice> {
+  const countryCode = (input.countryCode ?? "").trim().toUpperCase();
+  const productKey = input.kind === "featured_placement" ? `featured:${input.packageId ?? ""}` : PRODUCT_KEY[input.kind];
+  const { priceQuote } = await import("@/lib/pricing/store");
+  const quote = await priceQuote({ countryCode, productKey, period: "once", productPriceCents: input.productPriceCents, baseAccount: "OPERATIONS" });
+  if (!quote.ok) return { ok: false, error: quote.reason.endsWith("Nothing was charged.") ? quote.reason : `${quote.reason} Nothing was charged.` };
+  return {
+    ok: true,
+    countryCode: /^[A-Z]{2}$/.test(countryCode) ? countryCode : "",
+    baseCents: quote.baseCents - quote.discountCents,
+    extraCents: quote.extra1Cents + quote.extra2Cents,
+    taxCents: quote.taxCents,
+    feeCents: quote.feeCents,
+    totalCents: quote.totalCents,
+    lines: quote.lines.map((line) => ({ label: line.label, amountCents: line.amountCents })),
+    quote,
+  };
+}
+
+/** "Price $9.00 · Tax $1.08": the lines the buyer sees, for a checkout item name. */
+export function priceLinesText(lines: { label: string; amountCents: number }[]) {
+  return lines.filter((line) => line.amountCents !== 0).map((line) => `${line.label} $${(line.amountCents / 100).toFixed(2)}`).join(" · ");
+}
+
 export function oneOffRef(kind: OneOffKind, id: string) {
   return `${kind}:${id}`;
 }
@@ -55,7 +106,7 @@ const ONE_OFF_LABELS: Record<OneOffKind, string> = {
   featured_placement: "Featured placement fee",
 };
 
-/** Move one paid fee to Operations and its tax to Tax. Safe to repeat: each key makes its move run once. */
+/** Move one paid fee (base plus any named extras) to Operations and its tax to Tax. The passed-on gateway fee stays in the main account. Safe to repeat: each key makes its move run once. */
 export async function moveOneOffFee(input: {
   gateway: string;
   kind: OneOffKind;
@@ -109,19 +160,19 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
   const [mentorship, credits, featured] = await Promise.all([
     prisma.mentorshipRequest.findMany({
       where: { paymentStatus: "paid", amountCents: { gt: 0 } },
-      select: { id: true, paymentProvider: true, amountCents: true, taxCents: true, updatedAt: true },
+      select: { id: true, paymentProvider: true, amountCents: true, extraCents: true, taxCents: true, updatedAt: true },
       orderBy: { updatedAt: "desc" },
       take,
     }),
     prisma.campaignPageCredit.findMany({
       where: { checkoutSessionId: { not: null }, amountCents: { gt: 0 }, NOT: { status: "refunded" } },
-      select: { id: true, amountCents: true, taxCents: true, currency: true, createdAt: true },
+      select: { id: true, amountCents: true, extraCents: true, taxCents: true, currency: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take,
     }),
     prisma.featuredPlacement.findMany({
       where: { source: "purchase", status: "scheduled", amountCents: { gt: 0 }, gateway: { notIn: ["", "none"] } },
-      select: { id: true, gateway: true, amountCents: true, taxCents: true, currency: true, paidAt: true, createdAt: true },
+      select: { id: true, gateway: true, amountCents: true, extraCents: true, taxCents: true, currency: true, paidAt: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take,
     }),
@@ -131,7 +182,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       kind: "mentorship" as const,
       id: row.id,
       gateway: (row.paymentProvider ?? "stripe").toLowerCase(),
-      amountCents: row.amountCents,
+      amountCents: row.amountCents + row.extraCents,
       taxCents: row.taxCents,
       currency: "USD",
       paidAt: row.updatedAt,
@@ -140,7 +191,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       kind: "campaign_credit" as const,
       id: row.id,
       gateway: "stripe",
-      amountCents: row.amountCents,
+      amountCents: row.amountCents + row.extraCents,
       taxCents: row.taxCents,
       currency: row.currency.toUpperCase(),
       paidAt: row.createdAt,
@@ -149,7 +200,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       kind: "featured_placement" as const,
       id: row.id,
       gateway: row.gateway.toLowerCase(),
-      amountCents: row.amountCents,
+      amountCents: row.amountCents + row.extraCents,
       taxCents: row.taxCents,
       currency: row.currency.toUpperCase(),
       paidAt: row.paidAt ?? row.createdAt,

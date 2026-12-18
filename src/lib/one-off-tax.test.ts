@@ -91,7 +91,7 @@ test("one-off charges: own product rate, Others fallback, none, and the paid spl
         assert.equal(opened[0].amountCents, 1_120, "price plus 12% Others tax");
         assert.equal(opened[0].metadata.taxCents, "120");
         assert.equal(opened[0].metadata.priceCents, "1000");
-        assert.match(opened[0].name, /incl\. \$1\.20 tax/);
+        assert.match(opened[0].name, /Price \$10\.00 · Tax \$1\.20/);
 
         const paid = await confirmCampaignCreditPayment({ checkoutSessionId: `cs_tax_${stamp}`, ownerKey: owner.key, userId: user.id, amountCents: 1_120, taxCents: 120, currency: "usd", paid: true });
         assert.equal(paid.ok, true);
@@ -106,6 +106,28 @@ test("one-off charges: own product rate, Others fallback, none, and the paid spl
         await startExtraPagePurchase({ owner, actorUserId: user.id, returnUrl: "https://x.test/c", open, countryCode: "NR" });
         assert.equal(opened[0].amountCents, 1_000);
         assert.equal(opened[0].metadata.taxCents, "0");
+
+        // A named extra from the Pricing table is added, taxed like the price, and moves with the fee.
+        const extrasBefore = await prisma.priceElementSettings.findUnique({ where: { id: "default" } });
+        await prisma.priceElementSettings.upsert({ where: { id: "default" }, create: { id: "default", extra1Enabled: true, extra1Name: "Insurance" }, update: { extra1Enabled: true, extra1Name: "Insurance" } });
+        await prisma.countryPrice.create({ data: { countryCode: "TV", productKey: "campaign_page", period: "once", extra1Method: "fixed", extra1Value: 100 } });
+        try {
+          opened.length = 0;
+          await startExtraPagePurchase({ owner, actorUserId: user.id, returnUrl: "https://x.test/c", open, countryCode: "TV" });
+          assert.equal(opened[0].amountCents, 1_000 + 100 + 132, "price, insurance, 12% tax on both");
+          assert.equal(opened[0].metadata.extraCents, "100");
+          assert.match(opened[0].name, /Insurance \$1\.00/);
+          const second = await confirmCampaignCreditPayment({ checkoutSessionId: `cs_tax2_${stamp}`, ownerKey: owner.key, userId: user.id, amountCents: 1_232, taxCents: 132, extraCents: 100, feeCents: 0, currency: "usd", paid: true });
+          assert.equal(second.ok, true);
+          const credit2 = await prisma.campaignPageCredit.findUniqueOrThrow({ where: { checkoutSessionId: `cs_tax2_${stamp}` } });
+          assert.deepEqual([credit2.amountCents, credit2.extraCents, credit2.taxCents], [1_000, 100, 132]);
+          const owing2 = (await oneOffFeesOwing()).find((row) => row.id === credit2.id);
+          assert.equal(owing2?.amountCents, 1_100, "price and extra move to Operations together");
+        } finally {
+          await prisma.countryPrice.deleteMany({ where: { countryCode: "TV" } });
+          if (extrasBefore) await prisma.priceElementSettings.update({ where: { id: "default" }, data: { extra1Enabled: extrasBefore.extra1Enabled, extra1Name: extrasBefore.extra1Name } });
+          else await prisma.priceElementSettings.delete({ where: { id: "default" } });
+        }
       } finally {
         await prisma.campaignPageCredit.deleteMany({ where: { purchasedByUserId: user.id } });
         await prisma.auditLog.deleteMany({ where: { actor: user.id } }).catch(() => undefined);

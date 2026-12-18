@@ -3,6 +3,7 @@ import type { FeaturedOffer } from "@/lib/featured-placement";
 import { dateLabel, usdLabel } from "@/lib/featured-placement/rules";
 import { renderWording } from "@/lib/wording/render";
 import type { Wording } from "@/lib/wording/catalog";
+import { PriceNotes } from "@/components/price-notes";
 
 /** The Get featured card on the influencer dashboard. Every sentence with a number comes from admin wording. */
 export function FeaturedCard({ offer, wording, notice, error }: { offer: FeaturedOffer; wording: Wording; notice?: string; error?: string }) {
@@ -46,7 +47,8 @@ export function FeaturedCard({ offer, wording, notice, error }: { offer: Feature
         <ul className="mt-3 space-y-2">
           {offer.packages.map((pkg) => (
             <li key={pkg.id} className="rounded-xl border border-[#E4EBFF] px-3 py-3">
-              <p className="text-sm font-semibold text-[#1B1464]">{w("featured.package", { name: pkg.name, days: pkg.days, price: usdLabel(pkg.priceCents) })}</p>
+              <p className="text-sm font-semibold text-[#1B1464]">{w("featured.package", { name: pkg.name, days: pkg.days, price: usdLabel(pkg.totalCents) })}</p>
+              <PriceNotes wording={wording} totalCents={pkg.totalCents} estimate={pkg.estimate} />
               <p className="mt-1 text-xs text-[#667085]">
                 {pkg.startsNow ? w("featured.startsNow", { days: pkg.days }) : w("featured.startsLater", { days: pkg.days, start: dateLabel(pkg.startsAt) })}
               </p>
