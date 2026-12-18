@@ -248,6 +248,11 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                     Influrios ledger. To also move the money itself, set up a split rule on the Kora dashboard (to your own
                     bank accounts) and enter its reference. Deal payments are never split: they stay held until payout.
                   </p>
+                  <input type="hidden" name="identityCheckField" value="1" />
+                  <label className="flex items-center gap-2 text-sm font-semibold text-indigo sm:col-span-2">
+                    <input type="checkbox" name="identityCheckOn" value="1" defaultChecked={provider.identityCheckOn} disabled={!canEdit} />
+                    Kora Identity is approved and tested (Nigeria and Kenya then check IDs through Kora; other countries use the fallback ID check)
+                  </label>
                   <label className="block text-sm font-semibold text-indigo">
                     Split rule for plan payments (optional)
                     <input name="splitSubscription" defaultValue={provider.splitSubscription} placeholder="Kora split reference" disabled={!canEdit} className={inputClass} />

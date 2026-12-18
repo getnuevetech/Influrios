@@ -112,3 +112,34 @@ export async function actionStartVendorKyc(): Promise<VendorKycStart> {
     return { ok: false, error: `Could not start the ${route.vendor.vendorName} check. Try again in a minute.` };
   }
 }
+
+/** Kora looks the ID number up in the national register (Nigeria, Kenya). */
+export async function actionSubmitKoraKyc(formData: FormData) {
+  await requireSensitiveStepUp(); // Two-step verification (security review M8).
+  const { draft, creator, countryCode, route } = await creatorContext();
+  if (!countryCode) redirect("/dashboard/kyc?error=Set%20your%20country%20on%20your%20profile%20first.");
+  if (route.type !== "gateway" || route.gateway !== "kora") {
+    redirect("/dashboard/kyc?error=Your%20country%20uses%20a%20different%20KYC%20type.");
+  }
+  if (formData.get("consent") !== "1") redirect("/dashboard/kyc?error=Agree%20to%20the%20register%20check%20first.");
+  let outcome = "";
+  try {
+    const { runKoraIdentityCheck } = await import("@/lib/providers/kora-identity-check");
+    const result = await runKoraIdentityCheck({
+      slug: draft.slug,
+      creatorId: creator?.id ?? null,
+      countryCode,
+      idType: String(formData.get("idType") ?? ""),
+      idNumber: String(formData.get("idNumber") ?? ""),
+      legalName: String(formData.get("legalName") ?? ""),
+      dateOfBirth: String(formData.get("dateOfBirth") ?? ""),
+    });
+    outcome = result.outcome;
+  } catch (error) {
+    if (isNextRedirect(error)) throw error;
+    const message = error instanceof Error ? error.message : "Could not check the ID.";
+    redirect(`/dashboard/kyc?error=${encodeURIComponent(message.slice(0, 280))}`);
+  }
+  revalidatePath("/dashboard/kyc");
+  redirect(`/dashboard/kyc?saved=${outcome === "verified" ? "verified" : "sent-for-review"}`);
+}

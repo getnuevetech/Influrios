@@ -396,6 +396,7 @@ export async function reviewDocumentKyc(input: {
       rejectionReason: input.decision === "rejected" ? reason : "",
       reviewedBy: (input.actor ?? "").slice(0, 120),
       reviewedAt: new Date(),
+      verifiedByProvider: input.decision === "verified" ? "admin" : "",
     },
   });
 }
@@ -448,6 +449,8 @@ export async function completeGatewayKyc(input: {
   sessionId?: string | null;
   creatorSlug?: string | null;
   decision: "verified" | "rejected";
+  /** The gateway that ran the check. */
+  provider?: string;
 }) {
   const sessionId = (input.sessionId ?? "").trim();
   const slug = (input.creatorSlug ?? "").trim();
@@ -464,7 +467,11 @@ export async function completeGatewayKyc(input: {
   });
   await prisma.creatorKycSubmission.update({
     where: { id: submission.id },
-    data: { status: input.decision, creatorId: creator?.id ?? submission.creatorId },
+    data: {
+      status: input.decision,
+      creatorId: creator?.id ?? submission.creatorId,
+      verifiedByProvider: input.decision === "verified" ? input.provider ?? "stripe" : "",
+    },
   });
   return submission;
 }
@@ -523,6 +530,7 @@ export async function adminSetCreatorKyc(input: {
       creatorId: creator.id,
       status: input.decision,
       kycModel: "government_id",
+      verifiedByProvider: input.decision === "verified" ? "admin" : "",
     },
     create: {
       creatorSlug: slug,
@@ -532,6 +540,7 @@ export async function adminSetCreatorKyc(input: {
       gatewaySessionId: "",
       gatewaySessionUrl: "",
       status: input.decision,
+      verifiedByProvider: input.decision === "verified" ? "admin" : "",
       detailsJson: { admin: "Manual admin KYC decision" },
     },
   });

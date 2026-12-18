@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { aiCapabilitiesText, parseAiCapabilities, type AiCapability } from "@/lib/ai-takeover";
 import { decryptSecret, encryptSecret, secretStatus } from "@/lib/provider-secrets";
 import { AIRWALLEX_IDENTITY_COUNTRIES } from "@/lib/providers/airwallex";
+import { KORA_IDENTITY_COUNTRIES } from "@/lib/providers/kora";
 import { classifyStripeKey } from "@/lib/stripe-admin";
 import { gatewayAccountId, gatewayNeedsInfluencerAccount, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
 
@@ -394,6 +395,8 @@ export function gatewayKycCoverage(code: string | null | undefined): GatewayKycC
     // Connected in the Airwallex accounts and KYC phase; until then these countries use document upload.
     return { name: "Airwallex", countries: AIRWALLEX_IDENTITY_COUNTRIES, connected: false };
   }
+  // Kora Identity needs Kora's approval, so it counts only once admin switches it on.
+  if (gateway === "kora") return { name: "Kora", countries: KORA_IDENTITY_COUNTRIES, connected: false };
   return null;
 }
 
@@ -407,7 +410,12 @@ export async function refreshPendingGatewayAccounts() {
 export async function connectedIdentityGateways(): Promise<string[]> {
   const { loadAirwallexConfig } = await import("@/lib/providers/airwallex-config");
   const airwallex = await loadAirwallexConfig().catch(() => null);
-  return airwallex?.identityCheckOn && airwallex.hostedFlowTemplate ? ["airwallex"] : [];
+  const { loadKoraConfig } = await import("@/lib/providers/kora-config");
+  const kora = await loadKoraConfig().catch(() => null);
+  return [
+    ...(airwallex?.identityCheckOn && airwallex.hostedFlowTemplate ? ["airwallex"] : []),
+    ...(kora?.identityCheckOn ? ["kora"] : []),
+  ];
 }
 
 /**
