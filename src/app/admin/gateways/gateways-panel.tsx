@@ -242,6 +242,23 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                 />
               </label>
               {provider.code === "kora" ? (
+                <>
+                  <p className="text-sm text-muted sm:col-span-2">
+                    Kora keeps one balance per currency. The Subscription, Operations and Tax purposes are kept apart in the
+                    Influrios ledger. To also move the money itself, set up a split rule on the Kora dashboard (to your own
+                    bank accounts) and enter its reference. Deal payments are never split: they stay held until payout.
+                  </p>
+                  <label className="block text-sm font-semibold text-indigo">
+                    Split rule for plan payments (optional)
+                    <input name="splitSubscription" defaultValue={provider.splitSubscription} placeholder="Kora split reference" disabled={!canEdit} className={inputClass} />
+                  </label>
+                  <label className="block text-sm font-semibold text-indigo">
+                    Split rule for one-off fees (optional)
+                    <input name="splitOneOff" defaultValue={provider.splitOneOff} placeholder="Kora split reference" disabled={!canEdit} className={inputClass} />
+                  </label>
+                </>
+              ) : null}
+              {provider.code === "kora" ? (
                 <p className="rounded-xl bg-[#F8FAFF] px-3 py-2 text-xs text-muted sm:col-span-2">
                   Webhook URL for the Kora dashboard:{" "}
                   <code className="text-indigo">{`${getAppOrigin()}/api/marketplace/webhook`}</code>

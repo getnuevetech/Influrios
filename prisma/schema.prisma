@@ -4414,3 +4414,34 @@ model KycVendorCountry {
   updatedBy   String   @default("")
   updatedAt   DateTime @updatedAt
 }
+
+/// One Kora checkout. Kora charges local currency (NGN, GHS, KES, ZAR) while Influrios prices in USD, so the
+/// app amount, the local amount and the admin FX rate used are kept together. The purpose decides what a
+/// verified payment applies to; Kora keeps one balance, so the purpose is the ledger's separation.
+model KoraCharge {
+  /// Influrios's reference, sent to Kora as the charge reference.
+  reference     String    @id
+  /// funding | subscription | featured | peer | mentorship
+  purpose       String
+  objectId      String
+  userId        String    @default("")
+  /// What the app expects, in its own currency (normally USD).
+  amountCents   Int
+  currency      String
+  localCurrency String
+  localMinor    Int
+  minorPerUsd   Int
+  /// open | paid | failed | cancelled
+  status        String    @default("open")
+  checkoutUrl   String    @default("")
+  /// Kora's own payment reference, once paid.
+  koraReference String    @default("")
+  failureReason String    @default("")
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([purpose, objectId])
+  @@index([status, createdAt])
+  @@index([userId, status])
+}

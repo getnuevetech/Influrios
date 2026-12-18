@@ -187,6 +187,10 @@ export type ProviderExtra = {
   identityCheckOn?: string;
   /** How subscriptions renew on this gateway: "gateway" (its own subscription service) or "pay_link". */
   subscriptionMode?: string;
+  /** Kora: split rule reference (set up on the Kora dashboard) applied to plan payments. */
+  splitSubscription?: string;
+  /** Kora: split rule reference applied to one-off fees (featured, mentorship, paired-collaboration fees). */
+  splitOneOff?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -211,6 +215,8 @@ export function readProviderExtra(extraJson: unknown): ProviderExtra {
     industryCategoryCode: extraString(raw, "industryCategoryCode"),
     identityCheckOn: extraString(raw, "identityCheckOn"),
     subscriptionMode: extraString(raw, "subscriptionMode"),
+    splitSubscription: extraString(raw, "splitSubscription"),
+    splitOneOff: extraString(raw, "splitOneOff"),
     integrationKey: extraString(raw, "integrationKey"),
     userId: extraString(raw, "userId"),
     oauthBaseUrl: extraString(raw, "oauthBaseUrl"),
@@ -241,6 +247,8 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
   if (patch.industryCategoryCode !== undefined) putExtraString(next, "industryCategoryCode", patch.industryCategoryCode);
   if (patch.identityCheckOn !== undefined) putExtraString(next, "identityCheckOn", patch.identityCheckOn);
   if (patch.subscriptionMode !== undefined) putExtraString(next, "subscriptionMode", patch.subscriptionMode);
+  if (patch.splitSubscription !== undefined) putExtraString(next, "splitSubscription", patch.splitSubscription);
+  if (patch.splitOneOff !== undefined) putExtraString(next, "splitOneOff", patch.splitOneOff);
   if (patch.integrationKey !== undefined) putExtraString(next, "integrationKey", patch.integrationKey);
   if (patch.userId !== undefined) putExtraString(next, "userId", patch.userId);
   if (patch.oauthBaseUrl !== undefined) putExtraString(next, "oauthBaseUrl", patch.oauthBaseUrl);
@@ -256,6 +264,8 @@ export function mergeProviderExtra(existing: unknown, patch: Partial<ProviderExt
     !next.industryCategoryCode &&
     !next.identityCheckOn &&
     !next.subscriptionMode &&
+    !next.splitSubscription &&
+    !next.splitOneOff &&
     !next.integrationKey &&
     !next.userId &&
     !next.oauthBaseUrl
@@ -581,6 +591,8 @@ export async function listProviders(kind: "ai" | "payment" | "signing" | "connec
       industryCategoryCode: extra.industryCategoryCode ?? "",
       identityCheckOn: extra.identityCheckOn === "on",
       subscriptionMode: subscriptionModeFor(row.code, extra),
+      splitSubscription: extra.splitSubscription ?? "",
+      splitOneOff: extra.splitOneOff ?? "",
       integrationKey: extra.integrationKey ?? "",
       userId: extra.userId ?? "",
       oauthBaseUrl: extra.oauthBaseUrl ?? "",
@@ -610,6 +622,8 @@ export async function saveProvider(input: {
   industryCategoryCode?: string;
   identityCheckOn?: boolean;
   subscriptionMode?: string;
+  splitSubscription?: string;
+  splitOneOff?: string;
   integrationKey?: string;
   userId?: string;
   oauthBaseUrl?: string;
@@ -666,6 +680,8 @@ export async function saveProvider(input: {
     ...(input.industryCategoryCode !== undefined ? { industryCategoryCode: input.industryCategoryCode.slice(0, 60) } : {}),
     ...(input.identityCheckOn !== undefined ? { identityCheckOn: input.identityCheckOn ? "on" : "" } : {}),
     ...(input.subscriptionMode !== undefined ? { subscriptionMode: input.subscriptionMode === "gateway" ? "gateway" : "pay_link" } : {}),
+    ...(input.splitSubscription !== undefined ? { splitSubscription: input.splitSubscription.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) } : {}),
+    ...(input.splitOneOff !== undefined ? { splitOneOff: input.splitOneOff.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) } : {}),
     ...(input.integrationKey !== undefined ? { integrationKey: input.integrationKey.slice(0, 120) } : {}),
     ...(input.userId !== undefined ? { userId: input.userId.slice(0, 120) } : {}),
     ...(input.oauthBaseUrl !== undefined ? { oauthBaseUrl: input.oauthBaseUrl.slice(0, 200) } : {}),
@@ -1133,15 +1149,17 @@ export async function gatewayTaxMover(gateway: string) {
   const code = gateway.trim().toLowerCase();
   if (code === "stripe") return (await import("@/lib/stripe-release")).moveTaxOnStripe;
   if (code === "airwallex") return (await import("@/lib/providers/airwallex-money")).moveTaxOnAirwallex;
+  if (code === "kora") return (await import("@/lib/providers/kora-refunds")).moveTaxOnKora;
   return null;
 }
 
 /** Gateways whose deal tax moves to their own Tax account (Stripe codes start with "stripe"). */
-export const TAX_TRANSFER_GATEWAYS = ["stripe", "airwallex"] as const;
+export const TAX_TRANSFER_GATEWAYS = ["stripe", "airwallex", "kora"] as const;
 
 /** Hourly: retry fee transfers to Operations on gateways that settle them asynchronously. */
 export async function sweepGatewayFees() {
   await (await import("@/lib/providers/airwallex-money")).sweepAirwallexFees();
+  await (await import("@/lib/providers/kora-payouts")).sweepKoraFees().catch(() => undefined);
 }
 
 export const SUBSCRIPTION_MODES = ["gateway", "pay_link"] as const;
@@ -1152,6 +1170,8 @@ export function subscriptionModesFor(code: string): readonly SubscriptionMode[] 
   const gateway = code.trim().toLowerCase();
   if (gateway === "stripe") return ["gateway"];
   if (gateway === "airwallex") return SUBSCRIPTION_MODES;
+  // Kora has no saved-card charging: plans renew by a payment page each period.
+  if (gateway === "kora") return ["pay_link"];
   return [];
 }
 
@@ -1172,6 +1192,7 @@ export function subscriptionModeFor(code: string, extra: ProviderExtra): Subscri
 export async function subscriptionGatewayOps(gateway: string) {
   const code = gateway.trim().toLowerCase();
   if (code === "airwallex") return (await import("@/lib/providers/airwallex-subscriptions")).airwallexSubscriptionOps;
+  if (code === "kora") return (await import("@/lib/providers/kora-ledger")).koraSubscriptionOps;
   return null;
 }
 
@@ -1187,6 +1208,7 @@ export async function subscriptionRouteForCountry(countryCode: string) {
     return { ok: false as const, error: choice.error };
   }
   const family = choice.code.split(/[_-]/)[0];
+  if (family === "kora") return { ok: true as const, code: "kora" as const, mode: "pay_link" as const };
   if (family !== "airwallex") return { ok: true as const, code: "stripe" as const, mode: "gateway" as const };
   const { airwallexSubscriptionMode } = await import("@/lib/providers/airwallex-subscriptions");
   return { ok: true as const, code: "airwallex" as const, mode: await airwallexSubscriptionMode() };
@@ -1194,7 +1216,12 @@ export async function subscriptionRouteForCountry(countryCode: string) {
 
 /** Gateways that can be asked directly whether a plan payment page was paid. */
 export function gatewayConfirmsCharges(gateway: string) {
-  return gateway.trim().toLowerCase().split(/[_-]/)[0] === "airwallex";
+  const family = gatewayFamilyOf(gateway);
+  return family === "airwallex" || family === "kora";
+}
+
+function gatewayFamilyOf(gateway: string) {
+  return gateway.trim().toLowerCase().split(/[_-]/)[0] ?? "";
 }
 
 /** Ask the charge's gateway whether its page was paid; a paid one is captured and its plan applied. */
@@ -1203,11 +1230,17 @@ export async function confirmSubscriptionCharge(chargeId: string) {
   const charge = await prisma.subscriptionCharge.findUnique({ where: { id: chargeId }, select: { gateway: true } });
   if (!charge) return { ok: false as const, result: "unknown_charge" };
   if (!gatewayConfirmsCharges(charge.gateway)) return { ok: false as const, result: "not_supported" };
+  if (gatewayFamilyOf(charge.gateway) === "kora") {
+    const open = await prisma.koraCharge.findFirst({ where: { purpose: "subscription", objectId: chargeId, status: "open" }, orderBy: { createdAt: "desc" } });
+    if (!open) return { ok: false as const, result: "no_open_page" };
+    return (await import("@/lib/providers/kora-checkout")).confirmKoraCharge(open.reference);
+  }
   return (await import("@/lib/providers/airwallex-subscriptions")).confirmAirwallexCharge(chargeId);
 }
 
 /** A member came back from a gateway's payment page: confirm their open plan payments there. */
 export async function confirmSubscriptionChargesFor(userId: string) {
+  await (await import("@/lib/providers/kora-checkout")).confirmKoraChargesFor(userId).catch(() => undefined);
   return (await import("@/lib/providers/airwallex-subscriptions")).confirmAirwallexChargesFor(userId);
 }
 
@@ -1226,6 +1259,8 @@ export async function setGatewayModeRenewal(gateway: string, input: { externalId
 /** Hourly subscription money catch-up on gateways other than Stripe. */
 export async function sweepGatewaySubscriptionMoney() {
   await (await import("@/lib/providers/airwallex-subscriptions")).sweepAirwallexSubscriptionMoney();
+  // Kora: read open checkouts back (backs up the webhook) and close stale ones.
+  await (await import("@/lib/providers/kora-checkout")).sweepKoraCharges().catch(() => undefined);
 }
 
 /** Daily wallet reconciliation on gateways that support it (Stripe has its own on the Contract ledger). */
@@ -1273,6 +1308,25 @@ export async function openOneOffFeeCheckout(input: {
     const code = "stripe";
     return opened.ok ? { ok: true, gateway: code, reference: opened.id, url: opened.url } : opened;
   }
+  if (gatewayFamily(choice.code) === "kora") {
+    const memberId = input.metadata.memberId ?? "";
+    if (input.metadata.purpose !== "peer_collaboration_fee" || !memberId) {
+      return { ok: false, error: "Kora can't take this payment yet. Nothing was charged." };
+    }
+    const { openKoraCheckout } = await import("@/lib/providers/kora-checkout");
+    const opened = await openKoraCheckout({
+      purpose: "peer",
+      objectId: memberId,
+      userId: input.metadata.userId,
+      amountCents: input.amountCents,
+      currency: input.currency,
+      countryCode: input.countryCode,
+      title: input.title,
+      email: input.email,
+      redirectUrl: input.successUrl,
+    });
+    return opened.ok ? { ok: true, gateway: "kora", reference: opened.reference, url: opened.url } : opened;
+  }
   const { openAirwallexPeerCheckout } = await import("@/lib/providers/airwallex-peer");
   const opened = await openAirwallexPeerCheckout(input);
   if (opened) return opened;
@@ -1292,6 +1346,8 @@ export async function openOrderCheckout(gateway: string, input: {
   email: string;
   successUrl: string;
   backUrl: string;
+  /** The payer's country; Kora needs it for the local currency. */
+  countryCode?: string | null;
 }): Promise<{ ok: true; gateway: string; ref: string; url: string } | { ok: false; error: string }> {
   const { gatewayFamily } = await import("@/lib/payment-flows");
   const family = gatewayFamily(gateway);
@@ -1315,6 +1371,25 @@ export async function openOrderCheckout(gateway: string, input: {
     const { openAirwallexOrderCheckout } = await import("@/lib/providers/airwallex-peer");
     return openAirwallexOrderCheckout(input);
   }
+  if (family === "kora") {
+    const placementId = input.metadata.placementId ?? "";
+    if (input.metadata.purpose !== "featured_placement" || !placementId) {
+      return { ok: false, error: "Kora can't take this payment yet. Nothing was charged." };
+    }
+    const { openKoraCheckout } = await import("@/lib/providers/kora-checkout");
+    const opened = await openKoraCheckout({
+      purpose: "featured",
+      objectId: placementId,
+      userId: input.metadata.userId,
+      amountCents: input.amountCents,
+      currency: input.currency,
+      countryCode: input.countryCode,
+      title: input.title,
+      email: input.email,
+      redirectUrl: input.successUrl,
+    });
+    return opened.ok ? { ok: true, gateway: "kora", ref: opened.reference, url: opened.url } : opened;
+  }
   return { ok: false, error: "This gateway can't take this payment yet. Nothing was charged." };
 }
 
@@ -1336,6 +1411,13 @@ export async function readOrderCheckout(gateway: string, input: { ref: string; a
   if (family === "airwallex") {
     const { readAirwallexOrderCheckout } = await import("@/lib/providers/airwallex-peer");
     return readAirwallexOrderCheckout({ sessionId: input.ref, amountCents: input.amountCents, currency: input.currency, captureKey: input.captureKey });
+  }
+  if (family === "kora") {
+    const { readKoraCharge } = await import("@/lib/providers/kora-checkout");
+    const read = await readKoraCharge(input.ref);
+    if (!read.ok) return { ok: false, result: read.result };
+    if (!read.paid) return { ok: true, paid: false };
+    return { ok: true, paid: true, paymentId: read.koraReference || input.ref, amountCents: read.row.amountCents, currency: read.row.currency };
   }
   return { ok: false, result: "not_supported" };
 }
@@ -1365,6 +1447,11 @@ export async function moveOwnFunds(gateway: string, input: {
   if (gateway === "stripe") {
     const { transferPlatformFunds } = await import("@/lib/stripe-release");
     return transferPlatformFunds(input);
+  }
+  if (gateway === "kora") {
+    // Kora keeps one balance: the move is booked in the Influrios ledger, no money leaves Kora.
+    const { bookKoraLedgerMove } = await import("@/lib/providers/kora-ledger");
+    return bookKoraLedgerMove({ kind: input.kind, toRole: input.toRole, amountCents: input.amountCents, currency: input.currency, key: input.key, ref: input.ref, reference: input.reference });
   }
   return { ok: false as const, error: `Moving funds on ${gateway} is not connected.` };
 }

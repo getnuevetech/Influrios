@@ -13,7 +13,10 @@ export type KoraEventHandler = (event: KoraEvent) => Promise<KoraEventResult>;
 
 /** Handlers in order; the first that handles the event wins. Charges, payouts and refunds register here. */
 async function koraEventHandlers(): Promise<KoraEventHandler[]> {
-  return [];
+  const { koraChargeEventHandler } = await import("@/lib/providers/kora-checkout");
+  const { koraTransferEventHandler } = await import("@/lib/providers/kora-payouts");
+  const { koraRefundEventHandler } = await import("@/lib/providers/kora-refunds");
+  return [koraChargeEventHandler, koraTransferEventHandler, koraRefundEventHandler];
 }
 
 export function koraEventId(event: KoraEvent) {
