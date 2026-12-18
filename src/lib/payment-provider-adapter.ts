@@ -281,3 +281,12 @@ function createClosedAdapter(providerCode: string): PaymentProviderAdapter {
     },
   };
 }
+
+/** Gateways that hold deal money themselves (they have their own adapter). */
+const HOLDING_GATEWAYS = new Set(["stripe", "airwallex", "kora"]);
+
+/** The gateway family that holds a deal collected on this gateway code ("stripe_collab" -> "stripe"), or null. */
+export function holdingGatewayCode(gatewayCode: string | null | undefined): string | null {
+  const family = (gatewayCode ?? "").trim().toLowerCase().split(/[_-]/)[0];
+  return HOLDING_GATEWAYS.has(family) ? family : null;
+}

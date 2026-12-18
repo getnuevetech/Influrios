@@ -82,3 +82,30 @@ describe("launch countries", () => {
     setLaunchStatusesForTests(new Map([["US", "live"]]));
   });
 });
+
+describe("adding one country", () => {
+  it("reopens a Coming soon country and refuses one already live", async () => {
+    const { prisma } = await import("./db");
+    const { addCountryToLive } = await import("./country-gateways");
+    const code = "UY";
+    await prisma.countryActivationCorridor.deleteMany({ where: { countryCode: code } });
+    await prisma.integrationProvider.upsert({
+      where: { kind_code: { kind: "payment", code: "stripe" } },
+      update: {},
+      create: { kind: "payment", code: "stripe", name: "Stripe", enabled: false },
+    });
+    try {
+      await prisma.countryActivationCorridor.create({
+        data: { countryCode: code, active: false, currency: "UYU", collectionProviderCode: null, payoutMethodsJson: ["local_bank"], notes: "" },
+      });
+      await addCountryToLive({ countryCode: code, gatewayCode: "stripe", payoutMethods: [], actor: "test" });
+      const row = await prisma.countryActivationCorridor.findUnique({ where: { countryCode: code } });
+      assert.equal(row?.active, true);
+      assert.equal(row?.collectionProviderCode, "stripe");
+      await assert.rejects(() => addCountryToLive({ countryCode: code, gatewayCode: "stripe", payoutMethods: [], actor: "test" }), /already live/);
+    } finally {
+      await prisma.paymentCountryRoute.deleteMany({ where: { countryCode: code } });
+      await prisma.countryActivationCorridor.deleteMany({ where: { countryCode: code } });
+    }
+  });
+});

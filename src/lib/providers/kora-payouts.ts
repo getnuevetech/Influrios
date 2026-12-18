@@ -195,7 +195,7 @@ export function koraPayoutLocalMinor(input: { amountCents: number; currency: str
   if (currency !== "USD") return { ok: false as const, error: `Kora can't pay ${currency} out as ${local}.` };
   // The deal's own rate keeps money in and money out in step; another currency uses the admin rate.
   const rate = input.dealRate && input.dealRate.localCurrency.toUpperCase() === local ? input.dealRate.minorPerUsd : input.adminMinorPerUsd;
-  if (!rate || rate <= 0) return { ok: false as const, error: `No admin FX rate is saved for ${local}.` };
+  if (!rate || rate <= 0) return { ok: false as const, error: `No exchange rate is available for ${local} right now.` };
   return { ok: true as const, localMinor: Math.round((input.amountCents * rate) / 100), minorPerUsd: rate };
 }
 
@@ -245,13 +245,14 @@ export async function releaseMilestoneOnKora(input: {
     if (!account) return { ok: false, error: `${recipient.slug} has not finished Kora payout setup. Nothing was sent.` };
     const localCurrency = KORA_CURRENCY_BY_COUNTRY[account.dest.country as keyof typeof KORA_CURRENCY_BY_COUNTRY];
     if (!localCurrency) return { ok: false, error: `Kora can't pay out in ${account.dest.country}. Nothing was sent.` };
-    const admin = localCurrency !== paid.localCurrency ? await prisma.fxRate.findUnique({ where: { currency: localCurrency } }).catch(() => null) : null;
+    const { savedOrMarketMinorPerUsd } = await import("@/lib/wise-quote");
+    const adminMinorPerUsd = localCurrency !== paid.localCurrency ? await savedOrMarketMinorPerUsd(localCurrency) : null;
     const local = koraPayoutLocalMinor({
       amountCents: recipient.amountCents,
       currency: funding.currency,
       localCurrency,
       dealRate: { localCurrency: paid.localCurrency, minorPerUsd: paid.minorPerUsd },
-      adminMinorPerUsd: admin?.active ? admin.minorPerUsd : null,
+      adminMinorPerUsd,
     });
     if (!local.ok) return { ok: false, error: `${local.error} Nothing was sent.` };
     legs.push({ ...recipient, account, localCurrency, localMinor: local.localMinor, minorPerUsd: local.minorPerUsd });

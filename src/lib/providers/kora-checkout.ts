@@ -107,12 +107,13 @@ export async function openKoraCheckout(
     return { ok: true, reference: reusable.reference, url: reusable.checkoutUrl, localCurrency, localMinor: reusable.localMinor };
   }
 
-  const rate = currency === "USD" ? await prisma.fxRate.findUnique({ where: { currency: localCurrency } }).catch(() => null) : null;
+  const { savedOrMarketMinorPerUsd } = await import("@/lib/wise-quote");
+  const minorPerUsd = currency === "USD" ? await savedOrMarketMinorPerUsd(localCurrency) : null;
   const local = koraLocalAmount({
     amountCents: input.amountCents,
     currency,
     localCurrency,
-    minorPerUsd: rate?.active ? rate.minorPerUsd : null,
+    minorPerUsd,
   });
   if (!local.ok) return local;
 

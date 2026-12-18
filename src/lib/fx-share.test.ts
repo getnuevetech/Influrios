@@ -12,7 +12,7 @@ import { ledgerMovements, marketplaceSignature, reconcileLedger } from "./ledger
 import { applyMarketplaceEvent, requestPrefund } from "./marketplace-ledger";
 import { encryptSecret } from "./provider-secrets";
 import { listRevenueParties, saveRevenueParties } from "./settlement";
-import { setWiseTransportForTests } from "./wise-quote";
+import { setMarketRatesForTests, setWiseTransportForTests } from "./wise-quote";
 
 describe("Wise rate check", () => {
   it("uses the amount, currency, and minor digits that were entered", () => {
@@ -104,8 +104,12 @@ describe("marketplace FX prefund", () => {
   let restoreGateway: () => void = () => undefined;
   before(() => {
     restoreGateway = useReadyStripeDefault();
+    setMarketRatesForTests(async () => null);
   });
-  after(() => restoreGateway());
+  after(() => {
+    restoreGateway();
+    setMarketRatesForTests(null);
+  });
   it("freezes the GB rate and posts share lines only on release", async () => {
     const provider = await prisma.integrationProvider.findUnique({
       where: { kind_code: { kind: "marketplace", code: "primary" } },
@@ -145,8 +149,9 @@ describe("marketplace FX prefund", () => {
         serviceLevel: "contracted",
         sourceId: source.id,
       });
+      // Wise off and no market rate either: refused. (With a market rate it would fund; see below.)
       assert.equal(notReady.ok, false);
-      if (!notReady.ok) assert.match(notReady.error, /Wise is not ready/);
+      if (!notReady.ok) assert.match(notReady.error, /No exchange rate is available/);
       assert.equal(await prisma.collaborationFunding.count({ where: titled }), beforeReady);
 
       await prisma.fxRate.update({ where: { currency: "GBP" }, data: { active: false } });
@@ -168,19 +173,6 @@ describe("marketplace FX prefund", () => {
           extraJson: { profileId: "101", apiVersion: "v3" },
         },
       });
-      const beforeInactive = await prisma.collaborationFunding.count({ where: titled });
-      const inactive = await requestPrefund({
-        jurisdictionCode: "GB",
-        businessName: "Harbor Co",
-        creatorSlug: "sofia-martinez",
-        title: "GB rate missing",
-        grossCents: 10_000,
-        serviceLevel: "contracted",
-        sourceId: source.id,
-      });
-      assert.equal(inactive.ok, false);
-      if (!inactive.ok) assert.match(inactive.error, /No Wise currency/);
-      assert.equal(await prisma.collaborationFunding.count({ where: titled }), beforeInactive);
       await prisma.fxRate.update({ where: { currency: "GBP" }, data: { active: true, minorPerUsd: 75 } });
 
       let wiseCalls = 0;
@@ -222,7 +214,7 @@ describe("marketplace FX prefund", () => {
       const quote = await resolveFee({ jurisdiction: "GB", serviceLevel: "contracted", grossValueCents: 10_000 });
       assert.equal(row.grossCents, 7_500);
       assert.equal(row.currency, "GBP");
-      assert.equal(row.providerCode, "primary");
+      assert.equal(row.providerCode, "stripe"); // held by the deal gateway
       assert.equal(row.feeCents, convertFee(quote.feeCents, { currency: "GBP", minorPerUsd: 75, rate: 0.75, minorDigits: 2 }));
       assert.equal(row.milestones.reduce((sum, milestone) => sum + milestone.amountCents, 0), 7_500);
       const fx = readFxSnapshot(row.fxSnapshotJson);
@@ -259,7 +251,8 @@ describe("marketplace FX prefund", () => {
         sourceId: source.id,
       });
       assert.equal(failed.ok, false);
-      if (!failed.ok) assert.match(failed.error, /did not return a user rate/);
+      // Wise failed and (in this test) there is no market rate either.
+      if (!failed.ok) assert.match(failed.error, /No exchange rate is available/);
       assert.equal(await prisma.collaborationFunding.count({ where: { title: "GB quote failed" } }), 0);
       assert.equal(readShareSnapshot(frozen?.shareSnapshotJson)?.[0]?.label, "Influencer");
 
@@ -401,9 +394,13 @@ describe("marketplace FX prefund", () => {
         serviceLevel: "contracted",
         sourceId: source.id,
       });
-      assert.equal(refused.ok, false);
-      if (!refused.ok) assert.match(refused.error, /not ready/);
-      assert.equal(await prisma.collaborationFunding.count({ where: harborTitle }), before);
+      // The deal's gateway (Stripe, Airwallex or Kora) holds the money, so the jurisdiction's signed-webhook
+      // provider being off no longer refuses it, and the funding is booked on that gateway.
+      assert.equal(refused.ok, true, refused.ok ? "" : refused.error);
+      assert.equal(await prisma.collaborationFunding.count({ where: harborTitle }), before + 1);
+      const booked = await prisma.collaborationFunding.findFirst({ where: harborTitle, orderBy: { createdAt: "desc" } });
+      if (booked) ids.push(booked.id);
+      assert.ok(["stripe", "airwallex", "kora"].includes(booked?.providerCode ?? ""), booked?.providerCode);
 
       await prisma.integrationProvider.update({
         where: { kind_code: { kind: "marketplace", code: "harbor" } },
@@ -520,6 +517,28 @@ describe("marketplace FX prefund", () => {
         where: { id: primary.id },
         data: { enabled: primary.enabled, webhookCipher: primary.webhookCipher, name: primary.name },
       });
+    }
+  });
+});
+
+describe("deal exchange rate without Wise", () => {
+  it("uses the market rate when Wise can't quote, and needs no saved currency", async () => {
+    const { quoteDealFxRate, setMarketRatesForTests } = await import("./wise-quote");
+    setWiseTransportForTests(async () => new Response("no", { status: 503 }));
+    setMarketRatesForTests(async () => ({ ZAR: 18.5 }));
+    try {
+      const quoted = await quoteDealFxRate({ currency: "ZAR", usdCents: 10_000, minorDigits: 2 });
+      assert.equal(quoted.ok, true);
+      if (quoted.ok) {
+        assert.equal(quoted.convertedMinor, 185_000);
+        assert.equal(quoted.rateType, "market");
+      }
+      setMarketRatesForTests(async () => null);
+      const none = await quoteDealFxRate({ currency: "ZAR", usdCents: 10_000, minorDigits: 2 });
+      assert.equal(none.ok, false);
+    } finally {
+      setMarketRatesForTests(null);
+      setWiseTransportForTests(null);
     }
   });
 });

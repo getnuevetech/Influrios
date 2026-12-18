@@ -43,7 +43,8 @@ import { decidePaymentRoute, freezeRouteAccounts } from "@/lib/payment-route";
 import { isConnectedAccountCollectionProvider, routeHoldingAccounts } from "@/lib/provider-collection";
 import { getLaunchGate } from "@/lib/launch-gate";
 import { storedCurrencyCode } from "@/lib/money";
-import { quoteWiseUserRate } from "@/lib/wise-quote";
+import { quoteDealFxRate } from "@/lib/wise-quote";
+import { holdingGatewayCode } from "@/lib/payment-provider-adapter";
 import { closeDisputesForRefund, milestoneHasOpenDispute } from "@/lib/milestone-disputes";
 import { splitMilestoneRelease } from "@/lib/account-purpose";
 
@@ -596,7 +597,11 @@ export async function requestPrefund(input: {
     await recordBlockedPayment({ countryCode: code, flow: "DEAL", error: dealGateway.error, reference: input.title });
     return { ok: false as const, error: dealGateway.error.replace("Nothing was charged.", "Nothing was funded.") };
   }
-  const assignedCode = jurisdiction?.providerCode || PROVIDER_CODE;
+  // The gateway that collects the deal also holds it, releases it and refunds it: the funding is booked on that
+  // gateway so its release, refund, fee and tax paths run. Only a gateway Influrios has no adapter for falls back to
+  // the jurisdiction's signed-webhook provider.
+  const gatewayHolding = holdingGatewayCode(dealGateway.code);
+  const assignedCode = gatewayHolding ?? (jurisdiction?.providerCode || PROVIDER_CODE);
   const corridorFacts = corridorPrefundSnapshot({
     corridorCurrency: corridor?.currency,
     jurisdictionCurrency: jurisdiction?.currency,
@@ -649,11 +654,10 @@ export async function requestPrefund(input: {
   if (minorDigits == null) {
     return { ok: false as const, error: "That jurisdiction has no minor digits. Nothing was funded." };
   }
-  const [provider, settings, templates, fxRate] = await Promise.all([
+  const [provider, settings, templates] = await Promise.all([
     prisma.integrationProvider.findUnique({ where: { kind_code: { kind: "marketplace", code: assignedCode } } }),
     prisma.marketplaceSettings.findUnique({ where: { id: "default" } }),
     prisma.milestoneTemplate.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
-    currency === "USD" ? Promise.resolve(null) : prisma.fxRate.findUnique({ where: { currency } }),
   ]);
   if (!Number.isInteger(input.grossCents) || input.grossCents <= 0) {
     return { ok: false as const, error: "Enter a gross amount greater than zero." };
@@ -714,7 +718,8 @@ export async function requestPrefund(input: {
   }
   const gate = canRequestPrefund({
     jurisdictionEnabled: Boolean(jurisdiction?.protectedPaymentsEnabled),
-    providerReady: Boolean(provider?.enabled && provider.webhookCipher),
+    // A real gateway was already checked by the resolver (on, key saved, accounts set).
+    providerReady: gatewayHolding ? true : Boolean(provider?.enabled && provider.webhookCipher),
   });
   if (!gate.ok) {
     fireCollabNotify(async () => {
@@ -780,9 +785,6 @@ export async function requestPrefund(input: {
   if (signedCollection && "error" in signedCollection) {
     return { ok: false as const, error: `${signedCollection.error} Nothing was funded.` };
   }
-  if (!signedCollection && currency !== "USD" && !fxRate?.active) {
-    return { ok: false as const, error: `No Wise currency is saved for ${currency}. Nothing was funded.` };
-  }
   const teamShares = input.creatorShares ? readShareSnapshot(input.creatorShares) : null;
   if (input.creatorShares && (!teamShares || teamShares.length < 2)) {
     return { ok: false as const, error: "Team creator shares must add up to 100%." };
@@ -790,7 +792,7 @@ export async function requestPrefund(input: {
   const shareSnapshot = teamShares ?? [{ label: "Influencer", shareBps: 10_000 }];
   const prepared: {
     gross: number;
-    fx: Extract<Awaited<ReturnType<typeof quoteWiseUserRate>>, { ok: true }>;
+    fx: Extract<Awaited<ReturnType<typeof quoteDealFxRate>>, { ok: true }>;
     milestoneAmounts: number[];
     quote: Awaited<ReturnType<typeof resolveFee>> | null;
     signedFeeCents?: number;
@@ -834,7 +836,7 @@ export async function requestPrefund(input: {
   }
   for (let index = 0; index < schedule.parts.length && !signedCollection; index += 1) {
     const usdCents = schedule.parts[index];
-    const fx = await quoteWiseUserRate({ currency, usdCents, minorDigits });
+    const fx = await quoteDealFxRate({ currency, usdCents, minorDigits });
     if (!fx.ok) return fx;
     const milestoneAmounts = splitGross(fx.convertedMinor, shares);
     if (!milestoneAmounts) return { ok: false as const, error: "Milestone templates must add up to 100%." };
@@ -901,7 +903,7 @@ export async function requestPrefund(input: {
           fxSnapshotJson: fxRecord(part.fx),
           shareSnapshotJson: shareSnapshot,
           status: "awaiting_provider",
-          providerCode: provider!.code,
+          providerCode: assignedCode,
           contractDocumentId: index === 0 ? contractDocumentId : null,
           idempotencyKey: index === 0 ? idempotencyKey : null,
           routeSnapshotJson: routeSnapshot as object,
@@ -1144,18 +1146,12 @@ export async function requestChangeOrder(input: { fundingId: string; grossCents:
   if (!currency) {
     return { ok: false as const, error: "That funding has no currency. Nothing was changed." };
   }
-  if (currency !== "USD") {
-    const allowed = await prisma.fxRate.findUnique({ where: { currency } });
-    if (!allowed?.active) {
-      return { ok: false as const, error: `No Wise currency is saved for ${currency}. Nothing was changed.` };
-    }
-  }
   const jurisdiction = await prisma.collaborationJurisdiction.findUnique({ where: { code: funding.jurisdictionCode } });
   const minorDigits = storedMinorDigits(jurisdiction?.minorDigits);
   if (minorDigits == null) {
     return { ok: false as const, error: "That jurisdiction has no minor digits. Nothing was changed." };
   }
-  const fx = await quoteWiseUserRate({
+  const fx = await quoteDealFxRate({
     currency,
     usdCents: input.grossCents,
     minorDigits,

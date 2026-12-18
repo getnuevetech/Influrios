@@ -60,7 +60,7 @@ describe("corridor countries", () => {
     assert.equal(kyc.includes("KYC by Gateway"), true);
     assert.equal(kyc.includes("KYC by Document Upload"), true);
     const actions = readFileSync("src/app/admin/corridors/actions.ts", "utf8");
-    assert.equal(actions.includes("createCorridor"), true);
+    assert.equal(actions.includes("addCountryToLive"), true);
     assert.equal(actions.includes("saveCorridorGroup"), true);
     assert.equal(actions.includes("identity_light"), false);
     assert.equal(actions.includes('?? "USD"'), false);
