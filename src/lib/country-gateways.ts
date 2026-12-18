@@ -127,3 +127,20 @@ export async function syncGroupGateway(input: { groupGateway: string | null; mem
     await applyCountryGateway({ countryCode, gatewayCode: null, source: "", actor: input.actor });
   }
 }
+
+/**
+ * Take a country off the live list: out of its group, no gateway, route off. Its currency, fee rules and history
+ * stay, so adding it back later is one step. Deals already funded keep the route they were funded on.
+ */
+export async function removeCountryFromLive(input: { countryCode: string; actor: string }) {
+  const countryCode = input.countryCode.trim().toUpperCase();
+  const before = await prisma.countryActivationCorridor.findUnique({ where: { countryCode } });
+  if (!before) throw new Error(`${countryCode} has no country record.`);
+  await prisma.corridorCountryGroupMember.deleteMany({ where: { countryCode } });
+  await applyCountryGateway({ countryCode, gatewayCode: null, source: "", actor: input.actor });
+  await prisma.countryActivationCorridor.update({ where: { countryCode }, data: { active: false } });
+  await prisma.auditLog.create({
+    data: { actor: input.actor.slice(0, 120), action: "country.remove_from_live", objectType: "CountryRoute", objectId: countryCode },
+  });
+  return corridorCountryByCode(countryCode)?.name ?? countryCode;
+}
