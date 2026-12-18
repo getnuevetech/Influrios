@@ -60,6 +60,13 @@ describe("launch countries", () => {
       assert.equal(await launchStatusOf(code), "off");
       await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: true, collectionProviderCode: null } });
       assert.equal(await launchStatusOf(code), "off");
+      await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: true, collectionProviderCode: "stripe" } });
+      const { removeCountryFromLive } = await import("./country-gateways");
+      await removeCountryFromLive({ countryCode: code, actor: "test" });
+      const after = await prisma.countryActivationCorridor.findUnique({ where: { countryCode: code } });
+      assert.equal(after?.active, false);
+      assert.equal(after?.collectionProviderCode, null);
+      assert.equal(await launchStatusOf(code), "off");
     } finally {
       await prisma.countryActivationCorridor.deleteMany({ where: { countryCode: code } });
       if (prior !== undefined) process.env.INFLURIOS_LAUNCH_GATE = prior;

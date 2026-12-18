@@ -87,3 +87,19 @@ export async function actionSavePayoutFallback(formData: FormData) {
   revalidatePath("/admin/payment-settings");
   redirect("/admin/payment-settings?section=routes&saved=backup");
 }
+
+/** Remove a country from the live list: out of its group, no gateway, route off. */
+export async function actionRemoveCountryFromLive(formData: FormData) {
+  const session = await requireAdminAction("collab_finance.manage");
+  const countryCode = String(formData.get("countryCode") ?? "").trim().toUpperCase();
+  let name = countryCode;
+  try {
+    const { removeCountryFromLive } = await import("@/lib/country-gateways");
+    name = await removeCountryFromLive({ countryCode, actor: session.email });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not remove the country.";
+    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/admin/payment-settings");
+  redirect(`/admin/payment-settings?section=routes&saved=${encodeURIComponent(`${name} removed from the live list`)}`);
+}

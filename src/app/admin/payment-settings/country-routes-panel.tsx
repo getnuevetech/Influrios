@@ -6,6 +6,7 @@ import {
   actionDeleteCorridorGroup,
   actionSaveCorridorGroup,
   actionSavePayoutFallback,
+  actionRemoveCountryFromLive,
   actionToggleCorridor,
 } from "@/app/admin/corridors/actions";
 import { LaunchControlsPanel } from "@/app/admin/payment-settings/launch-controls-panel";
@@ -377,7 +378,7 @@ export async function CountryRoutesPanel({
               <th className="px-4 py-3">Gateway</th>
               <th className="px-4 py-3">Currency</th>
               <th className="px-4 py-3">Can complete a deal</th>
-              <th className="px-4 py-3" title="The country route switch. Off refuses every new payment for the country.">Route</th>
+              <th className="px-4 py-3" title="Turning a country off moves it to Coming soon: no sign-ups or payments.">Route</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
@@ -424,9 +425,9 @@ export async function CountryRoutesPanel({
                   {canEdit ? (
                     <form action={actionToggleCorridor}>
                       <input type="hidden" name="countryCode" value={corridor.countryCode} />
-                      <input type="hidden" name="active" value={corridor.active ? "0" : "1"} />
-                      <button type="submit" className="text-xs font-semibold text-violet hover:underline" aria-label={`Turn ${corridor.countryCode} ${corridor.active ? "off" : "on"}`}>
-                        {corridor.active ? "On" : "Off"}
+                      <input type="hidden" name="active" value="0" />
+                      <button type="submit" className="text-xs font-semibold text-violet hover:underline" aria-label={`Turn ${corridor.countryCode} off`}>
+                        Turn off
                       </button>
                     </form>
                   ) : corridor.active ? (
@@ -436,12 +437,27 @@ export async function CountryRoutesPanel({
                   )}
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <Link
-                    href={`${paymentSettingsHref("routes", { route: corridor.countryCode })}#edit-country`}
-                    className="text-xs font-semibold text-violet hover:underline"
-                  >
-                    Edit
-                  </Link>
+                  <div className="flex items-center justify-end gap-3">
+                    <Link
+                      href={`${paymentSettingsHref("routes", { route: corridor.countryCode })}#edit-country`}
+                      className="text-xs font-semibold text-violet hover:underline"
+                    >
+                      Edit
+                    </Link>
+                    {canEdit ? (
+                      <form action={actionRemoveCountryFromLive}>
+                        <input type="hidden" name="countryCode" value={corridor.countryCode} />
+                        <button
+                          type="submit"
+                          className="text-xs font-semibold text-rose-700 hover:underline"
+                          aria-label={`Remove ${corridor.countryCode} from the live list`}
+                          title="Takes the country out of its group, clears its gateway and turns its route off. Its settings and history stay."
+                        >
+                          Remove
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -466,12 +482,23 @@ export async function CountryRoutesPanel({
                         {blocked ? "Blocked" : !corridor.collectionProviderCode ? "no gateway" : "route off"}
                       </span>
                     </span>
-                    <Link
-                      href={`${paymentSettingsHref("routes", { route: corridor.countryCode })}#edit-country`}
-                      className="text-xs font-semibold text-violet hover:underline"
-                    >
-                      Edit
-                    </Link>
+                    <span className="flex items-center gap-2">
+                      {canEdit && !blocked && corridor.collectionProviderCode && !corridor.active ? (
+                        <form action={actionToggleCorridor}>
+                          <input type="hidden" name="countryCode" value={corridor.countryCode} />
+                          <input type="hidden" name="active" value="1" />
+                          <button type="submit" className="text-xs font-semibold text-violet hover:underline" aria-label={`Turn ${corridor.countryCode} on`}>
+                            Turn on
+                          </button>
+                        </form>
+                      ) : null}
+                      <Link
+                        href={`${paymentSettingsHref("routes", { route: corridor.countryCode })}#edit-country`}
+                        className="text-xs font-semibold text-violet hover:underline"
+                      >
+                        Edit
+                      </Link>
+                    </span>
                   </li>
                 ))}
               </ul>
