@@ -6,11 +6,11 @@ import { readSignedDealMoney } from "@/lib/payment-engine";
 import { claimProviderCommand, collectionInstructionAmount, recordProviderCommandResult } from "@/lib/provider-outbox";
 import { decryptSecret } from "@/lib/provider-secrets";
 
-export type CollectionProvider = "flutterwave" | "mpesa" | "airwallex";
+export type CollectionProvider = "flutterwave" | "mpesa" | "airwallex" | "kora";
 
 export function collectionProviderCode(code: string | null | undefined): CollectionProvider | null {
   const value = (code ?? "").trim().toLowerCase();
-  if (value === "flutterwave" || value === "mpesa" || value === "airwallex") return value;
+  if (value === "flutterwave" || value === "mpesa" || value === "airwallex" || value === "kora") return value;
   return null;
 }
 
@@ -44,6 +44,14 @@ export function collectionCheckoutFields(providerCode: string | null | undefined
       phone: false,
       canOpen: true,
       note: "Airwallex collects this prefund from the holding and operations accounts saved on the route. Nothing is marked paid until the webhook.",
+    };
+  }
+  if (provider === "kora") {
+    return {
+      email: true,
+      phone: false,
+      canOpen: true,
+      note: "Kora collects this prefund by card, bank transfer or mobile money, in local currency at the admin FX rate. A payer email is required. Nothing is marked paid until Kora confirms it.",
     };
   }
   if (provider === "stripe") {
@@ -133,6 +141,22 @@ export async function openFundingCollection(input: {
     }
   }
   const redirectUrl = `${input.origin}/payments?returned=1&funding=${encodeURIComponent(funding.id)}`;
+  if (provider === "kora") {
+    if (!input.email.trim()) return { ok: false, error: "A payer email is required. Nothing was charged." };
+    const terms = await prisma.collaborationFunding.findUnique({ where: { id: funding.id }, select: { jurisdictionCode: true } });
+    const { openKoraCheckout } = await import("@/lib/providers/kora-checkout");
+    const opened = await openKoraCheckout({
+      purpose: "funding",
+      objectId: funding.id,
+      amountCents: planned.amountCents,
+      currency: funding.currency,
+      countryCode: terms?.jurisdictionCode,
+      title: "Influrios collaboration payment",
+      email: input.email.trim(),
+      redirectUrl,
+    });
+    return opened.ok ? { ok: true, reference: opened.reference, url: opened.url } : opened;
+  }
   const callbackUrl = `${input.origin}/api/marketplace/webhook`;
   const gateway = await paymentGateway(provider);
   if (provider === "flutterwave") {
