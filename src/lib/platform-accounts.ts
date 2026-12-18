@@ -43,6 +43,8 @@ export function setPlatformAccountsForTests(accounts: Record<string, string> | n
 /** The account id for a role on a gateway, or "" when none is saved. */
 export async function platformAccountId(gateway: string, role: PlatformRole) {
   const code = gateway.trim().toLowerCase();
+  // Kora has one balance per currency: each purpose is a ledger bucket, not a gateway account.
+  if (code === "kora") return `ledger_${role.toLowerCase()}`;
   if (testAccounts) return validPlatformAccountId(code, testAccounts[`${code}:${role}`]);
   const row = await prisma.platformGatewayAccount
     .findUnique({ where: { gateway_role: { gateway: code, role } }, select: { externalAccountId: true } })
