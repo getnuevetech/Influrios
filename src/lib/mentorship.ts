@@ -103,8 +103,17 @@ export async function paidMentoringEnabled() {
   return productSwitch("paid_mentoring");
 }
 
-/** One paid session. Confirmed only by the payment webhook. */
+/**
+ * Fallback price of one paid session, used only if the Pricing table has no mentorship row.
+ * The live price is the Pricing table's mentorship row (country, else default). Confirmed only by the payment webhook.
+ */
 export const MENTORSHIP_SESSION_CENTS = 4900;
+
+/** The paid session price for a mentee's country, from the Pricing table. */
+export async function mentorshipSessionCents(countryCode?: string | null): Promise<number> {
+  const { basePriceCents } = await import("@/lib/pricing/store");
+  return basePriceCents({ productKey: "mentorship", period: "once", countryCode, fallbackCents: MENTORSHIP_SESSION_CENTS }).catch(() => MENTORSHIP_SESSION_CENTS);
+}
 
 function appOrigin() {
   return (
@@ -433,11 +442,13 @@ export async function requestMentorship(input: {
     : null;
   // Tax by the buyer's country: the Paid mentorship rate, else that country's Others rate, else none.
   let taxCents = 0;
+  let sessionCents = 0;
   if (paid) {
     const { oneOffTax } = await import("@/lib/one-off-payments");
     const { buyerTaxCountry } = await import("@/lib/tax-settings");
     const country = await buyerTaxCountry(mentee?.userId ?? input.userId).catch(() => "");
-    const tax = await oneOffTax({ kind: "mentorship", countryCode: country, baseCents: MENTORSHIP_SESSION_CENTS, currency: "USD" });
+    sessionCents = await mentorshipSessionCents(country);
+    const tax = await oneOffTax({ kind: "mentorship", countryCode: country, baseCents: sessionCents, currency: "USD" });
     if (!tax.ok) return { ok: false as const, error: tax.error };
     taxCents = tax.taxCents;
   }
@@ -449,7 +460,7 @@ export async function requestMentorship(input: {
       paidRequested: paid,
       status: "pending",
       paymentStatus: "unpaid",
-      amountCents: paid ? MENTORSHIP_SESSION_CENTS : 0,
+      amountCents: paid ? sessionCents : 0,
       taxCents,
     },
   });
@@ -457,7 +468,7 @@ export async function requestMentorship(input: {
   const { resolveCountry } = await import("@/lib/countries");
   const opened = await openPaidMentorshipCheckout({
     requestId: row.id,
-    amountCents: MENTORSHIP_SESSION_CENTS + taxCents,
+    amountCents: sessionCents + taxCents,
     taxCents,
     customerEmail: input.customerEmail,
     userId: input.userId,
