@@ -14,7 +14,7 @@ export const PRODUCT_SWITCHES = [
   {
     key: "financial_reports",
     enabled: true,
-    description: "Marketplace ledger report by month. Turn this off to hide the report.",
+    description: "Monthly ledger report on Contract ledger. Turn this off to hide the report.",
   },
   {
     key: "agency_seats",

@@ -3,6 +3,7 @@ import { actionExecuteApprovedRefund } from "@/app/payments/standard-actions";
 import { requireAnyAdminModule } from "@/app/admin/guard";
 import { MoneyAmount } from "@/components/payment-journey/status";
 import { hasPermission } from "@/lib/admin-auth";
+import { HeldCancellationsPanel } from "./held-cancellations-panel";
 import { prisma } from "@/lib/db";
 import { formatMinor } from "@/lib/payment-standard-v4";
 
@@ -12,7 +13,7 @@ export const metadata = { title: "Finance · Admin" };
 export default async function AdminFinancePage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; queued?: string; settlement?: string }>;
+  searchParams: Promise<{ error?: string; queued?: string; settlement?: string; saved?: string }>;
 }) {
   const session = await requireAnyAdminModule(["collab_finance", "marketplace"]);
   const query = await searchParams;
@@ -37,6 +38,7 @@ export default async function AdminFinancePage({
       <h1 className="font-display text-3xl font-bold text-indigo">Finance</h1>
       <p className="text-sm text-muted">Exceptions first. Customer allocations, fees, taxes, and refunds stay separate. Opening a row does not move money.</p>
       {query.error ? <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.error}</p> : null}
+      {query.saved ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Saved {query.saved.replaceAll("_", " ")}.</p> : null}
       {query.queued ? <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm">Refund submitted. Awaiting provider confirmation.</p> : null}
       <section className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-border bg-white p-4"><p className="text-xs text-muted">Payout failed</p><p className="font-display text-2xl font-bold">{failed.length}</p></div>
@@ -87,6 +89,7 @@ export default async function AdminFinancePage({
           </article>
         ))}
       </section>
+      <HeldCancellationsPanel session={session} />
       {open && canExecute ? (
         <form action={actionExecuteApprovedRefund} className="rounded-2xl border border-border bg-white p-4">
           <input type="hidden" name="fundingId" value={open.fundingId} />

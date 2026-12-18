@@ -2,30 +2,24 @@ import Link from "next/link";
 import { jobLabel, jobWhen, JOB_STATUS_LABEL } from "@/lib/job-labels";
 import { requireAnyAdminModule } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
-import { actionAcceptFundingSettlement, actionApproveReleasePush, actionCancelUnfundedPrefund, actionExecuteHeldCancellation, actionPushProviderRelease, actionRetryProviderRelease, actionSaveReleaseAutomation, actionScheduleMilestoneRelease } from "@/app/admin/marketplace/actions";
+import { actionApproveReleasePush, actionCancelUnfundedPrefund, actionPushProviderRelease, actionRetryProviderRelease, actionSaveReleaseAutomation, actionScheduleMilestoneRelease } from "@/app/admin/marketplace/actions";
 import { prisma } from "@/lib/db";
 import { getLaunchGate } from "@/lib/launch-gate";
 import { readShareSnapshot } from "@/lib/fx-share";
-import { CANCELLATION_REASON_LABELS, type CancellationReason } from "@/lib/cancellation-matrix";
-import { listPaymentRiskFundings } from "@/lib/collaboration-cancellation";
-import { readSettlementProposal } from "@/lib/cancellation-settlement";
-import { formatMoney, formatStoredMoney } from "@/lib/money";
-import { ledgerMonthlyReport, ledgerTotals, listFundings } from "@/lib/marketplace-ledger";
-import { productSwitch } from "@/lib/product-switches";
+import { formatMoney } from "@/lib/money";
+import { listFundings } from "@/lib/marketplace-ledger";
 import { FEE_TYPE_LABELS, type FeeType } from "@/lib/collaboration-fees";
-import { feeTypeFromFundingSnapshot, type FeeTypeAmount } from "@/lib/ledger";
+import { feeTypeFromFundingSnapshot } from "@/lib/ledger";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { listFundingSweepResults } from "@/lib/jobs";
 import { releaseQueueStep } from "@/lib/collab-ops-jobs";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Admin · Marketplace ledger" };
+export const metadata = { title: "Admin · Payouts & releases" };
 
 type Props = {
   searchParams: Promise<{ saved?: string; error?: string; code?: string; wiseRate?: string; wiseCurrency?: string; q?: string; status?: string; page?: string }>;
 };
-
-const CANCEL_REASONS = Object.keys(CANCELLATION_REASON_LABELS) as CancellationReason[];
 
 const RELEASE_LOG_LABEL: Record<string, string> = {
   milestone_release_scheduled: "Scheduled",
@@ -58,36 +52,16 @@ function releaseLogDetail(after: unknown) {
   return "";
 }
 
-function formatFeesByType(feesByType: FeeTypeAmount[], currency: string, totalCents: number) {
-  if (feesByType.length === 0) return formatStoredMoney(totalCents, currency);
-  if (feesByType.length === 1) {
-    const only = feesByType[0];
-    const label = FEE_TYPE_LABELS[only.feeType as FeeType] ?? only.feeType;
-    return `${label} ${formatStoredMoney(only.amountCents, currency)}`;
-  }
-  const parts = feesByType.map((row) => {
-    const label = FEE_TYPE_LABELS[row.feeType as FeeType] ?? row.feeType;
-    return `${label} ${formatStoredMoney(row.amountCents, currency)}`;
-  });
-  return `${formatStoredMoney(totalCents, currency)} (${parts.join("; ")})`;
-}
-
 export default async function AdminMarketplacePage({ searchParams }: Props) {
   const session = await requireAnyAdminModule(["marketplace", "payouts"]);
   const canManage = hasPermission(session, "marketplace.manage");
   const canRelease = hasPermission(session, "payouts.release");
-  const canHighRiskCancel = hasPermission(session, "collab_finance.high_risk");
   const params = await searchParams;
   const launchGate = await getLaunchGate().catch(() => null);
   const approvalOn = launchGate?.automaticReleaseApprovalEnabled === true;
   const providerOn = launchGate?.automaticProviderReleaseEnabled === true;
-  const [fundings, heldFundings, riskFundings, totals, reportsOn, paymentRisk, payoutQueue, releaseLog, proposedSettlements] = await Promise.all([
+  const [fundings, payoutQueue, releaseLog] = await Promise.all([
     listFundings({ q: params.q, status: params.status, page: Number(params.page) || 1 }),
-    listFundings({ status: "held", pageSize: 50 }),
-    listFundings({ status: "payment_risk", pageSize: 50 }),
-    ledgerTotals(),
-    productSwitch("financial_reports"),
-    listPaymentRiskFundings(),
     prisma.fundingMilestone.findMany({
       where: {
         status: { in: ["approved", "release_scheduled", "release_requested", "payout_failed", "returned"] },
@@ -113,12 +87,6 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
       },
       orderBy: { createdAt: "desc" },
       take: 20,
-    }),
-    prisma.fundingSettlement.findMany({
-      where: { status: "proposed" },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      include: { funding: { select: { id: true, businessName: true, creatorSlug: true, title: true, currency: true } } },
     }),
   ]);
   const externalReleases = payoutQueue.length
@@ -151,17 +119,13 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
     const detail = releaseLogDetail(note.after);
     if (detail) lastFailure.set(note.objectId ?? "", detail);
   }
-  const monthly = reportsOn ? await ledgerMonthlyReport() : [];
   const sweeps = await listFundingSweepResults().catch(() => []);
   const fundingRows = fundings.rows;
-  const actionable = [...heldFundings.rows, ...riskFundings.rows];
-  const cancellable = actionable.filter((f) => f.status === "held" || f.status === "payment_risk");
   // Show influencer names, not profile slugs.
   const slugs = [
     ...new Set([
       ...payoutQueue.map((row) => row.funding.creatorSlug),
       ...fundingRows.map((row) => row.creatorSlug),
-      ...actionable.map((row) => row.creatorSlug),
     ]),
   ];
   const creatorNames = new Map(
@@ -176,11 +140,17 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
         <Link href="/admin" className="text-sm font-semibold text-violet hover:underline">
           ← Admin
         </Link>
-        <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Marketplace ledger</h1>
+        <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Payouts &amp; releases</h1>
         <p className="mt-2">
           <Link href="/admin/marketplace/settings" className="text-sm font-semibold text-violet hover:underline">
             Marketplace settings: provider, country deal rules, rates and templates →
           </Link>
+        </p>
+        <p className="mt-1 max-w-2xl text-sm text-muted">
+          Release approved milestones and track every funded deal. Ledger totals and the monthly report are on{" "}
+          <Link href="/admin/contract-ledger" className="font-semibold text-violet hover:underline">Contract ledger</Link>; chargebacks and
+          held cancellations are on{" "}
+          <Link href="/admin/finance" className="font-semibold text-violet hover:underline">Finance</Link>.
         </p>
         <div className="mt-4 rounded-2xl border border-[#E4EBFF] bg-white p-4">
           <h2 className="font-display text-lg font-bold text-indigo">Sweep results</h2>
@@ -333,232 +303,6 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
           </ul>
         )}
       </AdminCollapse>
-
-      <AdminCollapse title="Chargebacks & held cancellations" subtitle="High-risk ops">
-        <h2 className="sr-only">Chargebacks & held cancellations</h2>
-        <p className="mt-1 text-xs text-muted">
-          Chargebacks move a held prefund into payment-risk with no automatic refund. Other cancel reasons and
-          dispute refund decisions queue a durable provider instruction (
-          <code className="text-[11px]">mkt_refund_*</code> / <code className="text-[11px]">mkt_cancel_*</code>
-          ); ledger balances still change only on signed{" "}
-          <code className="text-[11px]">payout.refunded</code>. Releases stay blocked while status is payment-risk.
-        </p>
-        {paymentRisk.length > 0 ? (
-          <ul className="mt-3 space-y-2 text-sm text-indigo">
-            {paymentRisk.map((funding) => (
-              <li key={funding.id} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
-                <span className="font-semibold">Payment risk</span> · {funding.businessName} → {creatorName(funding.creatorSlug)} ·{" "}
-                {funding.title} · held {formatMoney(funding.ledger.heldCents, funding.currency)}
-                {funding.evidence ? (
-                  <p className="mt-1 text-xs text-rose-900">
-                    Evidence:{" "}
-                    {[
-                      funding.evidence.providerCaseId ? `case ${funding.evidence.providerCaseId}` : null,
-                      funding.evidence.providerReference
-                        ? `ref ${funding.evidence.providerReference}`
-                        : null,
-                      funding.evidence.reasonCode ? `code ${funding.evidence.reasonCode}` : null,
-                      funding.evidence.amountCents != null
-                        ? `${formatStoredMoney(funding.evidence.amountCents, funding.evidence.currency)}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || "pack recorded"}
-                  </p>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-3 text-sm text-muted">No payment-risk fundings right now.</p>
-        )}
-        {canHighRiskCancel && proposedSettlements.length > 0 ? (
-          <form action={actionAcceptFundingSettlement} className="mt-4 grid gap-3 sm:grid-cols-2">
-            <p className="text-xs text-muted sm:col-span-2">
-              Accepting a proposal freezes it. The refund is sent only when that accepted version is executed.
-            </p>
-            <label className="text-xs font-semibold text-muted sm:col-span-2">
-              Proposed settlement
-              <select name="fundingId" required className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo">
-                {proposedSettlements.map((row) => {
-                  const proposal = readSettlementProposal(row.proposalJson);
-                  return (
-                    <option key={row.id} value={row.fundingId}>
-                      v{row.versionNumber} · {row.funding.businessName} → {creatorName(row.funding.creatorSlug)} · {row.funding.title}
-                      {proposal ? ` · refund ${formatMoney(proposal.businessRefundCents, row.funding.currency)}` : ""}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Step-up password
-              <input name="stepUpPassword" type="password" required className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo" />
-            </label>
-            <button className="w-fit self-end rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">Accept settlement</button>
-          </form>
-        ) : null}
-        {canHighRiskCancel && cancellable.length > 0 ? (
-          <form action={actionExecuteHeldCancellation} className="mt-4 grid gap-3 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-muted sm:col-span-2">
-              Funding
-              <select name="fundingId" required className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo">
-                <option value="">Select held or payment-risk prefund</option>
-                {cancellable.map((funding) => (
-                  <option key={funding.id} value={funding.id}>
-                    {funding.status} · {funding.businessName} → {creatorName(funding.creatorSlug)} · {funding.title} ·{" "}
-                    {formatMoney(funding.grossCents, funding.currency)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Reason
-              <select name="reason" required className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo">
-                {CANCEL_REASONS.map((reason) => (
-                  <option key={reason} value={reason}>
-                    {CANCELLATION_REASON_LABELS[reason]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Current milestone id (optional)
-              <input
-                name="currentMilestoneId"
-                placeholder="cuid"
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Accepted partial USD (optional)
-              <input
-                name="acceptedPartialUsd"
-                type="number"
-                min={0}
-                step={0.01}
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Note
-              <input name="note" className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo" />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Provider case id (chargeback evidence)
-              <input
-                name="providerCaseId"
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Provider reference
-              <input
-                name="providerReference"
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Evidence amount USD
-              <input
-                name="evidenceAmountUsd"
-                type="number"
-                min={0}
-                step={0.01}
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Evidence reason code
-              <input
-                name="evidenceReasonCode"
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Evidence received at (ISO)
-              <input
-                name="evidenceReceivedAt"
-                placeholder="2026-10-04T12:00:00.000Z"
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted sm:col-span-2">
-              Evidence attachment URLs (comma or newline)
-              <textarea
-                name="evidenceAttachmentUrls"
-                rows={2}
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="text-xs font-semibold text-muted sm:col-span-2">
-              Confirm password (high-risk)
-              <input
-                name="stepUpPassword"
-                type="password"
-                autoComplete="current-password"
-                required
-                placeholder="Re-enter your admin password"
-                className="mt-1 w-full max-w-md rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <div className="sm:col-span-2">
-              <button type="submit" className="btn-secondary !py-2 text-sm">
-                Queue cancellation / mark payment-risk
-              </button>
-            </div>
-          </form>
-        ) : canHighRiskCancel ? (
-          <p className="mt-3 text-sm text-muted">No held fundings available to cancel.</p>
-        ) : canManage ? (
-          <p className="mt-3 text-sm text-muted">
-            Held cancel / payment-risk needs Collab finance · High-risk plus password step-up.
-          </p>
-        ) : null}
-      </AdminCollapse>
-
-      <section className="card-surface p-5">
-        <h2 className="font-display text-lg font-bold text-indigo">Ledger totals</h2>
-        <p className="mt-1 text-xs text-muted">
-          These figures are what the provider is holding, released, or refunded. Fees are quoted separately by fee type.
-          Revenue shares are not cash.
-        </p>
-        {totals.length === 0 ? <p className="mt-3 text-sm text-muted">No prefunds yet.</p> : null}
-        <ul className="mt-3 space-y-2 text-sm text-indigo">
-          {totals.map((row) => (
-            <li key={row.currency}>
-              {row.currency ? `${row.currency} · ` : ""}held {formatStoredMoney(row.heldCents, row.currency)} · released {formatStoredMoney(row.releasedCents, row.currency)} · refunded{" "}
-              {formatStoredMoney(row.refundedCents, row.currency)} · fees{" "}
-              {formatFeesByType(row.feesByType, row.currency, row.feeCents)}
-              {row.unbalanced > 0 ? ` · ${row.unbalanced} unbalanced` : ""}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {reportsOn ? (
-        <section className="card-surface p-5">
-          <h2 className="font-display text-lg font-bold text-indigo">Monthly ledger report</h2>
-          <p className="mt-1 text-xs text-muted">
-            Amounts recorded in each month. Fees show as separate columns by fee type. Revenue shares are left out.
-          </p>
-          {monthly.length === 0 ? <p className="mt-3 text-sm text-muted">No ledger rows yet.</p> : null}
-          <ul className="mt-3 space-y-2 text-sm text-indigo">
-            {monthly.map((row) => (
-              <li key={`${row.currency}-${row.month}`}>
-                {row.month} · {row.currency ? `${row.currency} · ` : ""}holds {formatStoredMoney(row.heldCents, row.currency)} · releases{" "}
-                {formatStoredMoney(row.releasedCents, row.currency)} · refunds {formatStoredMoney(row.refundedCents, row.currency)} · fees{" "}
-                {formatFeesByType(row.feesByType, row.currency, row.feeCents)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <section className="card-surface p-5">
-          <h2 className="font-display text-lg font-bold text-indigo">Monthly ledger report</h2>
-          <p className="mt-1 text-sm text-muted">The monthly report is turned off.</p>
-        </section>
-      )}
 
       <section className="space-y-3">
         <h2 className="font-display text-lg font-bold text-indigo">Funding records</h2>

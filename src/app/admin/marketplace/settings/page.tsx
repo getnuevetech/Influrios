@@ -104,12 +104,12 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
         <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Marketplace settings</h1>
         <p className="mt-2">
           <Link href="/admin/marketplace" className="text-sm font-semibold text-violet hover:underline">
-            ← Marketplace ledger
+            ← Payouts &amp; releases
           </Link>
         </p>
         <p className="mt-1 max-w-2xl text-sm text-muted">
           Provider webhooks, country deal rules, exchange rates, templates and catalogs. Funding and release actions are on the
-          Marketplace ledger. Saving here never moves money a provider is already holding.
+          Payouts &amp; releases page. Saving here never moves money a provider is already holding.
         </p>
       </div>
 
