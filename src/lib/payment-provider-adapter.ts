@@ -144,6 +144,10 @@ export async function adapterForProvider(
     const { createAirwallexPaymentAdapter } = await import("@/lib/providers/airwallex-runtime");
     return createAirwallexPaymentAdapter();
   }
+  if (code === "kora") {
+    const { createKoraPaymentAdapter } = await import("@/lib/providers/kora-runtime");
+    return createKoraPaymentAdapter();
+  }
   if (code === "stripe") {
     const { createStripePaymentAdapter } = await import("@/lib/stripe-payment-adapter");
     return createStripePaymentAdapter();

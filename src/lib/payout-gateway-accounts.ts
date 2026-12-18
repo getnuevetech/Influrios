@@ -27,7 +27,7 @@ export function normalizeGateway(code: string | null | undefined) {
 /** Gateways whose payouts go to an influencer account opened on that gateway. */
 export function gatewayNeedsInfluencerAccount(code: string | null | undefined) {
   const gateway = normalizeGateway(code);
-  return gateway === "stripe" || isConnectedAccountCollectionProvider(gateway);
+  return gateway === "stripe" || gateway === "kora" || isConnectedAccountCollectionProvider(gateway);
 }
 
 /** A usable account reference for that gateway's format. */
