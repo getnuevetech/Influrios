@@ -68,3 +68,11 @@ test("fee rate form", () => {
   assert.deepEqual(parseFeeRate({ percent: "", fixed: "" }), { ok: true, percentBps: 0, fixedCents: 0 });
   assert.equal(parseFeeRate({ percent: "x", fixed: "" }).ok, false);
 });
+
+test("each gateway's transaction fee is set inside that gateway's settings, not a separate section", async () => {
+  const { readFileSync, existsSync } = await import("node:fs");
+  const gateways = readFileSync("src/app/admin/gateways/gateways-panel.tsx", "utf8");
+  assert.match(gateways, /<GatewayFeeEditor/);
+  assert.equal(existsSync("src/app/admin/payment-settings/gateway-fees-panel.tsx"), false);
+  assert.equal(readFileSync("src/app/admin/payment-settings/page.tsx", "utf8").includes("GatewayFees"), false);
+});
