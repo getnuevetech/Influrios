@@ -75,9 +75,14 @@ describe("country route readiness (PS1)", () => {
       { countryCode: "NG", blockedReason: null, collectionProvider: "airwallex", holdingProvider: "primary", payoutGatewayActive: true },
       ctx,
     );
-    assert.equal(ng.length, 2);
+    // The collecting gateway holds the deal, so the old "primary" holding slot is not checked for it.
+    assert.equal(ng.length, 1);
     assert.match(ng[0]!, /airwallex/);
-    assert.match(ng[1]!, /primary/);
+    const other = routeMissing(
+      { countryCode: "ZZ", blockedReason: null, collectionProvider: "flutterwave", holdingProvider: "primary", payoutGatewayActive: true },
+      ctx,
+    );
+    assert.ok(other.some((gap) => /primary/.test(gap)));
     assert.deepEqual(
       routeMissing({ countryCode: "X", blockedReason: "suspended", collectionProvider: null, holdingProvider: null, payoutGatewayActive: false }, ctx),
       [],

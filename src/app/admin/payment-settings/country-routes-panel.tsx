@@ -163,7 +163,7 @@ export async function CountryRoutesPanel({
   const unready = rows.filter((row) => row.launch === "live" && row.corridor.active && !row.decision.blockedReason && row.missing.length > 0);
   const editCode = (params.route ?? "").toUpperCase();
   const editing = rows.find((row) => row.corridor.countryCode === editCode) ?? null;
-  const available = countriesAvailableForCorridor(corridors.map((row) => row.countryCode));
+  const available = countriesAvailableForCorridor(liveRows.map((row) => row.corridor.countryCode));
   const allCountries = corridorCountries();
 
   return (
@@ -383,7 +383,7 @@ export async function CountryRoutesPanel({
             </tr>
           </thead>
           <tbody>
-            {liveRows.map(({ corridor, jurisdiction, decision, missing, group, blocked, dealChoice }) => (
+            {liveRows.map(({ corridor, decision, missing, group, blocked, dealChoice }) => (
               <tr key={corridor.countryCode} className="border-b border-[#E4EBFF] align-top last:border-0">
                 <td className="px-4 py-3 font-semibold text-indigo">
                   {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}
@@ -403,15 +403,7 @@ export async function CountryRoutesPanel({
                 </td>
                 <td className="px-4 py-3">{decision.currency ?? "—"}</td>
                 <td className="px-4 py-3 text-xs">
-                  {jurisdiction?.protectedPaymentsEnabled === false && corridor.collectionProviderCode ? (
-                    <span className="text-amber-800">
-                      Protected payments are off for this country. Turn them on in{" "}
-                      <Link href="/admin/marketplace/settings" className="underline">
-                        Marketplace settings
-                      </Link>
-                      .
-                    </span>
-                  ) : decision.blockedReason && corridor.collectionProviderCode ? (
+                  {decision.blockedReason && corridor.collectionProviderCode ? (
                     <span className="text-amber-800">{decision.blockedReason}</span>
                   ) : !corridor.collectionProviderCode ? (
                     <span className="text-muted">No gateway</span>
@@ -575,7 +567,7 @@ export async function CountryRoutesPanel({
         <section id="add-country-route" className="scroll-mt-24 rounded-2xl border border-[#E4EBFF] bg-white p-4">
           <h3 className="font-display text-lg font-bold text-indigo">Add a single country</h3>
           <p className="mt-1 text-sm text-muted">
-            For a country outside your groups, or one that needs its own gateway. The currency comes from the country list.
+            Any country that is not Live yet, including one under Coming soon. Pick its own gateway, or leave it blank to use its group&apos;s. The currency comes from the country list.
           </p>
           {available.length > 0 ? (
             <form action={actionCreateCorridor} className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -604,7 +596,7 @@ export async function CountryRoutesPanel({
               </button>
             </form>
           ) : (
-            <p className="mt-3 text-sm text-muted">Every country in the list is already added.</p>
+            <p className="mt-3 text-sm text-muted">Every country in the list is already live.</p>
           )}
         </section>
       ) : null}

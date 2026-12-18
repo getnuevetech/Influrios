@@ -245,3 +245,15 @@ describe("milestone delivery", () => {
     assert.equal(fileField.includes("w-2/3"), false);
   });
 });
+
+describe("holding gateway", () => {
+  it("is the gateway family for Stripe, Airwallex and Kora, else null", async () => {
+    const { holdingGatewayCode } = await import("./payment-provider-adapter");
+    assert.equal(holdingGatewayCode("stripe"), "stripe");
+    assert.equal(holdingGatewayCode("Stripe_collab"), "stripe");
+    assert.equal(holdingGatewayCode("airwallex"), "airwallex");
+    assert.equal(holdingGatewayCode("kora"), "kora");
+    assert.equal(holdingGatewayCode("primary"), null);
+    assert.equal(holdingGatewayCode(null), null);
+  });
+});

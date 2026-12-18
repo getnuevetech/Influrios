@@ -223,7 +223,7 @@ describe("repeat prefund attribution", () => {
     restoreGateway = useReadyStripeDefault();
   });
   after(() => restoreGateway());
-  it("does not create a funding when the provider is not ready", async () => {
+  it("books a repeat on the deal gateway even when the signed-webhook provider is off", async () => {
     const prior = await createPrior("held");
     const sources = await listAttributionSources();
     const source = sources.find((row) => row.active && !/pre-?existing/i.test(row.label));
@@ -241,9 +241,10 @@ describe("repeat prefund attribution", () => {
         sourceId: source.id,
         repeatOfId: prior.id,
       });
-      assert.equal(result.ok, false);
-      if (!result.ok) assert.match(result.error, /not ready/);
-      assert.equal(await prisma.collaborationFunding.count({ where: titled }), before);
+      // The deal gateway holds the money, so the old signed-webhook provider being off does not refuse it.
+      assert.equal(result.ok, true, result.ok ? "" : result.error);
+      assert.equal(await prisma.collaborationFunding.count({ where: titled }), before + 1);
+      if (result.ok) await prisma.collaborationFunding.delete({ where: { id: result.id } }).catch(() => undefined);
     } finally {
       await prisma.collaborationFunding.delete({ where: { id: prior.id } }).catch(() => undefined);
     }

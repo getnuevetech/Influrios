@@ -3,6 +3,7 @@
  * that is switched on and set up. A route can be "Enabled" and still miss one of these.
  */
 import { prisma } from "@/lib/db";
+import { holdingGatewayCode } from "@/lib/payment-provider-adapter";
 
 export type RouteReadinessInput = {
   countryCode: string;
@@ -26,9 +27,12 @@ export function routeMissing(
     const chain = ctx.dealChain?.get(collection) ?? ctx.dealChain?.get(collection.split(/[_-]/)[0]);
     for (const gap of chain ?? []) missing.push(`${collection}: ${gap}`);
   }
-  const holding = input.holdingProvider?.trim().toLowerCase() || "";
-  if (!holding) missing.push("no holding provider");
-  else if (!ctx.readyHolding.has(holding)) missing.push(`holding provider ${holding} is not set up`);
+  // A gateway with its own adapter holds the deals it collects, so the collection check above covers holding.
+  if (!holdingGatewayCode(collection)) {
+    const holding = input.holdingProvider?.trim().toLowerCase() || "";
+    if (!holding) missing.push("no holding provider");
+    else if (!ctx.readyHolding.has(holding)) missing.push(`holding provider ${holding} is not set up`);
+  }
   if (!input.payoutGatewayActive) missing.push("no active payout gateway");
   return missing;
 }

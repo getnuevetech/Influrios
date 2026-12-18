@@ -151,3 +151,47 @@ export async function quoteWiseUserRate(input: { currency: string; usdCents: num
     return { ok: false as const, error: "Wise did not return a user rate. Nothing was funded." };
   }
 }
+
+let marketRatesForTests: (() => Promise<Record<string, number> | null>) | null = null;
+
+/** Tests only: answer the market rate feed from memory (null goes back to the live feed). */
+export function setMarketRatesForTests(next: (() => Promise<Record<string, number> | null>) | null) {
+  marketRatesForTests = next;
+}
+
+/**
+ * The exchange rate a deal is funded at. Wise only supplies a rate: when Wise is not set up, or its quote fails,
+ * the deal uses the public market rate (the same daily feed as the checkout estimate) instead of being refused.
+ * No currency has to be listed anywhere first.
+ */
+export async function quoteDealFxRate(input: { currency: string; usdCents: number; minorDigits: number }) {
+  const currency = input.currency.trim().toUpperCase();
+  const wise = await quoteWiseUserRate(input);
+  if (wise.ok || currency === "USD") return wise;
+  const rates = marketRatesForTests
+    ? await marketRatesForTests()
+    : await import("@/lib/pricing/fx").then((lib) => lib.usdRates()).then((row) => row?.rates ?? null).catch(() => null);
+  const rate = rates?.[currency];
+  if (!rate) {
+    return { ok: false as const, error: `No exchange rate is available for ${currency} right now. Nothing was funded.` };
+  }
+  const quoted = quoteFromWiseRate({ usdCents: input.usdCents, currency, rate, minorDigits: input.minorDigits });
+  if (!quoted.ok) return quoted;
+  return { ...quoted, quoteId: null, quotedAt: new Date().toISOString(), rateType: "market" };
+}
+
+/**
+ * Minor units per 1.00 USD for a currency: a saved active rate when an admin keeps one, otherwise today's market
+ * rate. Null only when neither exists. Nothing has to be saved for a currency before money moves in it.
+ */
+export async function savedOrMarketMinorPerUsd(currency: string, minorDigits = 2): Promise<number | null> {
+  const code = currency.trim().toUpperCase();
+  if (code === "USD") return 100;
+  const saved = await prisma.fxRate.findUnique({ where: { currency: code } }).catch(() => null);
+  if (saved?.active && saved.minorPerUsd > 0) return saved.minorPerUsd;
+  const rates = marketRatesForTests
+    ? await marketRatesForTests()
+    : await import("@/lib/pricing/fx").then((lib) => lib.usdRates()).then((row) => row?.rates ?? null).catch(() => null);
+  const rate = rates?.[code];
+  return rate ? Math.round(rate * 10 ** minorDigits) : null;
+}

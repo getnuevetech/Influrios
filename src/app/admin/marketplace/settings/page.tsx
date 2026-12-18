@@ -46,6 +46,8 @@ import {
 } from "@/app/admin/marketplace/provider-catalog";
 import { capabilityDateInputValue, parseApprovedProviderIds } from "@/lib/jurisdiction-capabilities";
 import { listProviders } from "@/lib/providers";
+import { liveCountryCodes } from "@/lib/launch-countries";
+import { actionRemoveCountryFromLive } from "@/app/admin/corridors/actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin · Marketplace configuration" };
@@ -58,7 +60,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
   const session = await requireAdminPage("marketplace");
   const canManage = hasPermission(session, "marketplace.manage");
   const params = await searchParams;
-  const [config, reasons, sources, claims, rates, parties, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands] =
+  const [config, reasons, sources, claims, rates, parties, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes] =
     await Promise.all([
       marketplaceConfig(),
       listDisputeReasons(),
@@ -73,7 +75,10 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
       listAllCatalogOptions("timeframe"),
       listProviders("payment").catch(() => []),
       getDepositBands(),
+      liveCountryCodes(),
     ]);
+  const liveJurisdictions = config.jurisdictions.filter((row) => liveCodes.has(row.code));
+  const canRemoveCountry = hasPermission(session, "collab_finance.manage");
   const marketplaceProviders = config.providers.filter((row) => row.code !== "demo");
   const demoProvider = config.providers.find((row) => row.code === "demo") ?? null;
   const providersByCode = new Map(marketplaceProviders.map((row) => [row.code, row]));
@@ -103,7 +108,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
           </Link>
         </p>
         <p className="mt-1 max-w-2xl text-sm text-muted">
-          Provider webhooks, jurisdictions, exchange rates, templates and catalogs. Funding and release actions are on the
+          Provider webhooks, country deal rules, exchange rates, templates and catalogs. Funding and release actions are on the
           Marketplace ledger. Saving here never moves money a provider is already holding.
         </p>
       </div>
@@ -151,14 +156,14 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
         <div>
           <h2 className="font-display text-lg font-bold text-indigo">Marketplace provider</h2>
           <p className="mt-1 max-w-3xl text-sm text-muted">
-            This is the ledger webhook that confirms a collaboration prefund — not Payment gateways API keys.
+            Deals collected on Stripe, Airwallex or Kora are held, confirmed, released and refunded by that same
+            gateway automatically: nothing to set here for them. The provider below is only the signed ledger webhook
+            used for a gateway Influrios has no direct connection to.
             The Provider list comes from{" "}
             <Link href="/admin/payment-settings?section=providers" className="font-semibold text-violet hover:underline">
               Payment gateways
             </Link>{" "}
-            (plus Primary), so a new gateway for another country appears here automatically. Enable it, paste that
-            provider’s webhook signing secret, then assign the <strong>same</strong> provider on each jurisdiction below —
-            jurisdictions still on Primary keep using Primary even after you configure Stripe or Airwallex here.
+            (plus Primary).
             Platform default (
             {marketplaceProviderCatalogLabel(config.provider.code, config.provider.name, providerOptions)}):{" "}
             {config.provider.ready ? "ready" : "not ready"}.
@@ -280,7 +285,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
           <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
             Change it on Payment settings → Process clocks
           </Link>
-          . A country can override it under Jurisdictions below.
+          . A Live country can override it under Country deal rules below.
         </p>
         <details className="mt-1 text-xs text-muted">
           <summary className="cursor-pointer font-semibold text-indigo">How these limits work</summary>
@@ -528,16 +533,24 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
       </section>
 
       <section className="card-surface space-y-4 p-5">
-        <h2 className="font-display text-lg font-bold text-indigo">Jurisdictions</h2>
+        <h2 className="font-display text-lg font-bold text-indigo">Country deal rules</h2>
         <p className="text-xs text-muted">
-          Capability flags override features even when a fee rule or provider adapter exists.
-          Managed introduction and managed campaign stay off until legal review is APPROVED and the matching toggle is on.
+          This is not a second country list. It shows the Live countries from{" "}
+          <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
+            Country routes
+          </Link>{" "}
+          and only holds optional deal rules for each one (managed services, the word escrow, review window, revisions).
+          A country gets default rules when it goes Live, so most need no change here. Managed introduction and managed
+          campaign stay off until legal review is APPROVED and the matching toggle is on.
         </p>
-        {config.jurisdictions.map((row) => (
+        {liveJurisdictions.length === 0 ? (
+          <p className="text-sm text-muted">No Live countries yet. Give a country a gateway on Country routes first.</p>
+        ) : null}
+        {liveJurisdictions.map((row) => (
           <AdminCollapse
             key={row.code}
             title={`${row.label} (${row.code})`}
-            subtitle={`${row.currency} · ${row.protectedPaymentsEnabled ? "protected payments on" : "protected payments off"} · legal ${row.legalReviewStatus}`}
+            subtitle={`${row.currency} · legal ${row.legalReviewStatus}`}
             defaultOpen={params.code === row.code}
           >
           <form action={actionSaveJurisdiction} className="grid gap-3 sm:grid-cols-4">
@@ -554,16 +567,6 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
                 disabled={!canManage}
                 className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
               />
-            </label>
-            <label className="flex items-center gap-2 text-sm text-indigo">
-              <input
-                type="checkbox"
-                name="protectedPaymentsEnabled"
-                defaultChecked={row.protectedPaymentsEnabled}
-                disabled={!canManage}
-                className="accent-violet"
-              />
-              Protected payments
             </label>
             <label className="flex items-center gap-2 text-sm text-indigo">
               <input
@@ -685,7 +688,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
             <input type="hidden" name="minorDigits" value={row.minorDigits} />
             <input type="hidden" name="providerCode" value={row.providerCode} />
             <p className="text-xs text-muted sm:col-span-4">
-              Currency {row.currency}, {row.minorDigits} minor digits, holding provider {row.providerCode}.{" "}
+              Currency {row.currency}, {row.minorDigits} minor digits. Deal money is held by the country&apos;s gateway.{" "}
               <Link href="/admin/payment-settings" className="font-semibold text-violet hover:underline">
                 Edit the route on Payment settings
               </Link>
@@ -698,16 +701,28 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
               </button>
             ) : null}
           </form>
+          {canRemoveCountry ? (
+            <form action={actionRemoveCountryFromLive} className="mt-3 flex flex-wrap items-center gap-3 border-t border-border pt-3">
+              <input type="hidden" name="countryCode" value={row.code} />
+              <input type="hidden" name="returnTo" value="marketplace" />
+              <button type="submit" className="btn-secondary !py-2 text-sm text-red-700">
+                Remove {row.label}
+              </button>
+              <span className="text-xs text-muted">
+                Takes {row.label} off Live (same as Remove on Country routes): it goes back to Coming soon and drops off this list.
+              </span>
+            </form>
+          ) : null}
           </AdminCollapse>
         ))}
       </section>
 
-      <AdminCollapse title="Wise user rate" subtitle="FX quote tooling">
+      <AdminCollapse title="Exchange rates" subtitle="Wise (optional) and saved rates">
         <h2 className="sr-only">Wise user rate</h2>
         <p className="mt-1 text-xs text-muted">
-          A non-USD prefund asks Wise for the user rate on this profile. USD stays 1.00. If Wise is not ready, or the
-          quote fails, nothing is funded. The returned rate is copied onto the funding. The minor-unit figure below is
-          only the last quote this server stored. It is not used for the next prefund. Wise transfer fees are not added.
+          Wise only supplies an exchange rate; it never decides which countries or currencies can take deals. A non-USD
+          deal uses the Wise user rate when Wise is set up, otherwise today&apos;s market rate (the same daily feed as
+          the checkout estimate). The rate used is copied onto the funding. USD stays 1.00. Wise transfer fees are not added.
         </p>
         <p className="mt-2 text-xs text-muted">
           Status: {wise.ready ? "ready" : "not ready"}. Token: {wise.token}. Profile: {wise.profileId || "missing"}.
@@ -777,9 +792,10 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
             </form>
           </>
         ) : null}
-        <h3 className="mt-6 font-display text-base font-bold text-indigo">Allowed currencies</h3>
+        <h3 className="mt-6 font-display text-base font-bold text-indigo">Saved rates (optional)</h3>
         <p className="mt-1 text-xs text-muted">
-          Only an active currency can be quoted. Turning one off refuses that prefund. USD does not need a row.
+          Not required: any currency can take deals without a row here. An active row is used as a fixed rate for Kora
+          local-currency amounts instead of the market rate.
         </p>
         {canManage ? (
           <form action={actionSaveFxRates} className="mt-4 space-y-3">
@@ -800,7 +816,7 @@ export default async function AdminMarketplaceSettingsPage({ searchParams }: Pro
             ))}
             <div className="grid gap-2 sm:grid-cols-[8rem_1fr_auto]">
               <input name="newCurrency" maxLength={3} placeholder="EUR" className="rounded-lg border border-border px-3 py-2 text-sm uppercase" aria-label="New currency" />
-              <p className="self-center text-sm text-muted">A new currency waits for a Wise quote.</p>
+              <p className="self-center text-sm text-muted">A new currency stores the next Wise quote.</p>
               <label className="flex items-center gap-2 text-sm text-indigo">
                 <input type="checkbox" name="newActive" defaultChecked className="accent-violet" />
                 Active

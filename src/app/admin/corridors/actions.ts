@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import {
-  createCorridor,
   deleteCorridorGroup,
   saveCorridorGroup,
   setCorridorActive,
@@ -34,10 +33,9 @@ export async function actionCreateCorridor(formData: FormData) {
     .filter((value) => (PAYOUT_METHODS as readonly string[]).includes(value));
   try {
     const countryCode = String(formData.get("countryCode") ?? "").trim().toUpperCase();
-    await createCorridor({ countryCode, actor: session.email, collectionProviderCode: null, payoutMethods: methods });
-    // A blank gateway follows the country's group (or none until it joins one).
-    const { saveCountryGateway } = await import("@/lib/country-gateways");
-    await saveCountryGateway({ countryCode, gatewayCode: String(formData.get("gatewayCode") ?? ""), actor: session.email });
+    // New or Coming soon: either way the country is (re)opened. A blank gateway follows its group (or none yet).
+    const { addCountryToLive } = await import("@/lib/country-gateways");
+    await addCountryToLive({ countryCode, gatewayCode: String(formData.get("gatewayCode") ?? ""), payoutMethods: methods, actor: session.email });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not add that country.";
     redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
@@ -101,5 +99,7 @@ export async function actionRemoveCountryFromLive(formData: FormData) {
     redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  redirect(`/admin/payment-settings?section=routes&saved=${encodeURIComponent(`${name} removed from the live list`)}`);
+  revalidatePath("/admin/marketplace/settings");
+  const back = String(formData.get("returnTo") ?? "") === "marketplace" ? "/admin/marketplace/settings?" : "/admin/payment-settings?section=routes&";
+  redirect(`${back}saved=${encodeURIComponent(back.includes("marketplace") ? `removal of ${name} from Live` : `${name} removed from the live list`)}`);
 }

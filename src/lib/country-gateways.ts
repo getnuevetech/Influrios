@@ -30,7 +30,7 @@ async function paymentGateway(code: string) {
   return gateway;
 }
 
-/** Create the country's records when it has none: currency from the catalog, protected payments off. */
+/** Create the country's records when it has none: currency from the catalog. */
 export async function ensureCountryRecords(countryCode: string, actor: string) {
   const country = corridorCountryByCode(countryCode);
   if (!country) throw new Error(`${countryCode} is not in the country list.`);
@@ -143,4 +143,26 @@ export async function removeCountryFromLive(input: { countryCode: string; actor:
     data: { actor: input.actor.slice(0, 120), action: "country.remove_from_live", objectType: "CountryRoute", objectId: countryCode },
   });
   return corridorCountryByCode(countryCode)?.name ?? countryCode;
+}
+
+/**
+ * Add one country to Live: create its records if it has none, or turn an existing (Coming soon) route back on, then
+ * give it the chosen gateway (blank = its group's). A country already Live is refused so nothing is overwritten.
+ */
+export async function addCountryToLive(input: { countryCode: string; gatewayCode: string; payoutMethods: string[]; actor: string }) {
+  const countryCode = input.countryCode.trim().toUpperCase();
+  const country = corridorCountryByCode(countryCode);
+  if (!country) throw new Error("Choose a country from the list.");
+  const existing = await prisma.countryActivationCorridor.findUnique({ where: { countryCode } });
+  if (existing?.active && existing.collectionProviderCode) {
+    throw new Error(`${country.name} is already live. Edit it in the list instead.`);
+  }
+  await ensureCountryRecords(countryCode, input.actor);
+  const methods = input.payoutMethods.length > 0 ? input.payoutMethods : ["local_bank"];
+  await prisma.countryActivationCorridor.update({ where: { countryCode }, data: { active: true, payoutMethodsJson: methods } });
+  await saveCountryGateway({ countryCode, gatewayCode: input.gatewayCode, actor: input.actor });
+  await prisma.auditLog.create({
+    data: { actor: input.actor.slice(0, 120), action: "country.add_to_live", objectType: "CountryRoute", objectId: countryCode },
+  });
+  return country.name;
 }

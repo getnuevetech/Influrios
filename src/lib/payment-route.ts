@@ -80,7 +80,6 @@ export function decidePaymentRoute(input: PaymentRouteInput): PaymentRouteDecisi
   }
   let blockedReason: string | null = null;
   if (input.corridorActive === false) blockedReason = `${countryCode} corridor is suspended.`;
-  else if (input.jurisdictionProtectedPayments === false) blockedReason = `${countryCode} is not open for protected payments.`;
   else if (!currency) blockedReason = `${countryCode} has no currency on the corridor or the jurisdiction.`;
   else if (conflicts.length > 0) blockedReason = conflicts[0];
   const minorDigits =

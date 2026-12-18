@@ -145,7 +145,6 @@ export async function actionSaveJurisdiction(formData: FormData) {
     await saveJurisdiction({
       code: String(formData.get("code") ?? ""),
       label: String(formData.get("label") ?? ""),
-      protectedPaymentsEnabled: flag(formData, "protectedPaymentsEnabled"),
       escrowTermAllowed: flag(formData, "escrowTermAllowed"),
       fullPrefundingEnabled: flag(formData, "fullPrefundingEnabled"),
       managedIntroductionEnabled: flag(formData, "managedIntroductionEnabled"),
