@@ -19,7 +19,6 @@ import { PaymentSwitchesPanel } from "@/app/admin/payment-switches/switches-pane
 import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-panel";
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
 import { PricingPanel } from "@/app/admin/payment-settings/pricing-panel";
-import { GatewayFeesPanel } from "@/app/admin/payment-settings/gateway-fees-panel";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
 import { canAccessModule, getAdminSession } from "@/lib/admin-auth";
 
@@ -89,7 +88,6 @@ export default async function PaymentSettingsPage({
       {section === "providers" ? (
         <>
           <AdminGatewaysPanel searchParams={panelParams} />
-          <GatewayFeesPanel />
           <FlowReadinessPanel />
         </>
       ) : null}

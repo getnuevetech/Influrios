@@ -6,12 +6,15 @@ import {
   actionSetDefaultBackupGateway,
   actionTestKora,
 } from "@/app/admin/gateways/actions";
+import { GatewayFeeEditor } from "@/app/admin/gateways/gateway-fee-editor";
 import { RemoveGatewayButton } from "@/app/admin/gateways/remove-gateway-button";
 import { requireAdminPage } from "@/app/admin/guard";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { hasPermission } from "@/lib/admin-auth";
 import { getAppOrigin } from "@/lib/billing";
 import { productSwitch } from "@/lib/product-switches";
+import { gatewayFamily } from "@/lib/payment-flows";
+import { loadPricingCatalog } from "@/lib/pricing/store";
 import { gatewayCredentialLabels, getDefaultBackupGateway, listProviders } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +33,7 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
   let defaultBackup: Awaited<ReturnType<typeof getDefaultBackupGateway>> = null;
   let connectOn = false;
   let dbError = false;
+  let pricing: Awaited<ReturnType<typeof loadPricingCatalog>> | null = null;
   try {
     [providers, connectProviders, defaultBackup, connectOn] = await Promise.all([
       listProviders("payment"),
@@ -41,6 +45,9 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
     console.error("admin gateways", error);
     dbError = true;
   }
+  pricing = dbError ? null : await loadPricingCatalog().catch(() => null);
+  const countriesOn: Record<string, number> = {};
+  for (const family of Object.values(pricing?.countryGateway ?? {})) countriesOn[family] = (countriesOn[family] ?? 0) + 1;
 
   const savedMessage =
     params.saved === "removed"
@@ -67,7 +74,7 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
         .
       </p>
       <p className="mt-2 max-w-3xl text-sm text-muted">
-        Save gateway credentials here. Each country&apos;s gateway, its groups and the default gateway are chosen on
+        Save each gateway&apos;s credentials and its transaction fee here. Each country&apos;s gateway, its groups and the default gateway are chosen on
         Country routes.
       </p>
       {savedMessage ? <p className="mt-4 text-sm font-semibold text-emerald-700">{savedMessage}</p> : null}
@@ -282,6 +289,15 @@ export async function AdminGatewaysPanel({ searchParams }: Props) {
                 </button>
               ) : null}
             </form>
+            {pricing && gatewayFamily(provider.code) ? (
+              <GatewayFeeEditor
+                gateway={gatewayFamily(provider.code)}
+                name={provider.name}
+                rate={pricing.feeRates.find((rate) => rate.gateway === gatewayFamily(provider.code)) ?? null}
+                countries={countriesOn[gatewayFamily(provider.code)] ?? 0}
+                canEdit={canEdit}
+              />
+            ) : null}
             {canEdit ? (
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E4EBFF] pt-3">
                 {provider.code === "kora" ? (
