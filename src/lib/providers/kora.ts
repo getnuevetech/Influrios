@@ -18,6 +18,9 @@ export const KORA_API_BASE = "https://api.korapay.com/merchant/api/v1";
 export const KORA_COUNTRIES = ["NG", "GH", "KE", "ZA"] as const;
 
 /** Local currency Kora collects and pays out in, per country. */
+/** Countries where Influrios runs Kora's identity check (endpoints confirmed in Kora's docs). */
+export const KORA_IDENTITY_COUNTRIES: readonly string[] = ["NG", "KE"];
+
 export const KORA_CURRENCY_BY_COUNTRY: Record<(typeof KORA_COUNTRIES)[number], string> = {
   NG: "NGN",
   GH: "GHS",

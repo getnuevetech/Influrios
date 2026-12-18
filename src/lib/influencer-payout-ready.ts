@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { goodStanding } from "@/lib/good-standing";
 import { anyGatewayAccountReady, GATEWAY_ACCOUNT_SELECT, type GatewayAccountRow } from "@/lib/payout-gateway-accounts";
 
 /**
@@ -15,10 +16,31 @@ export async function influencerPayoutReady(
 ): Promise<{ ready: boolean; name: string; blockedBy?: string }> {
   const creator = await prisma.creator.findUnique({
     where: { slug: creatorSlug },
-    select: { id: true, displayName: true, payoutGatewayAccounts: { select: GATEWAY_ACCOUNT_SELECT } },
+    select: {
+      id: true,
+      slug: true,
+      displayName: true,
+      identityVerified: true,
+      payoutGatewayAccounts: { select: { ...GATEWAY_ACCOUNT_SELECT, nameCheck: true } },
+    },
   });
   const name = creator?.displayName || "The influencer";
-  if (!payoutAccountsReady(creator?.payoutGatewayAccounts)) return { ready: false, name };
+  if (!creator || !payoutAccountsReady(creator.payoutGatewayAccounts)) return { ready: false, name };
+  // Good standing: an ID pass AND a bank pass, whichever gateway or vendor did each check.
+  const { resolveCreatorIdentityVerified } = await import("@/lib/kyc-document");
+  const { activeOverride } = await import("@/lib/kyc-compliance");
+  const [identityVerified, nameOverride] = await Promise.all([
+    resolveCreatorIdentityVerified({ creatorId: creator.id, creatorSlug: creator.slug, identityVerified: creator.identityVerified }).catch(
+      () => creator.identityVerified === "VERIFIED",
+    ),
+    activeOverride(creator.slug, "name_match").catch(() => null),
+  ]);
+  const standing = goodStanding({
+    identityVerified,
+    accounts: creator.payoutGatewayAccounts,
+    nameOverride: nameOverride?.decision === "clear" || nameOverride?.decision === "block" ? nameOverride.decision : null,
+  });
+  if (standing.reasons.length > 0) return { ready: false, name, blockedBy: standing.reasons.join(" ") };
   // Sanctions, document expiry and bank name checks stop payouts until they pass or admin overrides them.
   const { kycPayoutBlock } = await import("@/lib/kyc-compliance");
   const block = await kycPayoutBlock({ creatorSlug, creatorId: creator?.id }).catch(() => null);

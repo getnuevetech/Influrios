@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSensitiveStepUp } from "@/lib/member-2fa";
-import { actionSubmitDocumentKyc } from "@/app/dashboard/kyc/actions";
+import { actionSubmitDocumentKyc, actionSubmitKoraKyc } from "@/app/dashboard/kyc/actions";
+import { koraIdTypesFor } from "@/lib/providers/kora-identity";
 import { getCreatorSessionDraft } from "@/lib/claim";
 import { countryCodeFromLocation } from "@/lib/contract-wizard";
 import { corridorCountryByCode } from "@/lib/corridor-countries";
@@ -133,7 +134,50 @@ export default async function DashboardKycPage({ searchParams }: Props) {
       ) : kyc.code === "gateway" ? (
         <article className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
           <h2 className="font-display text-lg font-bold text-indigo">KYC by {route?.gatewayName ?? "your payment gateway"}</h2>
-          {route?.gateway === "stripe" ? (
+          {route?.gateway === "kora" ? (
+            // Kora looks the ID number up in the national register; the result is decided in code.
+            <>
+              <p className="mt-2 text-sm text-muted">
+                Enter your ID number and your name and date of birth exactly as they appear on your ID. Kora checks them
+                against the national register. If anything does not match, our team reviews it; you are not rejected
+                automatically.
+              </p>
+              {submission?.kycModel === "gateway" && submission.status === "submitted" ? (
+                <p className="mt-2 text-sm font-semibold text-amber-800">Your ID check is waiting for review by our team.</p>
+              ) : null}
+              <form action={actionSubmitKoraKyc} className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-semibold text-indigo">
+                  ID type
+                  <select name="idType" className={inputClass} required>
+                    {koraIdTypesFor(countryCode).map((type) => (
+                      <option key={type.code} value={type.code}>
+                        {type.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-sm font-semibold text-indigo">
+                  ID number
+                  <input name="idNumber" inputMode="numeric" autoComplete="off" required className={inputClass} />
+                </label>
+                <label className="block text-sm font-semibold text-indigo">
+                  Full legal name
+                  <input name="legalName" defaultValue={submission?.legalName ?? ""} required className={inputClass} />
+                </label>
+                <label className="block text-sm font-semibold text-indigo">
+                  Date of birth
+                  <input type="date" name="dateOfBirth" defaultValue={submission?.dateOfBirth ?? ""} required className={inputClass} />
+                </label>
+                <label className="flex items-start gap-2 text-sm text-indigo sm:col-span-2">
+                  <input type="checkbox" name="consent" value="1" required className="mt-1" />
+                  I agree that Influrios and Kora may check these details against the national ID register.
+                </label>
+                <button type="submit" className="btn-primary inline-flex w-fit !px-4 !py-2 text-sm">
+                  Check my ID
+                </button>
+              </form>
+            </>
+          ) : route?.gateway === "stripe" ? (
             // Stripe checks identity during payout setup, so there is one check, not two.
             <>
               <p className="mt-2 text-sm text-muted">

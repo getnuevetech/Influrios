@@ -181,7 +181,7 @@ export async function kycPayoutBlock(input: { creatorSlug: string; creatorId?: s
   const latest = (check: KycCheck) => overrides.find((row) => row.check === check) ?? null;
 
   const submission = await prisma.creatorKycSubmission.findUnique({ where: { creatorSlug: input.creatorSlug }, include: { documents: true } });
-  if (submission?.kycModel === "government_id" || submission?.kycModel === "vendor") {
+  if (submission?.kycModel === "government_id" || submission?.kycModel === "vendor" || submission?.verifiedByProvider === "kora") {
     await rescreenIfStale(submission, now).catch(() => undefined);
     const fresh = await prisma.creatorKycSubmission.findUnique({
       where: { id: submission.id },

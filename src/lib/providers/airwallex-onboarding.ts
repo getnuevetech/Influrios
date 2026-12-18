@@ -279,7 +279,7 @@ export async function refreshAirwallexAccountStatus(creatorId: string) {
           create: { creatorSlug: creator.slug, creatorId, countryCode: "", kycModel: "gateway", gatewaySessionId: link.externalAccountId, status: "pending_gateway", detailsJson: { source: "airwallex_account" } },
         });
         const { completeGatewayKyc } = await import("@/lib/kyc-document");
-        await completeGatewayKyc({ creatorSlug: creator.slug, decision: "verified" });
+        await completeGatewayKyc({ creatorSlug: creator.slug, decision: "verified", provider: "airwallex" });
       }
     }
   }
