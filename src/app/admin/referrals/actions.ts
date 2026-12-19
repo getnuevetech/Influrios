@@ -3,22 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
-import { saveReferralProgram } from "@/lib/referrals";
+import { saveReferralTracking } from "@/lib/referrals";
 
+/** Turn referral sign-up tracking on or off (Marketing → Tracked links). Referrals carry no reward. */
 export async function actionSaveReferralProgram(formData: FormData) {
   await requireAdminAction("referrals.edit");
-  try {
-    await saveReferralProgram({
-      enabled: formData.get("enabled") === "1",
-      rewardKind: String(formData.get("rewardKind") ?? ""),
-      points: String(formData.get("points") ?? ""),
-      amount: String(formData.get("amount") ?? ""),
-      currency: String(formData.get("currency") ?? ""),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save the referral reward.";
-    redirect(`/admin/referrals?error=${encodeURIComponent(message)}`);
-  }
-  revalidatePath("/admin/referrals");
-  redirect("/admin/referrals?saved=1");
+  await saveReferralTracking(formData.get("enabled") === "1");
+  revalidatePath("/admin/marketing/links");
+  redirect("/admin/marketing/links?referrals=saved#referral-signups");
 }

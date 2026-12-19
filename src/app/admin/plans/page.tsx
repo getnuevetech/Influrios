@@ -140,7 +140,7 @@ export default async function AdminPlansPage({ searchParams }: Props) {
         </section>
       ) : null}
       <div className="mt-6">
-        <CollabRulesForm part="mentorship" />
+        <CollabRulesForm part="mentorship" saved={query.saved === "collab_rules"} />
       </div>
       <div className="mt-6">
         <DealSwitchForm

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { requireAdminPage } from "@/app/admin/guard";
+import { requireAnyAdminModule } from "@/app/admin/guard";
+import { ReferralSignupsPanel } from "@/app/admin/referrals/referral-signups";
 import { actionArchiveTrackedLink, actionCreateTrackedLink, actionDeleteChannel, actionDeleteTrackedLink, actionSaveChannel } from "@/app/admin/marketing/links/actions";
 import { CopyTextButton } from "@/components/copy-text-button";
-import { hasPermission } from "@/lib/admin-auth";
+import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { appOrigin } from "@/lib/marketing/store";
 import { channelLabel, percent, shortPath, trackedPath, trafficPage, trafficRows, TRAFFIC_PAGES, type TrafficPage } from "@/lib/marketing/traffic";
 import { listLandingPages } from "@/lib/marketing/landing-pages";
@@ -18,11 +19,19 @@ const label = "block text-sm font-semibold text-indigo";
 export default async function AdminTrackedLinksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ created?: string; error?: string; done?: string; saved?: string; deleted?: string; show?: string }>;
+  searchParams: Promise<{ created?: string; error?: string; done?: string; saved?: string; deleted?: string; show?: string; referrals?: string }>;
 }) {
-  const session = await requireAdminPage("marketing");
+  const session = await requireAnyAdminModule(["marketing", "referrals"]);
   const canEdit = hasPermission(session, "marketing.edit");
   const params = await searchParams;
+  if (!canAccessModule(session, "marketing")) {
+    return (
+      <div className="max-w-6xl space-y-6">
+        <h1 className="font-display text-2xl font-bold text-indigo">Tracked links</h1>
+        <ReferralSignupsPanel session={session} saved={params.referrals === "saved"} />
+      </div>
+    );
+  }
   const showArchived = params.show === "archived";
   const origin = appOrigin();
   const [channels, links, landingPages] = await Promise.all([listChannels(), listTrackedLinks({ archived: showArchived }), listLandingPages()]);
@@ -278,6 +287,7 @@ export default async function AdminTrackedLinksPage({
           </form>
         ) : null}
       </section>
+      <ReferralSignupsPanel session={session} saved={params.referrals === "saved"} />
     </div>
   );
 }

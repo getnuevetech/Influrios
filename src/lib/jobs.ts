@@ -1467,6 +1467,9 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
     if (now.getUTCHours() === 3) {
       const { runDailyGatewayReconciliation } = await import("@/lib/providers");
       await runDailyGatewayReconciliation(now).catch(() => undefined);
+      // Leftover demo JSON files (was done on every Trust page load).
+      const { purgeLegacyDemoJsonFiles } = await import("@/lib/legacy-teardown");
+      await purgeLegacyDemoJsonFiles().catch(() => undefined);
     }
     // Paid plan invoices: amount before tax to Subscription, tax to Tax (backs up the invoice.paid webhook).
     const { sweepSubscriptionInvoices } = await import("@/lib/stripe-subscription-money");

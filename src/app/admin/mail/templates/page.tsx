@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MailTabs } from "@/app/admin/mail/mail-tabs";
 import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
 import { EMAIL_GROUP_LABELS } from "@/lib/email-catalog";
@@ -51,15 +52,10 @@ export default async function EmailTemplatesPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <Link href="/admin/mail" className="text-sm font-semibold text-violet hover:underline">
-          ← Email settings
-        </Link>
-        <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Email templates</h1>
-        <p className="mt-2 max-w-3xl text-sm text-muted">
-          These 79 messages are the catalog. A category switch on Email health chooses the catalog or the older plain-text sender. Publishing changes the next catalog send. Tests use example links and do not move money.
-        </p>
-      </div>
+      <MailTabs active="templates" />
+      <p className="max-w-3xl text-sm text-muted">
+        The catalog of every message Influrios sends. A category switch on Health chooses the catalog or the older plain-text sender. Publishing changes the next catalog send. Tests use example links and do not move money.
+      </p>
       {params.error ? (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{params.error}</p>
       ) : null}

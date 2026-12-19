@@ -27,10 +27,10 @@ export async function actionSaveSearch(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save Meilisearch.";
-    redirect(`/admin/search?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=search&error=${encodeURIComponent(message)}`);
   }
-  revalidatePath("/admin/search");
-  redirect("/admin/search?saved=1");
+  revalidatePath("/admin/taxonomy");
+  redirect("/admin/taxonomy?tab=search&saved=1");
 }
 
 export async function actionRebuildSearchIndex() {
@@ -40,8 +40,8 @@ export async function actionRebuildSearchIndex() {
     await reindexCreatorsAndRecord();
   } catch (error) {
     const message = error instanceof Error ? error.message : "The search index was not rebuilt.";
-    redirect(`/admin/search?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=search&error=${encodeURIComponent(message)}`);
   }
-  revalidatePath("/admin/search");
-  redirect("/admin/search?saved=indexed");
+  revalidatePath("/admin/taxonomy");
+  redirect("/admin/taxonomy?tab=search&saved=indexed");
 }

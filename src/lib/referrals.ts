@@ -77,11 +77,8 @@ export function referralCreditDecision(input: {
   referredUserId: string;
   referredEmail: string;
   alreadyRegistered: boolean;
-}): { ok: true; reward: Exclude<ReferralReward, { kind: "" }> } | { ok: false; reason: string } {
+}): { ok: true; reward: ReferralReward } | { ok: false; reason: string } {
   if (!input.enabled) return { ok: false, reason: "disabled" };
-  if (input.reward.kind !== "points" && input.reward.kind !== "money") {
-    return { ok: false, reason: "no-reward" };
-  }
   if (!input.linkActive || !input.referrerCreatorId) return { ok: false, reason: "inactive-link" };
   if (input.alreadyRegistered) return { ok: false, reason: "already" };
   const referredEmail = input.referredEmail.trim().toLowerCase();
@@ -136,6 +133,15 @@ export async function saveReferralProgram(input: {
   });
 }
 
+/** Referral sign-up tracking on or off. Any reward saved before is cleared: referrals are tracked, not rewarded. */
+export async function saveReferralTracking(enabled: boolean) {
+  await prisma.referralProgram.upsert({
+    where: { id: "default" },
+    create: { id: "default", enabled, ...rewardFields({ kind: "" }) },
+    update: { enabled, ...rewardFields({ kind: "" }) },
+  });
+}
+
 export async function listReferralRegistrations(limit = 100) {
   return prisma.referralRegistration.findMany({
     orderBy: { createdAt: "desc" },
@@ -173,12 +179,8 @@ export async function recordReferralRegistration(input: {
     }),
     prisma.referralRegistration.findUnique({ where: { referredUserId: input.userId }, select: { id: true } }),
   ]);
-  const reward: ReferralReward =
-    program.rewardKind === "points"
-      ? { kind: "points", points: program.points }
-      : program.rewardKind === "money"
-        ? { kind: "money", amountCents: program.amountCents, currency: program.currency }
-        : { kind: "" };
+  // Sign-up tracking only (person, 19 Dec): no points or money are recorded on a registration.
+  const reward: ReferralReward = { kind: "" };
   const decision = referralCreditDecision({
     enabled: program.enabled,
     reward,

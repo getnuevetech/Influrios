@@ -8,7 +8,6 @@ import { actionAddLedgerEvidence, actionDecideLedgerDispute } from "@/app/admin/
 import { AdminCollapse } from "@/components/admin-collapse";
 import { marketplaceConfig } from "@/lib/marketplace-ledger";
 import { listMilestoneDisputes } from "@/lib/milestone-disputes";
-import { purgeLegacyDemoJsonFiles } from "@/lib/legacy-teardown";
 import { formatMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +20,13 @@ type Props = {
     error?: string;
     mktSaved?: string;
     mktError?: string;
+    tab?: string;
+    page?: string;
+    saved?: string;
   }>;
 };
+
+const PAGE_SIZE = 20;
 
 const OPEN_LEDGER = new Set(["open", "under_review", "refund_requested", "escalated_provider", "escalated_legal"]);
 
@@ -34,11 +38,23 @@ export default async function AdminTrustPage({ searchParams }: Props) {
   const [ledgerDisputes, marketplace] = await Promise.all([
     listMilestoneDisputes().catch(() => []),
     marketplaceConfig().catch(() => null),
-    purgeLegacyDemoJsonFiles().catch(() => null),
   ]);
   const partialRefunds = marketplace?.partialRefundsEnabled ?? true;
   const openCount = ledgerDisputes.filter((dispute) => OPEN_LEDGER.has(dispute.status)).length;
   const resolvedCount = ledgerDisputes.length - openCount;
+  const canMarketplace = canAccessModule(session, "marketplace");
+  const tabs = [
+    { id: "open", label: `Open (${openCount})` },
+    { id: "resolved", label: `Resolved (${resolvedCount})` },
+    ...(canMarketplace ? [{ id: "claims", label: "Attribution claims" }] : []),
+    { id: "settings", label: "Settings" },
+  ];
+  const wanted = params.tab ?? (params.mktSaved || params.mktError || params.saved === "collab_rules" ? "settings" : "open");
+  const tab = tabs.some((t) => t.id === wanted) ? wanted : "open";
+  const listed = ledgerDisputes.filter((dispute) => (tab === "open" ? OPEN_LEDGER.has(dispute.status) : !OPEN_LEDGER.has(dispute.status)));
+  const pageCount = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
+  const page = Math.min(pageCount, Math.max(1, Number(params.page) || 1));
+  const shown = listed.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <div className="mx-auto max-w-[90rem] space-y-8 px-4 py-10 sm:px-6">
@@ -66,6 +82,20 @@ export default async function AdminTrustPage({ searchParams }: Props) {
         </div>
       </div>
 
+      <nav className="flex flex-wrap gap-2" aria-label="Trust tabs">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={`/admin/trust?tab=${t.id}`}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-indigo text-white" : "border border-[#E4EBFF] bg-white text-indigo"}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "open" || tab === "resolved" ? (
       <section className="card-surface space-y-4 p-5">
         <h2 className="font-display text-lg font-bold text-indigo">Ledger disputes</h2>
         <p className="text-xs text-muted">
@@ -73,8 +103,8 @@ export default async function AdminTrustPage({ searchParams }: Props) {
             ? "A partial refund request waits for a signed provider refund of that amount. The rest of the milestone can be released after approval."
             : "Partial refunds are off. A request already recorded still waits for the provider."}
         </p>
-        {ledgerDisputes.length === 0 ? <p className="text-sm text-muted">No ledger disputes yet.</p> : null}
-        {ledgerDisputes.map((dispute) => (
+        {shown.length === 0 ? <p className="text-sm text-muted">{tab === "open" ? "No open disputes." : "No resolved disputes yet."}</p> : null}
+        {shown.map((dispute) => (
           <AdminCollapse
             key={dispute.id}
             title={`${dispute.funding.businessName} → ${dispute.funding.creatorSlug}`}
@@ -187,7 +217,15 @@ export default async function AdminTrustPage({ searchParams }: Props) {
           </article>
           </AdminCollapse>
         ))}
+        {pageCount > 1 ? (
+          <nav className="flex items-center gap-3 text-sm" aria-label="Pages">
+            {page > 1 ? <Link href={`/admin/trust?tab=${tab}&page=${page - 1}`} className="font-semibold text-violet hover:underline">← Newer</Link> : null}
+            <span className="text-muted">Page {page} of {pageCount}</span>
+            {page < pageCount ? <Link href={`/admin/trust?tab=${tab}&page=${page + 1}`} className="font-semibold text-violet hover:underline">Older →</Link> : null}
+          </nav>
+        ) : null}
       </section>
+      ) : null}
 
       {params.error ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -208,14 +246,23 @@ export default async function AdminTrustPage({ searchParams }: Props) {
           /trust
         </Link>
       </p>
-      {canAccessModule(session, "marketplace") ? (
-        <div className="mt-8 space-y-4">
+      {tab === "claims" && canMarketplace ? (
+        <div className="space-y-4">
           <DealSettingsNotice params={dealParams} />
-          <DisputeReasonsSection session={session} params={dealParams} />
           <AttributionClaimsSection session={session} params={dealParams} />
         </div>
       ) : null}
-      <CollabRulesForm part="dual" />
+      {tab === "settings" ? (
+        <div className="space-y-4">
+          {canMarketplace ? (
+            <>
+              <DealSettingsNotice params={dealParams} />
+              <DisputeReasonsSection session={session} params={dealParams} />
+            </>
+          ) : null}
+          <CollabRulesForm part="dual" saved={params.saved === "collab_rules"} />
+        </div>
+      ) : null}
     </div>
   );
 }

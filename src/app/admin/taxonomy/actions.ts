@@ -15,9 +15,9 @@ export async function actionToggleSpecialty(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update specialty";
-    redirect(`/admin/taxonomy?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=specialties&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/taxonomy?saved=1");
+  redirect("/admin/taxonomy?tab=specialties&saved=1");
 }
 
 export async function actionAddSynonym(formData: FormData) {
@@ -30,9 +30,9 @@ export async function actionAddSynonym(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not add synonym";
-    redirect(`/admin/taxonomy?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=synonyms&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/taxonomy?saved=1");
+  redirect("/admin/taxonomy?tab=synonyms&saved=1");
 }
 
 export async function actionAddDiscoveryFacet(formData: FormData) {
@@ -44,9 +44,9 @@ export async function actionAddDiscoveryFacet(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not add that term";
-    redirect(`/admin/taxonomy?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=filters&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/taxonomy?saved=1");
+  redirect("/admin/taxonomy?tab=filters&saved=1");
 }
 
 export async function actionToggleDiscoveryFacet(formData: FormData) {
@@ -58,9 +58,9 @@ export async function actionToggleDiscoveryFacet(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update that term";
-    redirect(`/admin/taxonomy?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=filters&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/taxonomy?saved=1");
+  redirect("/admin/taxonomy?tab=filters&saved=1");
 }
 
 export async function actionRemoveSynonym(formData: FormData) {
@@ -69,7 +69,7 @@ export async function actionRemoveSynonym(formData: FormData) {
     await removeSpecialtySynonym({ actor: session.email, id: String(formData.get("id") ?? "") });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not remove synonym";
-    redirect(`/admin/taxonomy?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=synonyms&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/taxonomy?saved=1");
+  redirect("/admin/taxonomy?tab=synonyms&saved=1");
 }
