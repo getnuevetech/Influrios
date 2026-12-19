@@ -2,6 +2,7 @@ import { actionQueueApplicationExpireSweep, actionSaveCollabRules } from "@/app/
 import { canAccessModule, getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { getCollabControlPlane } from "@/lib/collab-control-plane";
 import { formatMoney } from "@/lib/money";
+import { productSwitch } from "@/lib/product-switches";
 
 const field = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo";
 
@@ -15,7 +16,7 @@ export async function CollabRulesForm({ part }: { part: "dual" | "mentorship" | 
   if (!session || !canAccessModule(session, "collab_finance")) return null;
   const canManage = hasPermission(session, "collab_finance.manage");
   const canHighRisk = hasPermission(session, "collab_finance.high_risk");
-  const plane = await getCollabControlPlane();
+  const [plane, paidMentoringOn] = await Promise.all([getCollabControlPlane(), productSwitch("paid_mentoring")]);
   const titles = {
     dual: "Second admin for large money changes",
     mentorship: "Mentorship",
@@ -48,6 +49,14 @@ export async function CollabRulesForm({ part }: { part: "dual" | "mentorship" | 
               <input type="checkbox" name="mentorshipEnabled" value="1" defaultChecked={plane.mentorship.enabled} disabled={!canManage} />
               Mentorship is on
             </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-indigo sm:col-span-2">
+              <input type="checkbox" name="paidMentoring" value="1" defaultChecked={paidMentoringOn} disabled={!canManage} />
+              Allow paid mentorship sessions
+            </label>
+            <p className="-mt-3 text-xs text-muted sm:col-span-2">
+              Off means community mentoring only. The session price is the mentorship row on Pricing &amp; policies, charged
+              through the gateway of the mentee&apos;s country. A session stays unpaid until that gateway confirms the payment.
+            </p>
             <label className="text-xs font-semibold text-muted">
               Mentors need at least this many followers
               <input name="minFollowers" type="number" min={0} defaultValue={plane.mentorship.minFollowers} disabled={!canManage} className={field} />

@@ -4,6 +4,7 @@ import { requireAdminAction } from "@/app/admin/guard";
 import { requireCollabFinanceHighRisk } from "@/lib/admin-auth";
 import { getCollabControlPlane, saveCollabControlPlane } from "@/lib/collab-control-plane";
 import { enqueueMarketplaceApplicationExpireSweep } from "@/lib/jobs";
+import { setProductSwitch } from "@/lib/product-switches";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -52,6 +53,7 @@ export async function actionSaveCollabRules(formData: FormData) {
         notes: String(formData.get("mentorshipNotes") ?? ""),
       },
     });
+    await setProductSwitch("paid_mentoring", bool(formData, "paidMentoring"));
   } else if (part === "guest") {
     await saveCollabControlPlane({
       actor: session.email,

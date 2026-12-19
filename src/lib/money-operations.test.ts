@@ -32,3 +32,17 @@ describe("Money operations joins Payouts & releases and Finance", () => {
     assert.equal(read("src/app/admin/marketplace/page.tsx").includes("Revenue-share"), false);
   });
 });
+
+describe("Billing settings dialog removed", () => {
+  it("Stripe pieces live on Providers, paid mentorship on the Mentorship rules", () => {
+    const activity = read("src/app/admin/billing/billing-activity.tsx");
+    assert.equal(activity.includes("Billing settings"), false);
+    assert.equal(activity.includes("paid_mentoring"), false);
+    assert.match(read("src/app/admin/payment-settings/page.tsx"), /<StripeBillingPanel/);
+    const panel = read("src/app/admin/payment-settings/stripe-billing-panel.tsx");
+    // Webhook status reads the saved secret too, not only the environment.
+    assert.match(panel, /stripeWebhookSecret\(\)/);
+    assert.match(read("src/app/admin/collaboration-ops/actions.ts"), /setProductSwitch\("paid_mentoring"/);
+    assert.equal(read("src/app/admin/billing/actions.ts").includes('"paid_mentoring"'), false);
+  });
+});
