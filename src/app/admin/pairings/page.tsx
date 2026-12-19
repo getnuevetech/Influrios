@@ -64,7 +64,7 @@ export default async function AdminPairingsPage({ searchParams }: Props) {
           <p className="mt-1 max-w-2xl text-sm text-muted">
             Influencers who would work well together. Influrios scores every pair of claimed profiles that are open
             to collaboration. When an AI provider is assigned to <strong>Collaboration match explanation</strong>{" "}
-            (Admin → AI), it writes the reason; otherwise the built-in rules do. Both influencers get a bell notice
+            (on AI pipelines), it writes the reason; otherwise the built-in rules do. Both influencers get a bell notice
             and an email. When both say they&apos;re interested, each is sent to the proposal page.
           </p>
         </div>

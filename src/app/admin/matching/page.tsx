@@ -187,7 +187,7 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
         <section className="card-surface p-6">
           <h2 className="font-display text-xl font-bold text-indigo">Managed promotion</h2>
           <p className="mt-1 text-sm text-muted">
-            When this is off, businesses cannot request managed matching. Agency is still required when it is on.
+            When this is off, businesses cannot request managed matching. When it is on, only businesses whose plan includes Managed matching can request it.
           </p>
           <form action={actionSetManagedPromotion} className="mt-4 flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm font-semibold text-indigo">

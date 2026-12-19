@@ -139,7 +139,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
           <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
             Country routes
           </Link>
-          . Approving KYC here sets the creator account to verified so payout readiness can clear.
+          . Approving KYC here marks the influencer&apos;s identity verified. Payouts also need a verified bank account.
         </p>
       </div>
 

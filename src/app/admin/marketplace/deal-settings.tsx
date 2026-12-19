@@ -153,7 +153,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
           used for a gateway Influrios has no direct connection to.
           The Provider list comes from{" "}
           <Link href="/admin/payment-settings?section=providers" className="font-semibold text-violet hover:underline">
-            Payment gateways
+            the Providers tab
           </Link>{" "}
           (plus Primary).
           Platform default (
@@ -226,7 +226,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
             <span className="mt-1 block text-[11px] font-normal text-muted">
               From the provider dashboard for <code className="text-indigo">/api/marketplace/webhook</code>
               {" "}(for example Stripe <code className="text-indigo">whsec_…</code>, or the Airwallex webhook
-              secret). Not the API key from Payment gateways.
+              secret). Not the API key saved on the Providers tab.
             </span>
           </label>
           <button type="submit" className="btn-primary sm:col-span-2 !py-2 text-sm">
@@ -257,7 +257,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
         </ul>
         {paymentGateways.length === 0 ? (
           <p className="mt-3 text-xs text-amber-800">
-            No Payment gateways found yet. Add Stripe, Airwallex, or another gateway on Payment gateways, then
+            No payment gateway is set up yet. Add one on the Providers tab, then
             return here to save its marketplace webhook.
           </p>
         ) : null}
@@ -279,10 +279,7 @@ export async function ReviewLimitsSection({ session, params }: SectionProps) {
       <h2 className="font-display text-lg font-bold text-indigo">Review and limits</h2>
       <p className="mt-1 text-sm text-indigo">
         Default review window: <strong>{config.reviewWindowHours} hours</strong>.{" "}
-        <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
-          Change it on Payment settings → Process clocks
-        </Link>
-        . It is the same for every country.
+Change it under Process clocks below. It is the same for every country.
       </p>
       <details className="mt-1 text-xs text-muted">
         <summary className="cursor-pointer font-semibold text-indigo">How these limits work</summary>
@@ -856,7 +853,7 @@ export async function AttributionClaimsSection({ session, params }: SectionProps
 }
 
 /** One on/off product switch that now sits on the page it controls (monthly report, collaboration hubs). */
-export async function DealSwitchForm({ name, label, help, back, canManage }: { name: "financial_reports" | "collab_os_v1"; label: string; help: string; back: string; canManage: boolean }) {
+export async function DealSwitchForm({ name, label, help, back, canManage }: { name: "financial_reports" | "collab_os_v1" | "journey_funding"; label: string; help: string; back: string; canManage: boolean }) {
   const on = await productSwitch(name);
   return (
     <form action={actionSetDealSwitch} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4 text-sm">

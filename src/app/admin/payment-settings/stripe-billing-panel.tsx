@@ -80,7 +80,7 @@ export async function StripeBillingPanel({ session, params }: { session: AdminSe
       <div className="mt-4 space-y-2 text-sm">
         <p className="font-semibold text-indigo">Stripe prices for plans</p>
         <p className="text-xs text-muted">
-          Plan amounts are set on Plans &amp; features. Stripe prices are made from them when a plan is saved, when the site
+          Plan amounts come from Plans &amp; features, or from Pricing &amp; policies when it sets one. Stripe prices are made from them when a plan is saved, when the site
           starts, and before a Stripe checkout that needs one. Existing subscribers keep their price until they change plan.
         </p>
         {unpriced.length > 0 ? (

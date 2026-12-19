@@ -52,9 +52,13 @@ export default async function AdminFeaturedPage({ searchParams }: Props) {
         <p className="mt-2 text-sm text-muted">
           The wording members see is in{" "}
           <Link href="/admin/plans/wording#featured" className="font-semibold text-violet hover:underline">
-            Subscriptions &gt; Wording
+            Plans &amp; features &gt; Wording
           </Link>
-          . The homepage strip shows real profiles only while live featured cards are on in Product switches.
+          . The homepage strip shows real profiles only while the real-influencers switch is on in{" "}
+          <Link href="/admin/homepage" className="font-semibold text-violet hover:underline">
+            Homepage &gt; Public pages
+          </Link>
+          .
         </p>
       </div>
       {params.saved ? <p className="rounded-xl bg-[#EAF8F2] px-3 py-2 text-sm font-semibold text-[#087B5A]">Saved.</p> : null}

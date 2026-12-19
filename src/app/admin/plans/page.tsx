@@ -2,6 +2,8 @@ import { CollabRulesForm } from "@/app/admin/collaboration-ops/collab-rules";
 import { ProposalRulesForm } from "@/app/admin/plans/proposal-rules";
 import { DealSwitchForm } from "@/app/admin/marketplace/deal-settings";
 import { PlansFeatures, type PlanFeatureEditor, type PricedPlanRow } from "@/app/admin/plans/plans-features";
+import { prisma } from "@/lib/db";
+import { DEFAULT_COUNTRY } from "@/lib/pricing/quote";
 import { SubscriptionsShell } from "@/app/admin/subscriptions/shell";
 import { requireAdminPage } from "@/app/admin/guard";
 import { canAccessModule, hasPermission } from "@/lib/admin-auth";
@@ -53,6 +55,18 @@ export default async function AdminPlansPage({ searchParams }: Props) {
     : countries.some((item) => item.code === "US")
       ? "US"
       : countries[0]?.code ?? "";
+  // Prices that Pricing & policies sets for a plan win over the plan's own price, so the form shows them read only.
+  const pricingRows = await prisma.countryPrice
+    .findMany({ where: { productKey: { startsWith: "plan:" }, basePriceCents: { not: null } }, select: { countryCode: true, productKey: true, period: true } })
+    .catch(() => [] as { countryCode: string; productKey: string; period: string }[]);
+  const pricedOnPricing = (code: string) => {
+    const mine = pricingRows.filter((row) => row.productKey === `plan:${code.trim().toUpperCase()}`);
+    return {
+      monthly: mine.some((row) => row.countryCode === DEFAULT_COUNTRY && row.period === "month"),
+      yearly: mine.some((row) => row.countryCode === DEFAULT_COUNTRY && row.period === "year"),
+      countryCount: new Set(mine.filter((row) => row.countryCode !== DEFAULT_COUNTRY).map((row) => row.countryCode)).size,
+    };
+  };
   const visible = plans.filter((plan) => plan.audience === audience);
   const keys = audience === "business" ? BUSINESS_FEATURE_KEYS : EDITABLE_FEATURE_KEYS;
   const estimates = visible.map((plan) =>
@@ -111,6 +125,7 @@ export default async function AdminPlansPage({ searchParams }: Props) {
       annualTotal: annualLine?.taxLineCount === 1 && annualLine.totalCents != null ? formatPlanMoney(annualLine.totalCents) : "",
       note: price.note,
       awaitingRule: estimate.method === "missing",
+      pricedOnPricing: pricedOnPricing(plan.code),
       features: featureEditors(plan.code, keys, rows),
     };
   });
@@ -140,7 +155,9 @@ export default async function AdminPlansPage({ searchParams }: Props) {
         </section>
       ) : null}
       <div className="mt-6">
-        <CollabRulesForm part="mentorship" saved={query.saved === "collab_rules"} />
+        <div id="mentorship">
+          <CollabRulesForm part="mentorship" saved={query.saved === "collab_rules"} />
+        </div>
       </div>
       <div className="mt-6">
         <DealSwitchForm

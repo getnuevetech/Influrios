@@ -6,7 +6,6 @@ export type IntakeSettingsValues = {
   temporaryDays: number;
   recoveryDays: number;
   aiTimeoutMs: number;
-  aiMaxTokens: number;
   aiDailyRuns: number;
 };
 
@@ -15,7 +14,6 @@ export const INTAKE_SETTINGS_DEFAULTS: IntakeSettingsValues = {
   temporaryDays: 90,
   recoveryDays: 30,
   aiTimeoutMs: 12000,
-  aiMaxTokens: 1500,
   aiDailyRuns: 500,
 };
 
@@ -25,7 +23,6 @@ export const INTAKE_SETTINGS_LIMITS: Record<keyof IntakeSettingsValues, { min: n
   temporaryDays: { min: 30, max: 365, label: "Temporary account (days)" },
   recoveryDays: { min: 7, max: 90, label: "Recovery after expiry (days)" },
   aiTimeoutMs: { min: 2000, max: 30000, label: "AI timeout (milliseconds)" },
-  aiMaxTokens: { min: 300, max: 4000, label: "AI output tokens" },
   aiDailyRuns: { min: 0, max: 100000, label: "AI runs per day (0 turns AI off)" },
 };
 
@@ -139,7 +136,6 @@ export async function saveIntakeSettings(values: IntakeSettingsValues & IntakeSw
     temporaryDays: values.temporaryDays,
     recoveryDays: values.recoveryDays,
     aiTimeoutMs: values.aiTimeoutMs,
-    aiMaxTokens: values.aiMaxTokens,
     aiDailyRuns: values.aiDailyRuns,
     cardIntakeEnabled: values.cardIntakeEnabled,
     demoAccountsEnabled: values.demoAccountsEnabled,

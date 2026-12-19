@@ -1,40 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
-import { deleteTaxRule, replaceTaxConfiguration, retireTaxPolicies, saveRouteDraft, saveTaxConfiguration } from "@/lib/payment-standard-store";
+import { deleteTaxRule, replaceTaxConfiguration, retireTaxPolicies, saveTaxConfiguration } from "@/lib/payment-standard-store";
 import { countryRulesToRetire, countrySaveBlockers, countryTaxMatrix, familyLabel, flagRuleConflicts, mapStoredPolicy, matchCatalogPlan, planCountryTaxBatch, planCountryTaxRule, storedFamily, type ChargeFamily, type CountryTaxEntry, type CountryTaxRule } from "@/lib/country-tax";
-import { planTaxConfiguration, parseMoneyToCents, parseTaxPercent, percentToStoredRate, type PreviewDecision } from "@/lib/tax-configuration";
-import { accountsForSelection, countryRegions, loadTaxCatalog, planMatchKeys, previewConfiguredTax } from "@/lib/tax-settings";
-import { requestStripeTaxRegistrations, stripeCredentials } from "@/lib/stripe-admin";
+import { planTaxConfiguration, parseMoneyToCents, percentToStoredRate, type PreviewDecision } from "@/lib/tax-configuration";
+import { accountsForSelection, loadTaxCatalog, planMatchKeys, previewConfiguredTax } from "@/lib/tax-settings";
 import { BILLING_CATALOG } from "@/lib/billing";
 
-function gate(next: string) {
-  return getAdminSession().then((session) => {
-    if (!session || !hasPermission(session, "collab_finance.manage")) redirect(`/admin/login?next=${encodeURIComponent(next)}`);
-    return session;
-  });
-}
 
-export async function actionSaveRouteDraft(formData: FormData) {
-  await gate("/admin/payment-settings?section=routes");
-  const saved = await saveRouteDraft({
-    countryCode: String(formData.get("countryCode") ?? ""),
-    environment: String(formData.get("environment") ?? "") === "live" ? "live" : "sandbox",
-    currency: String(formData.get("currency") ?? ""),
-    providerCode: String(formData.get("providerCode") ?? "stripe"),
-    allocatedFundsApproved: false,
-    newCollectionsEnabled: false,
-    releasesEnabled: formData.get("releasesEnabled") === "on",
-    bankPayoutControl: formData.get("bankPayoutControl") === "on",
-    evidence: String(formData.get("evidence") ?? ""),
-  });
-  revalidatePath("/admin/payment-settings");
-  if (!saved.ok) redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(saved.error)}`);
-  redirect(`/admin/payment-settings?section=routes&saved=route&route=${saved.id}&routeTab=overview`);
-}
 
 function skuForPlanCode(code: string) {
   return BILLING_CATALOG.find((product) => product.creatorPlan === code || product.businessPlan === code)?.sku ?? "";
@@ -63,21 +38,8 @@ function taxForm(formData: FormData) {
   };
 }
 
-export async function actionSaveTaxPolicy() {
-  await gate("/admin/payment-settings?section=tax");
-  redirect("/admin/payment-settings?section=tax&error=" + encodeURIComponent("Open the tax configuration and save it from the setup steps."));
-}
 
-export async function actionLinkFeeTaxPolicy() {
-  await gate("/admin/payment-settings?section=tax");
-  redirect("/admin/payment-settings?section=tax&error=" + encodeURIComponent("Choose the fee rule in the tax setup scope step."));
-}
 
-export async function actionTaxRegions(countryCode: string) {
-  const session = await getAdminSession();
-  if (!session || !hasPermission(session, "tax.edit")) return [];
-  return countryRegions(countryCode);
-}
 
 const CUSTOMER_ROLE: Record<ChargeFamily, string> = {
   subscription: "subscriber",
@@ -259,39 +221,6 @@ export async function actionSaveTaxConfiguration(formData: FormData): Promise<{ 
   return { ok: true, id: saved.id };
 }
 
-export async function actionDeleteTaxRule(formData: FormData): Promise<{ ok: true } | { ok: false; error: string }> {
-  const session = await getAdminSession();
-  if (!session || !hasPermission(session, "tax.edit")) {
-    return { ok: false, error: "You do not have access to tax settings." };
-  }
-  const policyId = String(formData.get("policyId") ?? "").trim();
-  if (!policyId) return { ok: false, error: "Choose a tax rule." };
-  const catalog = await loadTaxCatalog();
-  const record = catalog.records.find((row) => row.id === policyId && row.status !== "replaced");
-  const mapped = record ? mapStoredPolicy(record) : null;
-  if (!record || !mapped) return { ok: false, error: "That tax rule is no longer available." };
-  const removed = await deleteTaxRule(policyId);
-  if (!removed.ok) return removed;
-  await prisma.auditLog.create({
-    data: {
-      actor: session.email,
-      action: "tax.rule_deleted",
-      objectType: "TaxPolicyVersion",
-      objectId: policyId,
-      before: {
-        countryCode: mapped.countryCode,
-        family: mapped.family,
-        chargeId: mapped.chargeId,
-        method: mapped.method,
-        ratePercent: mapped.ratePercent,
-      },
-      after: { status: "replaced" },
-    },
-  }).catch(() => null);
-  revalidatePath("/admin/payment-settings");
-  revalidatePath("/admin/plans");
-  return { ok: true };
-}
 
 /** Save one country's row of the tax table: each ticked product with its own rate. Unticked products lose their rule. */
 export async function actionSaveCountryTaxRules(formData: FormData): Promise<{ ok: true; saved: number; removed: number; unchanged: number } | { ok: false; error: string }> {
@@ -364,82 +293,5 @@ export async function actionSaveCountryTaxRules(formData: FormData): Promise<{ o
   return { ok: true, saved, removed, unchanged: planned.unchanged };
 }
 
-export async function actionPreviewTaxConfiguration(formData: FormData) {
-  const session = await getAdminSession();
-  if (!session || !hasPermission(session, "tax.edit")) {
-    return { ok: false as const, error: "You do not have access to tax settings." };
-  }
-  const form = taxForm(formData);
-  const amountCents = parseMoneyToCents(String(formData.get("previewAmount") ?? ""));
-  const percent = parseTaxPercent(form.ratePercent);
-  const decision = await previewConfiguredTax({
-    audience: "admin",
-    phase: "calculate",
-    method: form.calculationMethod,
-    amountCents: amountCents ?? 0,
-    inclusive: form.priceDisplay === "inclusive",
-    taxCategory: form.taxCategory,
-    rateBps: form.calculationMethod === "manual" && percent != null ? percentToStoredRate(percent) : null,
-    jurisdiction: form.jurisdiction,
-    liableEntity: form.liableEntity,
-    country: String(formData.get("previewCountry") ?? ""),
-    region: String(formData.get("previewRegion") ?? ""),
-    postalCode: String(formData.get("previewPostal") ?? ""),
-    line1: "",
-    city: "",
-    requireStreet: false,
-    subjectSelected: form.linkedIds.includes(String(formData.get("previewSubject") ?? "").trim()),
-  });
-  await prisma.taxPreviewRun.create({
-    data: {
-      policyName: form.seriesName,
-      appliesTo: form.appliesTo,
-      subjectId: form.linkedIds[0] ?? "",
-      amountCents: amountCents ?? 0,
-      taxCents: decision.kind === "calculated" ? decision.taxCents : null,
-      totalCents: decision.kind === "calculated" ? decision.totalCents : null,
-      countryCode: String(formData.get("previewCountry") ?? ""),
-      regionCode: String(formData.get("previewRegion") ?? ""),
-      postalCode: String(formData.get("previewPostal") ?? ""),
-      ok: decision.ok,
-      reason: decision.reason,
-      correction: decision.correction,
-      liableEntity: form.liableEntity,
-    },
-  }).catch(() => null);
-  revalidatePath("/admin/payment-settings");
-  return decision;
-}
 
-export async function actionSyncTaxRegistration(formData: FormData) {
-  const session = await getAdminSession();
-  if (!session || !hasPermission(session, "tax.edit")) return { status: "unavailable" as const };
-  const id = String(formData.get("policyId") ?? "").trim();
-  const creds = await stripeCredentials();
-  const status = creds.ok ? await requestStripeTaxRegistrations(creds.secret) : "unavailable";
-  if (id && !id.startsWith("missing:")) {
-    await prisma.taxPolicyVersion.update({ where: { id }, data: { registrationStatus: status } }).catch(() => null);
-  }
-  revalidatePath("/admin/payment-settings");
-  return { status };
-}
 
-export async function actionSavePlanTax(formData: FormData) {
-  const session = await getAdminSession();
-  if (!session || !hasPermission(session, "plans.edit")) redirect("/admin/login?next=/admin/plans");
-  const id = String(formData.get("planId") ?? "").trim();
-  const taxBehavior = String(formData.get("taxBehavior") ?? "").trim();
-  if (taxBehavior && taxBehavior !== "exclusive" && taxBehavior !== "inclusive") {
-    redirect("/admin/plans?error=" + encodeURIComponent("Tax behaviour is exclusive, inclusive, or left unset."));
-  }
-  await prisma.entitlementPlan.update({
-    where: { id },
-    data: {
-      taxCode: String(formData.get("taxCode") ?? "").trim(),
-      taxBehavior,
-      taxPolicyId: String(formData.get("taxPolicyId") ?? "").trim(),
-    },
-  });
-  revalidatePath("/admin/plans");
-  redirect("/admin/plans?saved=tax");
-}

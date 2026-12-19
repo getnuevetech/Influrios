@@ -313,7 +313,7 @@ export default async function AdminCampaignPagesPage({ searchParams }: { searchP
       <section id="purchases" className="card-surface p-5">
         <h2 className="font-display text-lg font-bold text-indigo">Extra pages bought</h2>
         <p className="mt-1 text-sm text-muted">
-          Each payment adds one extra page to the account. A page turned down in review gives it back to use again. To refund, refund the payment in Stripe, then mark the unused page refunded here.
+          Each payment adds one extra page to the account. A page turned down in review gives it back to use again. To refund, refund the payment in the gateway that took it, then mark the unused page refunded here.
         </p>
         {credits.length === 0 ? (
           <p className="mt-4 text-sm text-muted">No extra pages bought yet.</p>

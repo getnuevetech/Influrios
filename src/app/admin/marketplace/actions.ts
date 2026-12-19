@@ -25,39 +25,12 @@ import { wiseRateCheckDraft } from "@/lib/fx-share";
 import { quoteWiseUserRate, saveWiseProvider } from "@/lib/wise-quote";
 import { enqueueScheduledReleaseSweep, pushScheduledRelease, resetFailedReleaseCommand } from "@/lib/jobs";
 import { getLaunchGate, saveReleaseAutomation } from "@/lib/launch-gate";
-import { confirmManualDeposit, readManualDepositInstructions, saveManualDepositInstructions } from "@/lib/funding-checkout";
+import { confirmManualDeposit } from "@/lib/funding-checkout";
 
 function flag(formData: FormData, name: string) {
   return formData.get(name) === "on";
 }
 
-export async function actionSaveManualDepositInstructions(formData: FormData) {
-  const session = await requireAdminAction("marketplace.manage");
-  await saveManualDepositInstructions(
-    readManualDepositInstructions({
-      bankName: String(formData.get("bankName") ?? ""),
-      accountName: String(formData.get("accountName") ?? ""),
-      routingNumber: String(formData.get("routingNumber") ?? ""),
-      accountNumber: String(formData.get("accountNumber") ?? ""),
-      checkPayableTo: String(formData.get("checkPayableTo") ?? ""),
-      checkMailingAddress: String(formData.get("checkMailingAddress") ?? ""),
-    }),
-  );
-  await prisma.auditLog
-    .create({
-      data: {
-        actor: session.email,
-        action: "funding.deposit.instructions",
-        objectType: "PlatformSetting",
-        objectId: "marketplace.manual_deposit",
-        after: { saved: true },
-      },
-    })
-    .catch(() => undefined);
-  revalidatePath("/admin/payment-settings");
-  revalidatePath("/payments/checkout");
-  redirect("/admin/payment-settings?section=providers&mktSaved=deposit");
-}
 
 export async function actionSaveDepositBands(formData: FormData) {
   const session = await requireAdminAction("marketplace.manage");
@@ -578,14 +551,19 @@ export async function actionActivateCatalogOption(formData: FormData) {
 export async function actionSetDealSwitch(formData: FormData) {
   const session = await requireAdminAction("marketplace.manage");
   const name = String(formData.get("name") ?? "");
-  const backs: Record<string, string> = { financial_reports: "/admin/contract-ledger", collab_os_v1: "/admin/plans" };
+  const backs: Record<string, string> = {
+    financial_reports: "/admin/contract-ledger",
+    collab_os_v1: "/admin/plans",
+    journey_funding: "/admin/payment-settings?section=deal-rules",
+  };
   const back = backs[name];
   if (!back) redirect("/admin?error=forbidden");
   const on = formData.get("on") === "on";
-  await setProductSwitch(name as "financial_reports" | "collab_os_v1", on);
+  await setProductSwitch(name as "financial_reports" | "collab_os_v1" | "journey_funding", on);
   await prisma.auditLog
     .create({ data: { actor: session.email, action: "product_switch.set", objectType: "ProductSwitch", objectId: name, after: { on } } })
     .catch(() => undefined);
   revalidatePath(back);
+  if (back.includes("section=deal-rules")) redirect(`${back}&mktSaved=deal_funding_switch`);
   redirect(`${back}?saved=${encodeURIComponent(name)}`);
 }

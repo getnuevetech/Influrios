@@ -127,7 +127,7 @@ export async function ProposalsList({ session }: { session: AdminSession }) {
             {records.length === 0 && !dbError ? (
               <tr>
                 <td colSpan={4} className="px-4 py-6 text-muted">
-                  No creator-to-creator proposals yet. Signed campaign agreements are on Deals.
+                  No creator-to-creator proposals yet. Signed campaign agreements are on the Agreements tab.
                 </td>
               </tr>
             ) : null}

@@ -21,9 +21,9 @@ export async function PaymentSwitchesPanel({
   return (
     <div id="payment-switches" className="mx-auto max-w-3xl scroll-mt-24 space-y-6">
       <div>
-        <h1 className="font-display text-3xl font-bold text-indigo">Payment and charge switches</h1>
+        <h2 className="font-display text-xl font-bold text-indigo">Payment and charge switches</h2>
         <p className="mt-2 text-sm text-muted">
-          Each switch turns one payment or charge on or off. Fee amounts stay on Fees & policies. Country routes stay
+          Each switch turns one payment or charge on or off. Fee amounts are set above on this tab. Each country&apos;s gateway is set
           on Country routes. Saving this form does not move money that is already with a provider.
         </p>
       </div>
@@ -69,7 +69,7 @@ export async function PaymentSwitchesPanel({
               {row.label}: {row.enabled ? "on" : "off"}
             </li>
           ))}
-          <li className="text-xs text-muted">Marketplace manage can change these switches.</li>
+          <li className="text-xs text-muted">Admins with Manage deal money can change these switches.</li>
         </ul>
       )}
     </div>

@@ -7,6 +7,7 @@ import { useAccountDialogBehavior } from "@/components/account-dialog";
 import {
   actionAddAccountNote,
   actionBulkAccountUpdate,
+  actionResetMemberTwoFactor,
   actionSaveMember,
   actionSendPasswordReset,
 } from "@/app/admin/accounts/actions";
@@ -230,6 +231,11 @@ export function AdminUserAccountsView({
       {flash.saved === "member" || flash.saved === "bulk" || flash.saved === "note" ? (
         <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
           Account changes saved.
+        </p>
+      ) : null}
+      {flash.saved === "2fa" ? (
+        <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+          Authenticator removed and the member signed out. They set it up again at their next sensitive step.
         </p>
       ) : null}
       {flash.saved?.startsWith("kyc-") ? (
@@ -818,6 +824,16 @@ function AccountDetailPanel({
                       <input type="hidden" name="section" value={section} />
                       <button type="submit" className="text-[13px] font-semibold text-violet">
                         Send password reset
+                      </button>
+                    </form>
+                  ) : null}
+                  {canEdit ? (
+                    <form action={actionResetMemberTwoFactor}>
+                      <input type="hidden" name="userId" value={row.id} />
+                      <input type="hidden" name="next" value={nextPath} />
+                      <input type="hidden" name="section" value={section} />
+                      <button type="submit" className="text-[13px] font-semibold text-violet" title="For a member who lost their authenticator app: they set it up again at their next sensitive step.">
+                        Reset sign-in code app
                       </button>
                     </form>
                   ) : null}

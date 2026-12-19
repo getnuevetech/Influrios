@@ -124,7 +124,7 @@ export default async function AdminCampaignPageList({ searchParams }: { searchPa
                         <p className="mt-1">
                           Fix it in{" "}
                           <Link href="/admin/ai" className="underline">
-                            Admin &gt; AI
+                            AI pipelines
                           </Link>
                           , then approve or send back this page here.
                         </p>

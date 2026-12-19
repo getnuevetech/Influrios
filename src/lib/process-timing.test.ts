@@ -30,7 +30,7 @@ describe("one default review window", () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("src/app/admin/marketplace/deal-settings.tsx", "utf8");
     assert.equal(page.includes('name="reviewWindowHours"'), false, "no per-country override: Country deal rules are gone");
-    assert.match(page, /Change it on Payment settings → Process clocks/);
+    assert.match(page, /Change it under Process clocks below/);
     const actions = readFileSync("src/app/admin/marketplace/actions.ts", "utf8");
     const save = actions.slice(actions.indexOf("export async function actionSaveMarketplaceSettings"));
     assert.equal(save.slice(0, save.indexOf("\n}\n")).includes("reviewWindowHours"), false);

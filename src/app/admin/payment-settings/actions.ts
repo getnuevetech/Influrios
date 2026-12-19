@@ -94,10 +94,10 @@ export async function actionSaveDeferredFunding(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the funding switches.";
-    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
+    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=routes&saved=funding-switches");
+  redirect("/admin/payment-settings?section=deal-rules&mktSaved=funding_paths");
 }
 
 function whole(formData: FormData, name: string) {
@@ -131,7 +131,7 @@ export async function actionSaveProcessTimings(formData: FormData) {
     reviewDeadlineLeadHours == null ||
     teamProposalLifeDays == null
   ) {
-    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent("Enter whole numbers for every process clock.")}`);
+    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent("Enter whole numbers for every process clock.")}`);
   }
   try {
     await saveProcessTimings(
@@ -152,11 +152,11 @@ export async function actionSaveProcessTimings(formData: FormData) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the process clocks.";
-    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
+    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
   revalidatePath("/admin/marketplace/settings");
-  redirect("/admin/payment-settings?section=routes&saved=process-timing");
+  redirect("/admin/payment-settings?section=deal-rules&mktSaved=process_clocks");
 }
 
 export async function actionRecordProviderTrace(formData: FormData) {

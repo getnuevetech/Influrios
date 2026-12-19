@@ -220,7 +220,7 @@ export async function HeldCancellationsPanel({ session }: { session: AdminSessio
         <p className="mt-3 text-sm text-muted">No held fundings available to cancel.</p>
       ) : canManage ? (
         <p className="mt-3 text-sm text-muted">
-          Held cancel / payment-risk needs Collab finance · High-risk plus password step-up.
+          Holding a cancellation or marking payment risk needs the High-risk collab finance permission and your password.
         </p>
       ) : null}
     </AdminCollapse>

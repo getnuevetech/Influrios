@@ -43,6 +43,8 @@ export type PricedPlanRow = {
   annualTax: string;
   annualTotal: string;
   note: string;
+  /** Pricing & policies sets this plan's default price (all other countries), or some countries' own prices. */
+  pricedOnPricing?: { monthly: boolean; yearly: boolean; countryCount: number };
   awaitingRule: boolean;
   features: PlanFeatureEditor[];
 };
@@ -298,6 +300,7 @@ function EditPlanForm({ plan: editingPlan, onSaved }: { plan: PricedPlanRow; onS
         priceLabel={editingPlan.priceLabel}
         stripePriceId={editingPlan.stripePriceId}
         annualStripePriceId={editingPlan.annualStripePriceId}
+        pricedOnPricing={editingPlan.pricedOnPricing}
       />
       <div className="flex flex-wrap items-center gap-4 text-sm font-semibold text-indigo sm:col-span-2">
         <label className="flex items-center gap-2">
@@ -340,7 +343,9 @@ function PlanPriceFields({
   annualStripePriceId = "",
   planCode = "new",
   errors = {},
+  pricedOnPricing,
 }: {
+  pricedOnPricing?: { monthly: boolean; yearly: boolean; countryCount: number };
   planCode?: string;
   errors?: Record<string, string>;
   monthlyDollars?: string;
@@ -352,8 +357,23 @@ function PlanPriceFields({
   return (
     <>
       <p className="text-sm font-normal text-muted sm:col-span-2">
-        Enter dollars. A stored value of 2500 cents opens here as 25.00. An annual amount can be saved before the annual Stripe price id. Public pricing can show that amount, and checkout stays unpublished until the annual Stripe price id is saved. Leave both blank to keep annual unpublished. The annual Stripe price id has to differ from the monthly Stripe price id. Existing subscribers stay on the price they already use.
+        Enter dollars. This is the plan&apos;s standard price, charged in every country until Payment settings → Pricing &amp; policies sets one. Leave the annual price blank for no yearly plan. Existing subscribers stay on the price they already use.
       </p>
+      {pricedOnPricing && (pricedOnPricing.monthly || pricedOnPricing.yearly || pricedOnPricing.countryCount > 0) ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-900 sm:col-span-2">
+          {pricedOnPricing.monthly || pricedOnPricing.yearly
+            ? `Pricing & policies sets the ${pricedOnPricing.monthly && pricedOnPricing.yearly ? "monthly and yearly" : pricedOnPricing.monthly ? "monthly" : "yearly"} price for all countries, so ${pricedOnPricing.monthly && pricedOnPricing.yearly ? "those fields are" : "that field is"} read only here. `
+            : ""}
+          {pricedOnPricing.countryCount > 0
+            ? `${pricedOnPricing.countryCount} ${pricedOnPricing.countryCount === 1 ? "country has its" : "countries have their"} own price there. `
+            : ""}
+          Change them on{" "}
+          <a href="/admin/payment-settings?section=tax" className="font-semibold underline">
+            Pricing &amp; policies
+          </a>
+          .
+        </p>
+      ) : null}
       <label className="text-sm font-semibold text-indigo">
         Monthly price (USD)
         <input
@@ -361,6 +381,7 @@ function PlanPriceFields({
           name="monthlyPrice"
           inputMode="decimal"
           defaultValue={monthlyDollars}
+          readOnly={pricedOnPricing?.monthly}
           placeholder="0.00"
           autoComplete="off"
           aria-invalid={errors.monthlyPrice ? true : undefined}
@@ -375,6 +396,7 @@ function PlanPriceFields({
           name="annualPrice"
           inputMode="decimal"
           defaultValue={annualDollars}
+          readOnly={pricedOnPricing?.yearly}
           placeholder="Leave blank for no yearly plan"
           autoComplete="off"
           aria-invalid={errors.annualPrice ? true : undefined}
@@ -385,11 +407,11 @@ function PlanPriceFields({
       <label className="text-sm font-semibold text-indigo">
         Price label
         <input name="priceLabel" defaultValue={priceLabel} placeholder="$49/mo" className={fieldClass} />
-        <span className="mt-1 block text-xs font-normal text-muted">Admin label only. Checkout uses the dollar amounts.</span>
+        <span className="mt-1 block text-xs font-normal text-muted">Admin label only. Checkout never reads it.</span>
       </label>
       <p className="text-xs text-muted sm:col-span-2">
-        Stripe prices are created automatically from these amounts when you save. A new amount creates a new Stripe price;
-        current subscribers keep their price until they change plan.
+        For countries paid through Stripe, Stripe prices are created automatically when you save. A new amount creates a new
+        Stripe price; current subscribers keep their price until they change plan.
         {stripePriceId || annualStripePriceId ? (
           <span className="mt-1 block font-mono text-[11px]">
             {stripePriceId ? `Monthly: ${stripePriceId}` : ""}

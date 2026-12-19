@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
 import { actionSaveMarketingSettings } from "@/app/admin/marketing/actions";
 import { hasPermission } from "@/lib/admin-auth";
@@ -64,6 +65,13 @@ export default async function AdminMarketingSettingsPage({ searchParams }: { sea
           </div>
           <div className="space-y-3">
             <h2 className="font-semibold text-indigo">Retention and AI limits</h2>
+            <p className="text-xs text-muted">
+              The AI model and how long its answers can be are set per route on{" "}
+              <Link href="/admin/ai" className="font-semibold text-violet hover:underline">
+                AI pipelines
+              </Link>
+              .
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               {INTAKE_SETTING_KEYS.map((key) => (
                 <label key={key} className="block text-sm font-semibold text-indigo">

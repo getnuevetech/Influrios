@@ -3,7 +3,7 @@ import { requireAdminPage } from "@/app/admin/guard";
 import { actionDeleteDemo, actionLoadDemoSeed, actionSaveDemo, actionSetDemoStatus } from "@/app/admin/marketing/demo-accounts/actions";
 import { hasPermission } from "@/lib/admin-auth";
 import { COUNTRIES, resolveCountry } from "@/lib/countries";
-import { demoImage, possibleCollaborations, type DemoProfile, type PossiblePartner } from "@/lib/marketing/demo";
+import { builtInDemoProfiles, demoImage, possibleCollaborations, type DemoProfile, type PossiblePartner } from "@/lib/marketing/demo";
 import { listDemoProfiles } from "@/lib/marketing/demo-store";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { SPECIALTY_TAXONOMY, formatFollowers, specialtyLabel } from "@/lib/seed-data";
@@ -169,6 +169,9 @@ export default async function AdminMarketingDemoAccountsPage({ searchParams }: {
     : null;
   const influencers = all.filter((row) => row.kind === "influencer" && row.status === "active").length;
   const businesses = all.filter((row) => row.kind === "business" && row.status === "active").length;
+  const builtIn = builtInDemoProfiles();
+  const builtInInfluencers = builtIn.filter((row) => row.kind === "influencer").length;
+  const builtInBusinesses = builtIn.filter((row) => row.kind === "business").length;
   return (
     <div className="max-w-6xl space-y-5">
       <div>
@@ -195,7 +198,7 @@ export default async function AdminMarketingDemoAccountsPage({ searchParams }: {
         <div className="flex flex-wrap gap-3">
           <form action={actionLoadDemoSeed}>
             <button type="submit" className="btn-primary">
-              Load built-in set (70 influencers, 46 businesses)
+              Load built-in set ({builtInInfluencers} influencers, {builtInBusinesses} businesses)
             </button>
           </form>
           <Link href="/admin/marketing/demo-accounts?add=1" className="btn-secondary">

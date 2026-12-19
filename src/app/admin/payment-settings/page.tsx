@@ -93,7 +93,7 @@ export default async function PaymentSettingsPage({
         <div>
           <h1 className="font-display text-3xl font-bold text-indigo">Payment settings</h1>
           <p className="mt-2 max-w-3xl text-sm text-muted">
-            Providers and connections, account roles, country routes, deal rules, and pricing &amp; policies (country prices, tax, fee rules and which deal types each country offers). Saving a form does not
+            Providers and connections, account roles, country routes, deal rules, pricing &amp; policies (country prices, tax, fee rules and which deal types each country offers) and discount codes. Saving a form does not
             start a charge or move money that is already with a provider.
           </p>
         </div>
