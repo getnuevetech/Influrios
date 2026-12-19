@@ -6,7 +6,6 @@ import {
   DepositBandsSection,
   ProviderSection,
   ReviewLimitsSection,
-  RevenueSharesSection,
   type DealSettingsParams,
 } from "@/app/admin/marketplace/deal-settings";
 
@@ -15,7 +14,7 @@ export async function DealRulesPanel({ session, params }: { session: AdminSessio
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <p className="max-w-3xl text-sm text-muted">
-        Review window, revisions, limits, kill fee, automatic milestone approval, revenue shares, attribution and each Live
+        Review window, revisions, limits, kill fee, automatic milestone approval, attribution and each Live
         country&apos;s deal rules. Saving here never moves money a provider is already holding. Releases and payouts are on
         Payouts &amp; releases.
       </p>
@@ -23,7 +22,6 @@ export async function DealRulesPanel({ session, params }: { session: AdminSessio
       <ReviewLimitsSection session={session} params={params} />
       <DepositBandsSection session={session} params={params} />
       <CountryDealRulesSection session={session} params={params} />
-      <RevenueSharesSection session={session} params={params} />
       <AttributionSection session={session} params={params} />
       <ProviderSection session={session} params={params} />
     </div>

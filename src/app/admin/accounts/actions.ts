@@ -269,39 +269,3 @@ export async function actionResetMemberTwoFactor(formData: FormData) {
   redirect(withQuery(base, { saved: "2fa", id }));
 }
 
-/**
- * Manual identity verification on Influencer accounts.
- * Writes Creator.identityVerified and upserts a document-KYC submission row so Admin → KYC stays in sync.
- */
-export async function actionSetInfluencerIdentityKyc(formData: FormData) {
-  const session = await requireAdminSession("accounts.edit");
-  const base = sectionPath(formData);
-  const userId = clean(formData.get("userId"), 80);
-  const creatorSlug = clean(formData.get("creatorSlug"), 80);
-  const decision = clean(formData.get("decision"), 20);
-  if (!userId || !creatorSlug || (decision !== "verified" && decision !== "rejected")) {
-    redirect(withQuery(base, { error: "member", id: userId || undefined }));
-  }
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    include: { creator: { select: { slug: true } } },
-  });
-  if (!user || user.role !== "CREATOR" || user.creator?.slug !== creatorSlug) {
-    redirect(withQuery(base, { error: "member", id: userId }));
-  }
-  try {
-    const { adminSetCreatorKyc } = await import("@/lib/kyc-document");
-    await adminSetCreatorKyc({ creatorSlug, decision });
-  } catch (error) {
-    // Say why (for example a missing verified country) instead of a generic error.
-    const message = error instanceof Error ? error.message : "member";
-    redirect(withQuery(base, { error: message, id: userId }));
-  }
-  await writeAudit({
-    actor: session.email,
-    action: `accounts.kyc_${decision}`,
-    objectId: userId,
-    after: { creatorSlug, decision },
-  });
-  redirect(withQuery(base, { saved: `kyc-${decision}`, id: userId }));
-}

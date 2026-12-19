@@ -8,11 +8,8 @@ import {
   enteredLegalReviewStatus,
   evaluatePrefundCapabilities,
   capabilityDateInputValue,
-  parseApprovedProviderIds,
   parseCapabilityDate,
-  providerApprovedByJurisdiction,
-  scheduleKindAllowedByJurisdiction,
-  serializeApprovedProviderIds,
+  scheduleKindAllowed,
   serviceLevelAllowedByJurisdiction,
   type JurisdictionCapabilities,
 } from "./jurisdiction-capabilities";
@@ -21,10 +18,8 @@ function caps(overrides: Partial<JurisdictionCapabilities> = {}): JurisdictionCa
   return {
     protectedPaymentsEnabled: true,
     escrowTermAllowed: false,
-    fullPrefundingEnabled: true,
     managedIntroductionEnabled: false,
     managedNegotiationEnabled: false,
-    approvedProviderIds: [],
     legalReviewStatus: "APPROVED",
     ...overrides,
   };
@@ -41,9 +36,6 @@ describe("jurisdiction capability parsing", () => {
     const chosen = enteredLegalReviewStatus("blocked");
     assert.equal(chosen.ok, true);
     if (chosen.ok) assert.equal(chosen.status, "BLOCKED");
-    assert.deepEqual(parseApprovedProviderIds('["primary","wise"]'), ["primary", "wise"]);
-    assert.deepEqual(parseApprovedProviderIds("primary, airwallex"), ["primary", "airwallex"]);
-    assert.equal(serializeApprovedProviderIds(["Primary", "primary", "wise"]), '["primary","wise"]');
     const end = parseCapabilityDate("2026-11-08");
     assert.equal(end?.toISOString(), "2026-11-08T00:00:00.000Z");
     assert.equal(parseCapabilityDate(""), null);
@@ -59,7 +51,6 @@ describe("jurisdiction capability parsing", () => {
       protectedPaymentsEnabled: true,
       escrowTermAllowed: false,
     });
-    assert.equal(row.fullPrefundingEnabled, true);
     assert.equal(row.legalReviewStatus, "PENDING");
     assert.equal(
       capabilitiesFromJurisdictionRow({
@@ -153,29 +144,21 @@ describe("managed-mode gates (Dev §24)", () => {
   });
 });
 
-describe("funding schedule + provider gates", () => {
-  it("allows only full prefunding", () => {
-    assert.equal(scheduleKindAllowedByJurisdiction(caps(), "once").ok, true);
-    assert.equal(scheduleKindAllowedByJurisdiction(caps({ fullPrefundingEnabled: false }), "once").ok, false);
-    assert.equal(scheduleKindAllowedByJurisdiction(caps(), "staged").ok, false);
-    assert.equal(scheduleKindAllowedByJurisdiction(caps(), "recurring").ok, false);
-  });
-
-  it("enforces approved provider list when non-empty", () => {
-    assert.equal(providerApprovedByJurisdiction(caps(), "primary").ok, true);
-    const gated = providerApprovedByJurisdiction(caps({ approvedProviderIds: ["airwallex"] }), "primary");
-    assert.equal(gated.ok, false);
-    assert.equal(
-      providerApprovedByJurisdiction(caps({ approvedProviderIds: ["airwallex"] }), "airwallex").ok,
-      true,
-    );
+describe("funding schedule", () => {
+  it("allows only full prefunding, with no per-country switch or provider list", () => {
+    assert.equal(scheduleKindAllowed("once").ok, true);
+    assert.equal(scheduleKindAllowed("staged").ok, false);
+    assert.equal(scheduleKindAllowed("recurring").ok, false);
+    const source = readFileSync("src/lib/jurisdiction-capabilities.ts", "utf8");
+    assert.equal(source.includes("approvedProviderIds"), false);
+    assert.equal(source.includes("fullPrefundingEnabled"), false);
   });
 });
 
 describe("evaluatePrefundCapabilities", () => {
   it("composes protected payments, legal review, service, schedule, and provider", () => {
     const ok = evaluatePrefundCapabilities({
-      caps: caps({ managedIntroductionEnabled: true, approvedProviderIds: ["primary"] }),
+      caps: caps({ managedIntroductionEnabled: true }),
       serviceLevel: "managed_intro",
       scheduleKind: "once",
       providerCode: "primary",

@@ -6,8 +6,6 @@ import {
   enteredLegalReviewStatus,
   evaluatePrefundCapabilities,
   parseCapabilityDate,
-  serializeApprovedProviderIds,
-  parseApprovedProviderIds,
 } from "@/lib/jurisdiction-capabilities";
 import { requireFundableServiceLevel } from "@/lib/matching-product-boundary";
 import { fundedWorkCanStart, resolveFundingMode } from "@/lib/funding-modes";
@@ -194,10 +192,8 @@ export async function ensureMarketplaceDefaults() {
       label: "United States",
       protectedPaymentsEnabled: true,
       escrowTermAllowed: false,
-      fullPrefundingEnabled: true,
       managedIntroductionEnabled: false,
       managedNegotiationEnabled: false,
-      approvedProviderIds: "[]",
       legalReviewStatus: "APPROVED",
       currency: "USD",
       minorDigits: 2,
@@ -208,10 +204,8 @@ export async function ensureMarketplaceDefaults() {
       label: "United Kingdom",
       protectedPaymentsEnabled: true,
       escrowTermAllowed: false,
-      fullPrefundingEnabled: true,
       managedIntroductionEnabled: false,
       managedNegotiationEnabled: false,
-      approvedProviderIds: "[]",
       legalReviewStatus: "APPROVED",
       currency: "GBP",
       minorDigits: 2,
@@ -222,10 +216,8 @@ export async function ensureMarketplaceDefaults() {
       label: "Nigeria",
       protectedPaymentsEnabled: true,
       escrowTermAllowed: false,
-      fullPrefundingEnabled: false,
       managedIntroductionEnabled: false,
       managedNegotiationEnabled: false,
-      approvedProviderIds: "[]",
       legalReviewStatus: "PENDING",
       currency: "NGN",
       minorDigits: 2,
@@ -386,10 +378,8 @@ export async function saveJurisdiction(input: {
   /** Deal money is always held by the country's gateway; defaults to on. */
   protectedPaymentsEnabled?: boolean;
   escrowTermAllowed: boolean;
-  fullPrefundingEnabled?: boolean;
   managedIntroductionEnabled?: boolean;
   managedNegotiationEnabled?: boolean;
-  approvedProviderIds?: string[] | string;
   legalReviewStatus?: string;
   capabilityNotes?: string;
   capabilitiesEffectiveFrom?: string | null;
@@ -418,7 +408,6 @@ export async function saveJurisdiction(input: {
   const review = enteredLegalReviewStatus(input.legalReviewStatus);
   if (!review.ok) throw new Error(review.error);
   const legalReviewStatus = review.status;
-  const approvedProviderIds = serializeApprovedProviderIds(parseApprovedProviderIds(input.approvedProviderIds));
   const capabilityNotes = String(input.capabilityNotes ?? "").trim().slice(0, 500);
   const capabilitiesEffectiveFrom = parseCapabilityDate(input.capabilitiesEffectiveFrom);
   const capabilitiesEffectiveTo = parseCapabilityDate(input.capabilitiesEffectiveTo);
@@ -444,10 +433,8 @@ export async function saveJurisdiction(input: {
     label,
     protectedPaymentsEnabled,
     escrowTermAllowed: input.escrowTermAllowed && protectedPaymentsEnabled,
-    fullPrefundingEnabled: Boolean(input.fullPrefundingEnabled),
     managedIntroductionEnabled: Boolean(input.managedIntroductionEnabled),
     managedNegotiationEnabled: Boolean(input.managedNegotiationEnabled),
-    approvedProviderIds,
     legalReviewStatus,
     capabilityNotes,
     capabilitiesEffectiveFrom,

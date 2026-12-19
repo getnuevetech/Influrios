@@ -91,17 +91,26 @@ export async function actionReviewDocumentKyc(formData: FormData) {
   redirect(`/admin/kyc?saved=${decision}`);
 }
 
-/** Mark a creator account KYC-complete (or rejected) without a pending submission. */
+/**
+ * Manual KYC on an influencer account: only where the country's gateway can't check identity, with a written
+ * reason, the legal name and date of birth checked, a clear sanctions screen and the admin password.
+ */
 export async function actionAdminSetCreatorKyc(formData: FormData) {
-  await requireAdminAction("kyc.review");
+  const session = await requireAdminAction("kyc.review");
   const decision = String(formData.get("decision") ?? "");
   if (decision !== "verified" && decision !== "rejected") {
     redirect("/admin/kyc?error=Choose%20verified%20or%20rejected.");
   }
   try {
+    const stepUp = await verifyAdminStepUp(session, String(formData.get("stepUpPassword") ?? ""));
+    if (!stepUp.ok) throw new Error(stepUp.error);
     await adminSetCreatorKyc({
       creatorSlug: String(formData.get("creatorSlug") ?? ""),
       decision,
+      actor: session.email,
+      reason: String(formData.get("reason") ?? ""),
+      legalName: String(formData.get("legalName") ?? ""),
+      dateOfBirth: String(formData.get("dateOfBirth") ?? ""),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update creator KYC.";

@@ -9,11 +9,8 @@ export type LegalReviewStatus = (typeof LEGAL_REVIEW_STATUSES)[number];
 export type JurisdictionCapabilities = {
   protectedPaymentsEnabled: boolean;
   escrowTermAllowed: boolean;
-  fullPrefundingEnabled: boolean;
   managedIntroductionEnabled: boolean;
   managedNegotiationEnabled: boolean;
-  /** Empty = any marketplace provider assigned on the jurisdiction row is fine. */
-  approvedProviderIds: string[];
   legalReviewStatus: LegalReviewStatus;
   capabilityNotes?: string;
   capabilitiesEffectiveFrom?: Date | string | null;
@@ -37,34 +34,6 @@ export function enteredLegalReviewStatus(value: string | null | undefined):
     return { ok: false, error: "Choose a legal review status." };
   }
   return { ok: true, status: raw as LegalReviewStatus };
-}
-
-export function parseApprovedProviderIds(raw: unknown): string[] {
-  if (Array.isArray(raw)) {
-    return raw.map((v) => String(v).trim().toLowerCase()).filter(Boolean);
-  }
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!trimmed) return [];
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (Array.isArray(parsed)) {
-        return parsed.map((v) => String(v).trim().toLowerCase()).filter(Boolean);
-      }
-    } catch {
-      // fall through to CSV
-    }
-    return trimmed
-      .split(/[,;\s]+/)
-      .map((v) => v.trim().toLowerCase())
-      .filter(Boolean);
-  }
-  return [];
-}
-
-export function serializeApprovedProviderIds(ids: string[]): string {
-  const cleaned = [...new Set(ids.map((v) => v.trim().toLowerCase()).filter(Boolean))];
-  return JSON.stringify(cleaned);
 }
 
 function toDate(value: Date | string | null | undefined): Date | null {
@@ -199,43 +168,14 @@ export function serviceLevelAllowedByJurisdiction(
   return { ok: true };
 }
 
-export function scheduleKindAllowedByJurisdiction(
-  caps: Pick<
-    JurisdictionCapabilities,
-    | "fullPrefundingEnabled"
-    | "legalReviewStatus"
-    | "capabilitiesEffectiveFrom"
-    | "capabilitiesEffectiveTo"
-  >,
-  kind: string,
-  asOf: Date = new Date(),
-): { ok: true } | { ok: false; error: string } {
-  const active = jurisdictionCapabilitiesActive(caps, asOf);
-  if (!active.ok) return active;
-  const schedule = (kind || "once").trim().toLowerCase() as ScheduleKindCapability | string;
-  if (schedule === "once" || schedule === "full") {
-    if (!caps.fullPrefundingEnabled) {
-      return { ok: false, error: "Full prefunding is not enabled for this jurisdiction." };
-    }
-    return { ok: true };
-  }
+/**
+ * Deals are funded in full up front: the only funding schedule. A country's gateway is chosen on Country routes,
+ * so nothing here checks which gateway holds the deal.
+ */
+export function scheduleKindAllowed(kind: string): { ok: true } | { ok: false; error: string } {
+  const schedule = (kind || "once").trim().toLowerCase();
+  if (schedule === "once" || schedule === "full") return { ok: true };
   return { ok: false, error: "Collaborations are funded in full up front. Staged and recurring funding are not offered." };
-}
-
-export function providerApprovedByJurisdiction(
-  caps: Pick<JurisdictionCapabilities, "approvedProviderIds">,
-  providerCode: string,
-): { ok: true } | { ok: false; error: string } {
-  const allowed = caps.approvedProviderIds ?? [];
-  if (allowed.length === 0) return { ok: true };
-  const code = providerCode.trim().toLowerCase();
-  if (!allowed.includes(code)) {
-    return {
-      ok: false,
-      error: `Provider ${providerCode} is not on the approved list for this jurisdiction.`,
-    };
-  }
-  return { ok: true };
 }
 
 /** UI helper — which service levels the jurisdiction currently offers. */
@@ -270,11 +210,9 @@ export function evaluatePrefundCapabilities(input: {
   if (!input.caps.protectedPaymentsEnabled) {
     return { ok: false, error: "Protected payments are off for this jurisdiction." };
   }
-  const provider = providerApprovedByJurisdiction(input.caps, input.providerCode);
-  if (!provider.ok) return provider;
   const service = serviceLevelAllowedByJurisdiction(input.caps, input.serviceLevel, asOf);
   if (!service.ok) return service;
-  const schedule = scheduleKindAllowedByJurisdiction(input.caps, input.scheduleKind, asOf);
+  const schedule = scheduleKindAllowed(input.scheduleKind);
   if (!schedule.ok) return schedule;
   return { ok: true };
 }
@@ -282,10 +220,8 @@ export function evaluatePrefundCapabilities(input: {
 export function capabilitiesFromJurisdictionRow(row: {
   protectedPaymentsEnabled: boolean;
   escrowTermAllowed: boolean;
-  fullPrefundingEnabled?: boolean | null;
   managedIntroductionEnabled?: boolean | null;
   managedNegotiationEnabled?: boolean | null;
-  approvedProviderIds?: string | null;
   legalReviewStatus?: string | null;
   capabilityNotes?: string | null;
   capabilitiesEffectiveFrom?: Date | null;
@@ -294,10 +230,8 @@ export function capabilitiesFromJurisdictionRow(row: {
   return {
     protectedPaymentsEnabled: Boolean(row.protectedPaymentsEnabled),
     escrowTermAllowed: Boolean(row.escrowTermAllowed),
-    fullPrefundingEnabled: row.fullPrefundingEnabled !== false,
     managedIntroductionEnabled: Boolean(row.managedIntroductionEnabled),
     managedNegotiationEnabled: Boolean(row.managedNegotiationEnabled),
-    approvedProviderIds: parseApprovedProviderIds(row.approvedProviderIds),
     legalReviewStatus: asLegalReviewStatus(row.legalReviewStatus),
     capabilityNotes: row.capabilityNotes ?? "",
     capabilitiesEffectiveFrom: row.capabilitiesEffectiveFrom ?? null,

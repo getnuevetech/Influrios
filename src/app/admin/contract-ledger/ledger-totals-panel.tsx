@@ -28,7 +28,7 @@ export async function LedgerTotalsPanel() {
         <h2 className="font-display text-lg font-bold text-indigo">Ledger totals</h2>
         <p className="mt-1 text-xs text-muted">
           These figures are what the provider is holding, released, or refunded. Fees are quoted separately by fee type.
-          Revenue shares are not cash.
+          Influencer split lines are not cash.
         </p>
         {totals.length === 0 ? <p className="mt-3 text-sm text-muted">No prefunds yet.</p> : null}
         <ul className="mt-3 space-y-2 text-sm text-indigo">
@@ -47,7 +47,7 @@ export async function LedgerTotalsPanel() {
         <section className="card-surface p-5">
           <h2 className="font-display text-lg font-bold text-indigo">Monthly ledger report</h2>
           <p className="mt-1 text-xs text-muted">
-            Amounts recorded in each month. Fees show as separate columns by fee type. Revenue shares are left out.
+            Amounts recorded in each month. Fees show as separate columns by fee type. Influencer split lines are left out.
           </p>
           {monthly.length === 0 ? <p className="mt-3 text-sm text-muted">No ledger rows yet.</p> : null}
           <ul className="mt-3 space-y-2 text-sm text-indigo">

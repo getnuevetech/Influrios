@@ -5,7 +5,6 @@ import {
   actionSaveMember,
   actionResetMemberTwoFactor,
   actionSendPasswordReset,
-  actionSetInfluencerIdentityKyc,
 } from "@/app/admin/accounts/actions";
 import { DEFAULT_SITE_CONFIG } from "@/lib/site-config";
 
@@ -278,38 +277,14 @@ export function AdminAccountSection({
                         <p className="mt-0.5 text-xs text-muted">
                           {user.kycSubmissionStatus
                             ? `Document/gateway submission: ${user.kycSubmissionStatus}`
-                            : "No document or gateway submission yet — manual verify still clears payout readiness."}{" "}
-                          Review uploads on{" "}
+                            : "No document or gateway submission yet."}{" "}
+                          Review uploads and decide on{" "}
                           <Link href="/admin/kyc" className="font-semibold text-violet hover:underline">
                             Admin → KYC
                           </Link>
                           .
                         </p>
                       </div>
-                      {canEdit ? (
-                        <form action={actionSetInfluencerIdentityKyc} className="flex flex-wrap items-end gap-2">
-                          <input type="hidden" name="userId" value={user.id} />
-                          <input type="hidden" name="creatorSlug" value={user.creatorSlug} />
-                          <input type="hidden" name="section" value={kind} />
-                          <label className="text-xs font-semibold text-muted">
-                            Decision
-                            <select
-                              name="decision"
-                              defaultValue="verified"
-                              className="mt-1 rounded-xl border border-border px-3 py-2 text-sm font-normal text-indigo"
-                            >
-                              <option value="verified">Mark verified</option>
-                              <option value="rejected">Mark rejected</option>
-                            </select>
-                          </label>
-                          <button
-                            type="submit"
-                            className="rounded-xl border border-[#E4EBFF] px-3 py-2 text-sm font-semibold text-indigo"
-                          >
-                            Update identity
-                          </button>
-                        </form>
-                      ) : null}
                     </div>
                   </div>
                 ) : null}

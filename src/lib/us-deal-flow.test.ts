@@ -71,7 +71,7 @@ describe("US signed deal: fund, hold, release to influencer and Operations", () 
     await prisma.collaborationJurisdiction.upsert({
       where: { code: "US" },
       update: { protectedPaymentsEnabled: true, legalReviewStatus: "APPROVED", currency: "USD", providerCode: "primary" },
-      create: { code: "US", label: "United States", protectedPaymentsEnabled: true, legalReviewStatus: "APPROVED", currency: "USD", providerCode: "primary", fullPrefundingEnabled: true },
+      create: { code: "US", label: "United States", protectedPaymentsEnabled: true, legalReviewStatus: "APPROVED", currency: "USD", providerCode: "primary" },
     });
     await prisma.integrationProvider.upsert({
       where: { kind_code: { kind: "marketplace", code: "primary" } },

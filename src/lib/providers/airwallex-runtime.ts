@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/db";
-import { parseApprovedProviderIds } from "@/lib/jurisdiction-capabilities";
 import type { PaymentProviderAdapter } from "@/lib/payment-provider-adapter";
 import { loadAirwallexConfig } from "@/lib/providers/airwallex-config";
 import {
@@ -7,7 +6,6 @@ import {
   createAirwallexIntroFeeIntent,
   getAirwallexFundingStatus,
   getAirwallexPayoutStatus,
-  jurisdictionAllowsAirwallexIntent,
   airwallexToken,
   parseAirwallexWebhook,
   reconcileAirwallexTransaction,
@@ -39,14 +37,12 @@ export async function openAirwallexFundingCollection(input: {
   if (!funding || funding.status !== "awaiting_provider") {
     return { ok: false, error: "This funding is not waiting for a provider. Nothing was charged." };
   }
-  const jurisdiction = await prisma.collaborationJurisdiction.findUnique({ where: { code: funding.jurisdictionCode } });
-  const allowed = jurisdictionAllowsAirwallexIntent(parseApprovedProviderIds(jurisdiction?.approvedProviderIds));
-  if (!allowed.ok) return allowed;
   const { openAirwallexDeposit } = await import("@/lib/providers/airwallex-money");
   return openAirwallexDeposit({ fundingId: input.fundingId, amountCents: input.amountCents, email: input.email });
 }
 
-export async function openIntroFeeCheckout(introId: string): Promise<
+/** Airwallex leg of the intro fee checkout; src/lib/intro-fee-checkout.ts picks the country's gateway. */
+export async function openAirwallexIntroFeeCheckout(introId: string): Promise<
   { ok: true; paymentId: string; url?: string } | { ok: false; error: string }
 > {
   const intro = await prisma.managedIntro.findUnique({ where: { id: introId } });
