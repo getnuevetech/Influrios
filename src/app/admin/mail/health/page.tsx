@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { MailTabs } from "@/app/admin/mail/mail-tabs";
 import { actionSaveEmailCategorySwitches } from "@/app/admin/mail/health/actions";
 import { actionRetryJob } from "@/app/admin/jobs/actions";
 import { requireAdminPage } from "@/app/admin/guard";
@@ -38,15 +38,10 @@ export default async function EmailHealthPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <Link href="/admin/mail" className="text-sm font-semibold text-violet hover:underline">
-          ← Email settings
-        </Link>
-        <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Email health</h1>
-        <p className="mt-2 text-sm text-muted">
-          SMTP, category switches, and paused templates. A category that is on sends the catalog. A category that is off keeps the older plain-text sender. Pausing an essential template stops that message.
-        </p>
-      </div>
+      <MailTabs active="health" />
+      <p className="text-sm text-muted">
+        SMTP, category switches, and paused templates. A category that is on sends the catalog. A category that is off keeps the older plain-text sender. Pausing an essential template stops that message.
+      </p>
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Category switches saved.</p> : null}
       {params.retried ? <p className="text-sm font-semibold text-emerald-700">Retry queued.</p> : null}
       <section className="rounded-2xl border border-border p-4 text-sm">

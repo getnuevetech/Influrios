@@ -83,3 +83,18 @@ describe("Trust & Disputes tabs", () => {
     assert.match(read("src/lib/jobs.ts"), /purgeLegacyDemoJsonFiles\(\)/);
   });
 });
+
+describe("One Email page", () => {
+  it("Connection, Templates and Health tabs; no channel switch, older drafts or SMS fields; support address on Support", () => {
+    for (const file of ["src/app/admin/mail/page.tsx", "src/app/admin/mail/templates/page.tsx", "src/app/admin/mail/health/page.tsx"]) {
+      assert.match(read(file), /<MailTabs active=/);
+    }
+    const connection = read("src/app/admin/mail/page.tsx");
+    for (const gone of ["Communication channels", "Older message drafts", "bodySms", "supportEmail"]) assert.equal(connection.includes(gone), false, gone);
+    const layout = read("src/app/admin/layout.tsx");
+    assert.equal(layout.includes('"/admin/mail/templates"'), false);
+    assert.equal(layout.includes('"/admin/mail/health"'), false);
+    assert.match(read("src/app/admin/support/page.tsx"), /name="supportEmail"/);
+    assert.equal(read("src/app/admin/mail/templates/page.tsx").includes("79 messages"), false);
+  });
+});

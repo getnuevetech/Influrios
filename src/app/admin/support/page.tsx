@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
+import { actionSaveSupportSettings } from "@/app/admin/mail/actions";
+import { hasPermission } from "@/lib/admin-auth";
+import { getSupportSettings } from "@/lib/support";
 import { listTicketsForStaff, ticketRef, ticketStatus, TICKET_STATUS_LABEL, TICKET_STATUSES } from "@/lib/support-tickets";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin · Support tickets" };
 
-type Props = { searchParams: Promise<{ status?: string; q?: string }> };
+type Props = { searchParams: Promise<{ status?: string; q?: string; saved?: string; error?: string }> };
 
 const ago = (date: Date) => {
   const minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60_000));
@@ -23,8 +26,10 @@ const TONE: Record<string, string> = {
 };
 
 export default async function AdminSupportPage({ searchParams }: Props) {
-  await requireAdminPage("support");
+  const session = await requireAdminPage("support");
+  const canEditContact = hasPermission(session, "support.reply");
   const params = await searchParams;
+  const support = await getSupportSettings().catch(() => ({ email: "" }));
   const status = params.status === "all" ? "all" : params.status ? ticketStatus(params.status) : "open";
   const { rows, countByStatus } = await listTicketsForStaff({ status, q: params.q });
   const total = Object.values(countByStatus).reduce((sum, n) => sum + (n ?? 0), 0);
@@ -40,13 +45,35 @@ export default async function AdminSupportPage({ searchParams }: Props) {
         <h1 className="font-display text-2xl font-bold text-indigo">Support tickets</h1>
         <p className="mt-1 text-sm text-muted">
           Requests from the support page. Replies are emailed to the member and shown on their ticket page. New tickets and member
-          replies notify the support address set under{" "}
-          <Link href="/admin/mail" className="font-semibold text-violet hover:underline">
-            Email → Support contact
-          </Link>
-          .
+          replies notify the support address below.
         </p>
       </div>
+      <section id="support-contact" className="rounded-2xl border border-[#E4EBFF] bg-white p-4">
+        <h2 className="font-display text-base font-bold text-indigo">Support contact</h2>
+        <p className="mt-1 text-xs text-muted">
+          Every email&apos;s &ldquo;contact support&rdquo; link opens /support. This address is emailed when a ticket is opened or a
+          member replies (active admins are emailed when it is blank), and it is shown on the support page.
+        </p>
+        {params.saved === "contact" ? <p className="mt-2 text-sm font-semibold text-emerald-700">Support contact saved.</p> : null}
+        {params.error ? <p className="mt-2 text-sm font-semibold text-rose-700">{params.error}</p> : null}
+        {canEditContact ? (
+          <form action={actionSaveSupportSettings} className="mt-2 flex flex-wrap items-end gap-3">
+            <label className="text-xs font-semibold text-muted">
+              Support email address
+              <input
+                name="supportEmail"
+                type="email"
+                defaultValue={support.email}
+                placeholder="support@your-domain"
+                className="mt-1 w-72 rounded-lg border border-border px-3 py-2 text-sm font-normal text-indigo"
+              />
+            </label>
+            <button type="submit" className="btn-primary w-fit text-sm">Save support contact</button>
+          </form>
+        ) : (
+          <p className="mt-2 text-sm text-muted">Support address: {support.email || "not set"}</p>
+        )}
+      </section>
       <div className="flex flex-wrap items-center gap-2">
         {tabs.map((tab) => (
           <Link
