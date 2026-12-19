@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
-import { addSpecialtySynonym, removeSpecialtySynonym, updateSpecialtyActive } from "@/lib/directory";
+import { addSpecialty, addSpecialtySynonym, removeSpecialtySynonym, renameSpecialty, updateSpecialtyActive } from "@/lib/directory";
 import { addDiscoveryFacet, setDiscoveryFacetActive } from "@/lib/discovery-facets";
 
 export async function actionToggleSpecialty(formData: FormData) {
@@ -72,4 +72,34 @@ export async function actionRemoveSynonym(formData: FormData) {
     redirect(`/admin/taxonomy?tab=synonyms&error=${encodeURIComponent(message)}`);
   }
   redirect("/admin/taxonomy?tab=synonyms&saved=1");
+}
+
+export async function actionAddSpecialty(formData: FormData) {
+  const session = await requireAdminAction("taxonomy.edit");
+  try {
+    await addSpecialty({
+      actor: session.email,
+      name: String(formData.get("name") ?? ""),
+      parentSlug: String(formData.get("parentSlug") ?? "").trim() || undefined,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not add specialty";
+    redirect(`/admin/taxonomy?tab=specialties&error=${encodeURIComponent(message)}`);
+  }
+  redirect("/admin/taxonomy?tab=specialties&saved=1");
+}
+
+export async function actionRenameSpecialty(formData: FormData) {
+  const session = await requireAdminAction("taxonomy.edit");
+  try {
+    await renameSpecialty({
+      actor: session.email,
+      slug: String(formData.get("slug") ?? ""),
+      name: String(formData.get("name") ?? ""),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not rename specialty";
+    redirect(`/admin/taxonomy?tab=specialties&error=${encodeURIComponent(message)}`);
+  }
+  redirect("/admin/taxonomy?tab=specialties&saved=1");
 }

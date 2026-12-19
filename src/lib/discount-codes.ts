@@ -4,6 +4,7 @@
  * redemption is consumed only after the provider confirms settlement.
  */
 import { SERVICE_LEVEL_LABELS, type ServiceLevel } from "@/lib/collaboration-fees";
+import { corridorCountryByCode } from "@/lib/corridor-countries";
 import { calculateCountryTax, collaborationCheckout, partialRefundTax, type CountryTaxRule } from "@/lib/country-tax";
 
 export const PRODUCT_CHARGES = ["subscription", "business_collaboration_fee", "influencer_collaboration_fee"] as const;
@@ -158,7 +159,7 @@ export function ineligibilityReason(offer: DiscountOffer, context: QuoteContext)
   if (context.countryCode.trim().toUpperCase() !== offer.countryCode) {
     return `This code is valid in ${countryName(offer.countryCode)}.`;
   }
-  if (context.currency.trim().toUpperCase() !== offer.currency) {
+  if (offer.kind === "fixed" && context.currency.trim().toUpperCase() !== offer.currency) {
     return `This code is valid for ${offer.currency}.`;
   }
   const status = offerStatus(offer, context.now);
@@ -799,6 +800,25 @@ export function reviseOffer(current: DiscountOffer, patch: Partial<DiscountOffer
   };
 }
 
+/** The currency deals in a country are usually written in, besides USD. */
+export function discountLocalCurrency(countryCode: string) {
+  return corridorCountryByCode(countryCode)?.currency ?? "USD";
+}
+
+/**
+ * Where a code's currency comes from, so nobody types one by hand:
+ * - plan subscriptions are priced on the Pricing table, which charges in USD everywhere, so their codes are USD;
+ * - a percentage code works in any currency (USD is stored and never checked);
+ * - a fixed collaboration-fee code is in USD or the country's own currency, the two a deal there can be written in.
+ */
+export function discountCurrency(input: { productCharge: ProductCharge; kind: DiscountKind; countryCode: string; requested?: string }): { ok: true; currency: string } | { ok: false; error: string } {
+  if (input.productCharge === "subscription" || input.kind === "percentage") return { ok: true, currency: "USD" };
+  const local = discountLocalCurrency(input.countryCode);
+  const requested = (input.requested ?? "").trim().toUpperCase() || "USD";
+  if (requested === "USD" || requested === local) return { ok: true, currency: requested };
+  return { ok: false, error: local === "USD" ? "Fixed amounts here are in USD." : `Fixed amounts here are in USD or ${local}.` };
+}
+
 export function parseOfferDraft(input: {
   code: string;
   productCharge: string;
@@ -827,10 +847,11 @@ export function parseOfferDraft(input: {
     return { ok: false, error: "Choose a percentage or a fixed amount." };
   }
   const kind = input.kind as DiscountKind;
-  const currency = input.currency.trim().toUpperCase();
-  if (!/^[A-Z]{3}$/.test(currency)) return { ok: false, error: "Fixed amounts require one currency." };
   const countryCode = input.countryCode.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(countryCode)) return { ok: false, error: "Choose a country." };
+  const picked = discountCurrency({ productCharge, kind, countryCode, requested: input.currency });
+  if (!picked.ok) return picked;
+  const currency = picked.currency;
   let percentBps: number | null = null;
   let fixedCents: number | null = null;
   if (kind === "percentage") {

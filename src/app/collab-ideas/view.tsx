@@ -7,7 +7,8 @@ import { ideaCards, IDEAS_PLATFORMS, type IdeaCard, type IdeasInput } from "@/li
 import { ideasResult, intakeForOwner, memberMatchesFor, type MemberMatch } from "@/lib/marketing/ideas-store";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { specialtyLabel } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { demoExamples } from "@/lib/marketing/examples";
 import { PairingCard } from "@/components/marketing/pairing-card";
@@ -510,6 +511,7 @@ export async function CollabIdeasView({ searchParams, landing }: { searchParams:
  * form section of landing pages made in Marketing > Landing pages.
  */
 export async function IdeasEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   return (
     <>
       <form action={actionFindIdeas} className="max-w-lg space-y-3 rounded-3xl bg-[#E9D5FF]/80 p-6 text-[#2A1240] shadow-2xl shadow-black/30 ring-1 ring-white/60 backdrop-blur-md [&_label]:text-[#3D1A5B]">
@@ -533,11 +535,11 @@ export async function IdeasEntryForm({ landing, params, error, ctaLabel }: { lan
           <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" defaultValue={one(params, "handle")} className={control} />
         </Field>
         <Field label="Specialty" icon="spark" htmlFor="ci-specialty">
-          <select id="ci-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
+          <select id="ci-specialty" name="specialty" required defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
             <option value="" disabled>
               Choose your specialty
             </option>
-            {SPECIALTY_TAXONOMY.map((row) => (
+            {specialtyCatalog.map((row) => (
               <option key={row.slug} value={row.slug}>
                 {row.name}
               </option>

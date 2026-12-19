@@ -61,12 +61,12 @@ export function brandNameFrom(website: string) {
 }
 
 /** Website or handle, industry, market and goal are required; budget, timing and city are optional. */
-export function parseBriefInput(raw: Record<string, unknown>): { ok: true; value: BriefInput } | { ok: false; message: string } {
+export function parseBriefInput(raw: Record<string, unknown>, knownSlugs?: readonly string[]): { ok: true; value: BriefInput } | { ok: false; message: string } {
   const website = String(raw.website ?? "").trim().slice(0, 200);
   const brandName = brandNameFrom(website);
   if (website.length < 3 || brandName.length < 2 || /\s/.test(website)) return { ok: false, message: "Enter your website or social handle, like yourbrand.com or @yourbrand." };
   const specialty = String(raw.specialty ?? "").trim();
-  if (!SPECIALTY_TAXONOMY.some((row) => row.slug === specialty)) return { ok: false, message: "Choose your industry." };
+  if (!(knownSlugs ? knownSlugs.includes(specialty) : SPECIALTY_TAXONOMY.some((row) => row.slug === specialty))) return { ok: false, message: "Choose your industry." };
   const country = resolveCountry(String(raw.country ?? ""));
   if (!country) return { ok: false, message: "Choose your business location." };
   const goal = String(raw.goal ?? "");

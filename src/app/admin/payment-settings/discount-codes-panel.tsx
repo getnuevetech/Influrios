@@ -27,7 +27,7 @@ export async function DiscountCodesPanel() {
       }));
     }));
   }
-  const countries = Country.getAllCountries().map((country) => ({ code: country.isoCode, name: country.name }));
+  const countries = Country.getAllCountries().map((country) => ({ code: country.isoCode, name: country.name, currency: (country.currency || "USD").trim().toUpperCase() }));
   return (
     <DiscountCodesClient
       offers={listed.offers}

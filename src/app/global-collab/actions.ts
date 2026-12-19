@@ -47,7 +47,7 @@ export async function actionExploreGlobal(formData: FormData) {
     specialty: formData.get("specialty"),
     language: formData.get("language"),
     format: formData.get("format"),
-  });
+  }, (await (await import("@/lib/specialty-catalog")).getSpecialtyCatalog()).map((row) => row.slug));
   if (!parsed.ok) back(page, { error: parsed.message });
   let id = "";
   try {

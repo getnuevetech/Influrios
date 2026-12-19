@@ -10,7 +10,8 @@ import { IDEAS_PLATFORMS } from "@/lib/marketing/ideas";
 import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { SPECIALTY_TAXONOMY, formatFollowers, specialtyLabel } from "@/lib/seed-data";
+import { formatFollowers, specialtyLabel } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 import { resolveCountry } from "@/lib/countries";
 import { photoPicker } from "@/lib/marketing/result-photos";
 import { whyBadges } from "@/lib/marketing/pairing-visual";
@@ -394,6 +395,7 @@ function BriefBand({ brief, place, current, done, title, line }: { brief: Brief;
 
 /** Step 2 (approved design): the campaign context, filters and the example shortlist. */
 async function FitView({ draft, params, landing }: { landing: LandingView; draft: Draft; params: Params }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   const brief = briefFor(draft);
   const filtered = one(params, "filter") === "1";
   let filters: FitFilters = filtered
@@ -466,7 +468,7 @@ async function FitView({ draft, params, landing }: { landing: LandingView; draft
               Specialty
               <select name="fs" defaultValue={filters.specialty} className={field}>
                 <option value="">Any specialty</option>
-                {SPECIALTY_TAXONOMY.map((row) => (
+                {specialtyCatalog.map((row) => (
                   <option key={row.slug} value={row.slug}>
                     {row.name}
                   </option>
@@ -890,6 +892,7 @@ export async function CampaignBriefView({ searchParams, landing }: { searchParam
  * form section of landing pages made in Marketing > Landing pages.
  */
 export async function BriefEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   return (
     <>
       <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
@@ -912,7 +915,7 @@ export async function BriefEntryForm({ landing, params, error, ctaLabel }: { lan
             <option value="" disabled>
               Select your industry
             </option>
-            {SPECIALTY_TAXONOMY.map((row) => (
+            {specialtyCatalog.map((row) => (
               <option key={row.slug} value={row.slug}>
                 {row.name}
               </option>

@@ -51,7 +51,7 @@ function text(formData: FormData, key: string, max = 80) {
 export async function actionBuildBrief(formData: FormData) {
   const page = await actionLandingPath("brief");
   await assertOpen(page);
-  const parsed = parseBriefInput(Object.fromEntries(["website", "specialty", "country", "city", "goal", "budget", "timing"].map((key) => [key, formData.get(key)])));
+  const parsed = parseBriefInput(Object.fromEntries(["website", "specialty", "country", "city", "goal", "budget", "timing"].map((key) => [key, formData.get(key)])), (await (await import("@/lib/specialty-catalog")).getSpecialtyCatalog()).map((row) => row.slug));
   if (!parsed.ok) back(page, { error: parsed.message });
   let id = "";
   try {

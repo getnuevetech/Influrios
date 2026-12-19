@@ -8,7 +8,8 @@ import { getIntakeSettings } from "@/lib/marketing/settings";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { allocateCardName, cardLinkFor, getGuestDraft } from "@/lib/marketing/store";
 import { daysLeft } from "@/lib/marketing/lifecycle";
-import { categoryImageFor, SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { categoryImageFor, specialtyLabel } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 import { resolveCountry } from "@/lib/countries";
 import { possibleCollaborations, POSSIBLE_COLLABORATIONS_LINE, POSSIBLE_COLLABORATIONS_TITLE, type MarketingVisitor } from "@/lib/marketing/demo";
 import { activeDemoProfiles, cardIdeasReport } from "@/lib/marketing/demo-store";
@@ -630,6 +631,7 @@ export async function CardEntryForm({ landing, params, error, ctaLabel }: { land
   const { marketingSocialNetworks } = await import("@/lib/social-connect");
   const networks = settings.socialConnectEnabled ? await marketingSocialNetworks().catch(() => []) : [];
   const showLocation = Boolean(startValue(params, landing, "city") || startValue(params, landing, "country"));
+  const specialtyCatalog = await getSpecialtyCatalog();
   return (
     <>
       <ErrorNote message={error} />
@@ -659,10 +661,10 @@ export async function CardEntryForm({ landing, params, error, ctaLabel }: { land
             name="specialty"
             required
             className={`${darkInput} [&>option]:text-[#1B1464]`}
-            defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
+            defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
           >
             <option value="" disabled>Choose your specialty</option>
-            {SPECIALTY_TAXONOMY.map((row) => (
+            {specialtyCatalog.map((row) => (
               <option key={row.slug} value={row.slug}>{row.name}</option>
             ))}
           </select>,

@@ -1,5 +1,7 @@
 import Link from "next/link";
 import {
+  actionAddSpecialty,
+  actionRenameSpecialty,
   actionAddDiscoveryFacet,
   actionAddSynonym,
   actionRemoveSynonym,
@@ -14,6 +16,8 @@ import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { getDirectory } from "@/lib/directory";
 import { COMMERCIAL_MODE, CONTENT_STYLE, listDiscoveryFacets } from "@/lib/discovery-facets";
 import { prisma } from "@/lib/db";
+import { getInfluencerIdentity } from "@/lib/landing-pages";
+import { actionSaveInfluencerIdentity } from "@/app/admin/landing/actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Taxonomy · Admin" };
@@ -21,10 +25,11 @@ export const metadata = { title: "Taxonomy · Admin" };
 type Props = { searchParams: Promise<{ saved?: string; error?: string; mktSaved?: string; mktError?: string; tab?: string }> };
 
 export default async function AdminTaxonomyPage({ searchParams }: Props) {
-  const session = await requireAnyAdminModule(["taxonomy", "search"]);
+  const session = await requireAnyAdminModule(["taxonomy", "search", "landing"]);
   const query = await searchParams;
   const canTaxonomy = canAccessModule(session, "taxonomy");
   const canSearch = canAccessModule(session, "search");
+  const canIdentity = canAccessModule(session, "landing");
   const tabs = [
     ...(canTaxonomy
       ? [
@@ -33,6 +38,7 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
           { id: "filters", label: "Discover filters" },
         ]
       : []),
+    ...(canIdentity ? [{ id: "identity", label: "Identity labels" }] : []),
     ...(canSearch ? [{ id: "search", label: "Search index" }] : []),
   ];
   const wanted = query.tab ?? (query.mktSaved || query.mktError ? "filters" : "specialties");
@@ -70,11 +76,7 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
         <strong>Role search note:</strong> Discover treats <em>creator</em>, <em>content creator</em>, and{" "}
         <em>influencer</em> as related platform-role queries (they do not filter by specialty). Specialty
         synonyms below are separate. Self-description labels (Content Creator as a designation) are managed
-        under{" "}
-        <Link href="/admin/influencer-identity" className="font-semibold text-violet">
-          Influencer identity
-        </Link>
-        .
+        on the Identity labels tab.
       </p>
       {query.saved && tab !== "search" ? (
         <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">Saved.</p>
@@ -97,6 +99,28 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
       </nav>
 
       {tab === "specialties" ? (
+      <>
+      <p className="mt-4 text-sm text-muted">
+        Renaming changes the name shown everywhere; the link name under it stays, so profiles and synonyms keep pointing at it.
+      </p>
+      {canEdit ? (
+        <form action={actionAddSpecialty} className="mt-3 flex flex-wrap items-end gap-2 rounded-2xl border border-[#E4EBFF] bg-white p-4">
+          <label className="text-xs font-semibold text-muted">
+            New specialty
+            <input name="name" required maxLength={60} placeholder="e.g. Pet care" className="mt-1 block w-56 rounded-lg border border-border px-3 py-2 text-sm text-indigo" />
+          </label>
+          <label className="text-xs font-semibold text-muted">
+            Under
+            <select name="parentSlug" defaultValue="" className="mt-1 block rounded-lg border border-border px-3 py-2 text-sm text-indigo">
+              <option value="">Top level</option>
+              {directory.taxonomy.map((parent) => (
+                <option key={parent.slug} value={parent.slug}>{parent.name}</option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="rounded-lg bg-violet px-3 py-2 text-sm font-bold text-white">Add</button>
+        </form>
+      ) : null}
       <div className="mt-6 overflow-hidden rounded-2xl border border-[#E4EBFF] bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-[#E4EBFF] text-xs uppercase tracking-wide text-muted">
@@ -109,7 +133,21 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
             {flat.map((row) => (
               <tr key={row.slug} className="border-b border-[#F0F3FA]">
                 <td className="px-4 py-3" style={{ paddingLeft: row.depth ? 32 : 16 }}>
-                  <div className="font-semibold text-indigo">{row.name}</div>
+                  {canEdit ? (
+                    <form action={actionRenameSpecialty} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="slug" value={row.slug} />
+                      <input
+                        name="name"
+                        defaultValue={row.name}
+                        aria-label={`Name of ${row.slug}`}
+                        maxLength={60}
+                        className="w-56 rounded-lg border border-border px-2 py-1 text-sm font-semibold text-indigo"
+                      />
+                      <button type="submit" className="text-xs font-bold text-violet hover:underline">Rename</button>
+                    </form>
+                  ) : (
+                    <div className="font-semibold text-indigo">{row.name}</div>
+                  )}
                   <div className="text-[11px] text-muted">{row.slug}</div>
                 </td>
                 <td className="px-4 py-3">
@@ -126,6 +164,7 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
           </tbody>
         </table>
       </div>
+      </>
       ) : null}
 
       {tab === "synonyms" ? (
@@ -210,6 +249,8 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
         </>
       ) : null}
 
+      {tab === "identity" && canIdentity ? <IdentityLabels canEdit={hasPermission(session, "landing.edit")} /> : null}
+
       {tab === "search" && canSearch ? <SearchIndexPanel session={session} params={{ saved: query.saved, error: query.error }} /> : null}
     </div>
   );
@@ -249,5 +290,34 @@ function FacetTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+async function IdentityLabels({ canEdit }: { canEdit: boolean }) {
+  const identity = await getInfluencerIdentity();
+  return (
+    <section className="mt-6">
+      <p className="text-sm text-muted">
+        The platform role stays <strong>Influencer</strong>. These options appear during claim and profile setup so an
+        influencer can describe themselves as Content Creator, Blogger and so on, without changing the role.
+      </p>
+      <form action={actionSaveInfluencerIdentity} className="mt-4 rounded-2xl border border-[#E4EBFF] bg-white p-5">
+        <label className="block text-xs font-bold text-indigo">
+          Self-description options (one per line)
+          <textarea
+            name="selfDescriptions"
+            rows={14}
+            defaultValue={identity.selfDescriptions.join("\n")}
+            disabled={!canEdit}
+            className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal"
+          />
+        </label>
+        {canEdit ? (
+          <button type="submit" className="btn-primary mt-4">
+            Save identity labels
+          </button>
+        ) : null}
+      </form>
+    </section>
   );
 }
