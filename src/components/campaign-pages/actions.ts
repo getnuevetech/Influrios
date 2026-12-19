@@ -219,7 +219,7 @@ export async function actionRequestCampaignImage(_prev: ImageRequestState, formD
   return { ok: true, assetId: result.assetId, at: Date.now() };
 }
 
-/** Buy one extra page: off to Stripe Checkout; the credit appears when Stripe confirms the payment. */
+/** Buy one extra page: off to the payment page of the buyer's country gateway; the credit appears when it confirms the payment. */
 export async function actionBuyCampaignPage(formData: FormData) {
   await requireSensitiveStepUp(); // Two-step verification (security review M8).
   const found = await currentOwner(formData.get("audience"));

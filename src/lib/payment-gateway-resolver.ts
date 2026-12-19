@@ -98,6 +98,15 @@ export async function resolveGatewayFor(input: {
 }): Promise<GatewayChoice> {
   const { loadGatewayFacts } = await import("@/lib/payment-flow-facts");
   const { corridorCountryByCode } = await import("@/lib/corridor-countries");
+  // Every payment goes through the gateway of the PAYER's country (person's rule, 19 Dec 2026). A profile may
+  // hold a country name ("Nigeria"); it resolves to its code. With no country there is no gateway to use.
+  const { resolveCountry } = await import("@/lib/countries");
+  const raw = (input.countryCode ?? "").trim();
+  const resolved = resolveCountry(raw)?.code ?? (/^[A-Za-z]{2}$/.test(raw) ? raw.toUpperCase() : null);
+  if (!resolved) {
+    return { ok: false, error: "Add your country to your profile before paying: payments go through your country's gateway. Nothing was charged.", skipped: [] };
+  }
+  input = { ...input, countryCode: resolved };
   const countryName = corridorCountryByCode(input.countryCode ?? "")?.name ?? (input.countryCode || "this country");
   // Money only moves in a Live launch country; the default gateway never serves the others by failover.
   const { moneyGateFor } = await import("@/lib/launch-countries");

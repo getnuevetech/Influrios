@@ -1460,6 +1460,9 @@ export async function runScheduledReleaseSweep(now = new Date(), onlyMilestoneId
     // Featured placement checkouts: confirm paid ones the webhook missed, close ones left unpaid.
     const { sweepFeaturedPayments } = await import("@/lib/featured-placement");
     await sweepFeaturedPayments(now).catch(() => undefined);
+    // Extra campaign page checkouts on the buyer's country gateway: same backup and clean-up.
+    const { sweepCampaignCreditPayments } = await import("@/lib/campaign-pages/purchase");
+    await sweepCampaignCreditPayments(now).catch(() => undefined);
     // Once a day (03:00 UTC hour): reconcile each gateway wallet against what Influrios recorded.
     if (now.getUTCHours() === 3) {
       const { runDailyGatewayReconciliation } = await import("@/lib/providers");

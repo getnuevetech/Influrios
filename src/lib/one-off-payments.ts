@@ -165,8 +165,8 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
       take,
     }),
     prisma.campaignPageCredit.findMany({
-      where: { checkoutSessionId: { not: null }, amountCents: { gt: 0 }, NOT: { status: "refunded" } },
-      select: { id: true, amountCents: true, extraCents: true, taxCents: true, currency: true, createdAt: true },
+      where: { checkoutSessionId: { not: null }, amountCents: { gt: 0 }, status: { notIn: ["refunded", "pending"] } },
+      select: { id: true, gateway: true, amountCents: true, extraCents: true, taxCents: true, currency: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take,
     }),
@@ -190,7 +190,7 @@ export async function oneOffFeesOwing(take = 200): Promise<OwingFee[]> {
     ...credits.map((row) => ({
       kind: "campaign_credit" as const,
       id: row.id,
-      gateway: "stripe",
+      gateway: row.gateway.toLowerCase(),
       amountCents: row.amountCents + row.extraCents,
       taxCents: row.taxCents,
       currency: row.currency.toUpperCase(),

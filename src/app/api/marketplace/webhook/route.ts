@@ -101,6 +101,10 @@ export async function POST(request: NextRequest) {
     const { applyGatewayFeaturedEvent } = await import("@/lib/featured-placement");
     const featured = await applyGatewayFeaturedEvent(body);
     if (featured.handled) return NextResponse.json({ ok: true, result: featured.result });
+    // Extra campaign page checkouts (merchant order camp_<id>): turned on once read back from the gateway.
+    const { applyGatewayCampaignCreditEvent } = await import("@/lib/campaign-pages/purchase");
+    const campaignCredit = await applyGatewayCampaignCreditEvent(body);
+    if (campaignCredit.handled) return NextResponse.json({ ok: true, result: campaignCredit.result });
     // Subscriptions: pay-link payments, Airwallex subscription changes and paid invoices.
     const { applyAirwallexSubscriptionEvent } = await import("@/lib/providers/airwallex-subscriptions");
     const subscription = await applyAirwallexSubscriptionEvent(body);

@@ -14,7 +14,7 @@ import { KORA_CURRENCY_BY_COUNTRY, koraRequest, type KoraEvent } from "@/lib/pro
 import { loadKoraConfig } from "@/lib/providers/kora-config";
 import type { KoraEventResult } from "@/lib/providers/kora-events";
 
-export const KORA_PURPOSES = ["funding", "subscription", "featured", "peer", "mentorship", "intro_fee"] as const;
+export const KORA_PURPOSES = ["funding", "subscription", "featured", "peer", "mentorship", "intro_fee", "campaign_credit"] as const;
 export type KoraPurpose = (typeof KORA_PURPOSES)[number];
 
 /** An open checkout is reused for this long before a fresh one is opened. */
@@ -244,6 +244,11 @@ async function applyToPurpose(row: ChargeRow, koraReference: string): Promise<{ 
       const intro = await prisma.managedIntro.findUnique({ where: { id: row.objectId }, select: { feeIntentRef: true } });
       if (!intro?.feeIntentRef) return { ok: false, error: "This intro fee has no quote." };
       const done = await applyIntroFeeFromWebhook({ intentRef: intro.feeIntentRef, paymentId: row.reference, eventId: `kora:${row.reference}` });
+      return done.ok ? { ok: true, result: done.duplicate ? "duplicate" : "paid" } : { ok: false, error: done.error };
+    }
+    case "campaign_credit": {
+      const { confirmPendingCampaignCredit } = await import("@/lib/campaign-pages/purchase");
+      const done = await confirmPendingCampaignCredit({ creditId: row.objectId, paymentRef: row.reference, amountCents: row.amountCents, currency: row.currency });
       return done.ok ? { ok: true, result: done.duplicate ? "duplicate" : "paid" } : { ok: false, error: done.error };
     }
     default:
