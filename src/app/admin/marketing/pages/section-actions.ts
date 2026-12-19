@@ -12,12 +12,10 @@ import {
   saveSectionWork,
   slugTaken,
   updateLandingPage,
-  startOwnSections,
 } from "@/lib/marketing/landing-pages";
 import { cleanSlug, normalizePresets, slugProblem } from "@/lib/marketing/landing-types";
-import { GUIDE_THEME, isThemeKey, normalizeSections, SECTION_META, type LandingSection, type ThemeKey } from "@/lib/marketing/sections";
+import { isThemeKey, normalizeSections, SECTION_META, type LandingSection, type ThemeKey } from "@/lib/marketing/sections";
 import { draftSectionsWithAi, queueSectionPhotos, SECTION_TARGET, type SectionsAiMode } from "@/lib/marketing/sections-ai";
-import { sectionsFromGuide } from "@/lib/marketing/sections-guide";
 import { prisma } from "@/lib/db";
 
 const LIST = "/admin/marketing/pages";
@@ -111,17 +109,6 @@ export async function actionSaveLandingSettings(formData: FormData) {
   );
   revalidatePath(LIST);
   go(here, { saved: "1" });
-}
-
-/** An older page gets its own sections, made from its current words and photos, and opens in the builder. */
-export async function actionUseOwnSections(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
-  const id = text(formData, "id", 40);
-  const page = await landingPageById(id);
-  if (!page) go(LIST, { error: "That page no longer exists." });
-  if (!page.sections.length) await startOwnSections(id, sectionsFromGuide(page.type, page.content), GUIDE_THEME[page.type], session.email);
-  revalidatePath(LIST);
-  go(`${LIST}/${id}`, { sections: "1" });
 }
 
 /** Makes queued AI photos right after the response; the sweep picks up any left. */

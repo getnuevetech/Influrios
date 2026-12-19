@@ -50,7 +50,6 @@ export function LandingContentFields({
   path,
   aiFields = [],
   pendingPhotos = [],
-  ownPage = false,
 }: {
   type: LandingPageKey;
   content: LandingContent;
@@ -59,8 +58,6 @@ export function LandingContentFields({
   aiFields?: string[];
   /** Admin-made pages: photos the AI is still making ("slide:0", "example:1"). */
   pendingPhotos?: string[];
-  /** A page made in Marketing > Landing pages (not one of the four built-in pages). */
-  ownPage?: boolean;
 }) {
   const current = type;
   const ai = (name: string) => (aiFields.includes(name) ? <AiMark /> : null);
@@ -257,9 +254,9 @@ export function LandingContentFields({
           <h2 className="font-semibold text-indigo">Form page</h2>
           <p className="text-xs text-muted">The page the intro button opens ({meta.path}?step=form).</p>
         </div>
-        {current === "brief" && !ownPage ? (
+        {current === "brief" ? (
           <>
-            {/* The built-in Business form keeps its own fixed heading; these are kept as saved. */}
+            {/* The Business form keeps its own fixed heading; these are kept as saved. */}
             <input type="hidden" name="headline" value={content.headline} />
             <input type="hidden" name="headlineAccent" value={content.headlineAccent} />
             <input type="hidden" name="subheading" value={content.subheading} />
@@ -290,14 +287,10 @@ export function LandingContentFields({
                 Button label {ai("ctaLabel")}
                 <input name="ctaLabel" defaultValue={content.ctaLabel} maxLength={40} required className={input} />
               </label>
-              {current === "brief" ? (
-                <input type="hidden" name="examplesTitle" value={content.examplesTitle} />
-              ) : (
-                <label className={label}>
-                  Example section title {ai("examplesTitle")}
-                  <input name="examplesTitle" defaultValue={content.examplesTitle} maxLength={60} required className={input} />
-                </label>
-              )}
+              <label className={label}>
+                Example section title {ai("examplesTitle")}
+                <input name="examplesTitle" defaultValue={content.examplesTitle} maxLength={60} required className={input} />
+              </label>
             </div>
           </>
         )}
@@ -368,9 +361,7 @@ export function LandingContentFields({
                   <>
                     <span className="hidden sm:block" />
                     <label className={label}>
-                      {ownPage
-                        ? "Example brief field for this photo (optional, e.g. tech). Every photo is shown in order; a tagged photo slides with a brief of that field."
-                        : "Example brief field for this photo (e.g. tech). Untagged photos are not shown; each brief uses its field photo instead."}
+                      Example brief field for this photo (e.g. tech). Untagged photos are not shown; each brief uses its field photo instead.
                       <input name={`slide${index}_tags`} defaultValue={slide?.tags.join(", ") ?? ""} placeholder="tech" className={input} />
                     </label>
                   </>

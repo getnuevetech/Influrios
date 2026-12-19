@@ -9,7 +9,7 @@ const input = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm fon
 const label = "block text-sm font-semibold text-indigo";
 
 /**
- * The editor of a landing page that has its own sections: the section builder, publishing a live page's
+ * The editor of an admin landing page (every one has its own sections): the section builder, publishing a live page's
  * changes, and the page's settings (name, address, search engine words, sign-up form and its starting choices).
  */
 export function SectionsArea({ page, canEdit, photosSince }: { page: LandingPageRow; canEdit: boolean; photosSince: string }) {

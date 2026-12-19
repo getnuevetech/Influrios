@@ -65,9 +65,10 @@ describe("landing page sections", () => {
     assert.equal(themeFor("plum").label, "Plum");
   });
 
-  it("a page with sections draws them for the landing and its form step, and the funnel's screens for the rest", () => {
+  it("every admin page draws its own sections for the landing and its form step, and the funnel's screens for the rest", () => {
     const route = readFileSync("src/app/lp/[slug]/page.tsx", "utf8");
-    assert.match(route, /if \(!page\.sections\.length\) return false;/);
+    assert.doesNotMatch(route, /page\.sections\.length/, "no fallback to the built-in page");
+    assert.match(route, /visibleSections\(chosen\)\.length \? chosen : \[newSection\("form"\)\]/);
     assert.match(route, /one\(params, "r"\) \|\| one\(params, "d"\) \|\| one\(params, "member"\)/);
     assert.match(route, /return !step \|\| step === "form";/);
     assert.match(route, /if \(!settings\[landingType\(page\.type\)!\.switchKey\]\) notFound\(\);/);
@@ -120,5 +121,43 @@ describe("landing page builder", () => {
     assert.match(form, /name="guide" value="blank"/);
     assert.match(form, /name="guide" value="ai"/);
     assert.match(form, /<select name="type"/);
+  });
+});
+
+describe("older pages move onto their own sections", () => {
+  const source = readFileSync("src/lib/marketing/landing-pages.ts", "utf8");
+
+  it("a page with no sections and no theme is shown with sections made from its own words and photos", async () => {
+    const { isOlderPage } = await import("./marketing/landing-pages");
+    assert.equal(isOlderPage({ sections: [], theme: "" }), true);
+    assert.equal(isOlderPage({ sections: [], theme: "teal" }), false, "a page whose sections were removed in the builder stays as it is");
+    assert.equal(isOlderPage({ sections: [newSection("hero")], theme: "" }), false);
+    assert.match(source, /sections: older \? sectionsFromGuide\(type\.key, content\)/);
+    assert.match(source, /theme: older \? GUIDE_THEME\[type\.key\]/);
+  });
+
+  it("the move is saved once, only while the page is still older, and audit-logged", () => {
+    const body = source.slice(source.indexOf("async function saveOlderPages"));
+    assert.match(body.slice(0, 900), /where: \{ id: page\.id, theme: "" \}/);
+    assert.match(body.slice(0, 900), /marketing_landing_page_sections_started/);
+    assert.match(source.slice(source.indexOf("export async function listLandingPages")).slice(0, 400), /saveOlderPages/);
+    assert.match(source.slice(source.indexOf("export async function landingPageById")).slice(0, 400), /saveOlderPages/);
+  });
+
+  it("every new page and every copy gets its own sections and theme", () => {
+    const create = source.slice(source.indexOf("export async function createLandingPage"));
+    assert.match(create.slice(0, 1200), /sectionsFromGuide\(input\.type/);
+    assert.match(create.slice(0, 1200), /theme: input\.theme \|\| GUIDE_THEME\[input\.type\]/);
+    const actions = readFileSync("src/app/admin/marketing/pages/landing-actions.ts", "utf8");
+    const duplicate = actions.slice(actions.indexOf("export async function actionDuplicateLandingPage"));
+    assert.match(duplicate.slice(0, 2000), /sections: source\.sections/);
+  });
+
+  it("the old template editor is gone from admin pages", () => {
+    const edit = readFileSync("src/app/admin/marketing/pages/[id]/page.tsx", "utf8");
+    assert.doesNotMatch(edit, /LandingContentFields|actionSaveLandingPage|Rebuild with its own sections/);
+    assert.match(edit, /<SectionsArea /);
+    const actions = readFileSync("src/app/admin/marketing/pages/landing-actions.ts", "utf8");
+    assert.doesNotMatch(actions, /actionSaveLandingPage|actionDraftLandingWithAi|actionNewLandingPhotos/);
   });
 });
