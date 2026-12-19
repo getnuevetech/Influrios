@@ -1,3 +1,4 @@
+import { ProposalRulesForm } from "@/app/admin/plans/proposal-rules";
 import { DealSwitchForm } from "@/app/admin/marketplace/deal-settings";
 import { PlansFeatures, type PlanFeatureEditor, type PricedPlanRow } from "@/app/admin/plans/plans-features";
 import { SubscriptionsShell } from "@/app/admin/subscriptions/shell";
@@ -132,6 +133,11 @@ export default async function AdminPlansPage({ searchParams }: Props) {
         plans={priced}
         copyFrom={plans.map((plan) => ({ code: plan.code, name: plan.name }))}
       />
+      {canAccessModule(session, "collaborations") ? (
+        <section className="mt-6">
+          <ProposalRulesForm canEdit={hasPermission(session, "collaborations.edit")} />
+        </section>
+      ) : null}
       <div className="mt-6">
         <DealSwitchForm
           name="collab_os_v1"

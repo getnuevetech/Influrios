@@ -65,13 +65,14 @@ describe("contract documents", () => {
     assert.match(signatureSendBlocked({ status: "sent" }) ?? "", /already sent/i);
     assert.match(signatureSendBlocked({ status: "signed" }) ?? "", /already signed/i);
     const admin = readFileSync("src/app/admin/contracts/actions.ts", "utf8");
-    const adminList = readFileSync("src/app/admin/contracts/page.tsx", "utf8");
+    // Every agreement, awaiting a signature or not, is listed on Deals.
+    const adminList = readFileSync("src/app/admin/deals/page.tsx", "utf8");
     const adminView = readFileSync("src/app/admin/contracts/[id]/page.tsx", "utf8");
     const business = readFileSync("src/app/collaboration/contracts/[id]/page.tsx", "utf8");
     const memberList = readFileSync("src/app/collaboration/contracts/page.tsx", "utf8");
     assert.match(admin, /hasPermission\(session, "contracts\.delete"\)/);
     assert.equal(business.includes("actionDeleteContractDocument"), false);
-    assert.match(adminList, /\/admin\/contracts\/\$\{document\.id\}/);
+    assert.match(adminList, /\/admin\/deals\/\$\{document\.id\}/);
     assert.equal(adminList.includes("href={`/collaboration/contracts/${document.id}`}"), false);
     assert.match(adminView, /contracts\.view/);
     assert.equal(adminView.includes("actionSign"), false);

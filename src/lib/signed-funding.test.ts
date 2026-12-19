@@ -263,7 +263,7 @@ describe("signed funding instruction", () => {
     assert.match(deleter, /status !== "draft"/);
     const adminContracts = readFileSync("src/app/admin/contracts/actions.ts", "utf8");
     assert.match(adminContracts, /voidContractDocument/);
-    const collab = readFileSync("src/app/admin/collaborations/page.tsx", "utf8");
+    const collab = readFileSync("src/app/admin/deals/proposals-list.tsx", "utf8");
     assert.match(collab, /\/admin\/deals\//);
     assert.equal(collab.includes("/collaboration/records/"), false);
     const detail = readFileSync("src/app/admin/marketplace/[fundingId]/page.tsx", "utf8");

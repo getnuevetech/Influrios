@@ -97,8 +97,7 @@ const SIDE_GROUPS: SideGroup[] = [
         anyModules: ["collaborations", "contracts", "marketplace", "payouts"],
         icon: "collab",
       },
-      { href: "/admin/contracts", label: "Contracts", module: "contracts", icon: "faq" },
-      { href: "/admin/collaborations", label: "Proposals", module: "collaborations", icon: "collab" },
+      { href: "/admin/contracts", label: "Contracts", anyModules: ["contracts", "signing"], icon: "faq" },
       {
         href: "/admin/marketplace-listings",
         label: "Opportunity board",
@@ -143,9 +142,8 @@ const SIDE_GROUPS: SideGroup[] = [
     name: "Settings & integrations",
     links: [
       { href: "/admin/ai", label: "AI pipelines", module: "ai", icon: "value" },
-      { href: "/admin/signing", label: "Document signing", module: "signing", icon: "faq" },
       { href: "/admin/social", label: "Social networks", module: "social", icon: "agency" },
-      { href: "/admin/legal", label: "Legal documents", module: "legal", icon: "faq" },
+      { href: "/admin/legal", label: "Legal", module: "legal", icon: "faq" },
       { href: "/admin/short-links", label: "Short links", module: "shortlinks", icon: "homepage" },
       { href: "/admin/referrals", label: "Referrals", module: "referrals", icon: "invites" },
       { href: "/admin/mail", label: "Email", module: "mail", icon: "invites" },

@@ -402,7 +402,7 @@ export async function loadAdminDashboard(session: {
       key: "collabs",
       label: "Active Collaborations",
       value: formatInt(activeCollabs),
-      href: "/admin/collaborations",
+      href: "/admin/deals?view=funding",
       tone: "violet",
       trend: pctChange(collabs30, collabsPrev),
       spark: sparkFromMonths((m) => m.collaborations),
