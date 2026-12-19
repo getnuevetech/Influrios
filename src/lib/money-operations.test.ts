@@ -63,3 +63,13 @@ describe("KYC page tabs", () => {
     assert.match(actions, /\/admin\/kyc\?tab=businesses&saved=business-/);
   });
 });
+
+describe("Managed matching absorbs Intelligence", () => {
+  it("tabs Queue, Intros, Opt-ins, Insights; Intelligence URL forwards", () => {
+    const page = read("src/app/admin/matching/page.tsx");
+    for (const label of ["Queue", "Intros", "Opt-ins", "Insights"]) assert.match(page, new RegExp(`label: "${label}"`));
+    assert.match(page, /<IntelligenceInsights/);
+    assert.match(read("src/app/admin/intelligence/page.tsx"), /redirect\(`\/admin\/matching\?tab=insights/);
+    assert.equal(read("src/app/admin/layout.tsx").includes('href: "/admin/intelligence"'), false);
+  });
+});

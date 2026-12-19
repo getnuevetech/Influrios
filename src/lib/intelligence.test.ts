@@ -189,16 +189,18 @@ describe("niche counts", () => {
     assert.equal(relationshipSignalNote(undefined), "");
     const lib = readFileSync("src/lib/intelligence.ts", "utf8");
     const page = readFileSync("src/app/business/intelligence/page.tsx", "utf8");
-    const admin = readFileSync("src/app/admin/intelligence/page.tsx", "utf8");
+    // The admin intro list was a copy of Managed matching → Intros and is gone from Insights.
+    const admin = readFileSync("src/app/admin/intelligence/insights.tsx", "utf8");
     assert.equal(lib.includes('|| "Managed introduction"'), false);
     assert.match(page, /sig\.note \?/);
-    assert.match(admin, /s\.note \?/);
+    assert.equal(admin.includes("Managed introductions</h2>"), false);
   });
 
   it("does not describe niche rows as synthetic demand or scored fits", () => {
     const lib = readFileSync("src/lib/intelligence.ts", "utf8");
     const page = readFileSync("src/app/business/intelligence/page.tsx", "utf8");
-    const admin = readFileSync("src/app/admin/intelligence/page.tsx", "utf8");
+    // The admin intro list was a copy of Managed matching → Intros and is gone from Insights.
+    const admin = readFileSync("src/app/admin/intelligence/insights.tsx", "utf8");
     assert.equal(lib.includes("growthPct"), false);
     assert.equal(lib.includes("demandIndex"), false);
     assert.equal(lib.includes("Cap for demo"), false);

@@ -11,6 +11,6 @@ export async function actionSaveIntelligenceNotes(formData: FormData) {
     notes: String(formData.get("notes") ?? ""),
     watchedSpecialties: formData.getAll("watched").map(String),
   });
-  revalidatePath("/admin/intelligence");
-  redirect("/admin/intelligence?saved=1");
+  revalidatePath("/admin/matching");
+  redirect("/admin/matching?tab=insights&saved=1");
 }

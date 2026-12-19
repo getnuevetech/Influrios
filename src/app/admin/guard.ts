@@ -11,7 +11,7 @@ const MODULE_PATH: Record<AdminModule, string> = {
   banners: "/admin/banners",
   cards: "/admin/cards",
   matching: "/admin/matching",
-  intelligence: "/admin/intelligence",
+  intelligence: "/admin/matching?tab=insights",
   billing: "/admin/billing",
   plans: "/admin/plans",
   taxonomy: "/admin/taxonomy",

@@ -10,8 +10,9 @@ import {
   actionSetManagedPromotion,
   actionSetOptIn,
 } from "@/app/admin/matching/actions";
-import { requireAdminPage } from "@/app/admin/guard";
-import { hasPermission } from "@/lib/admin-auth";
+import { requireAnyAdminModule } from "@/app/admin/guard";
+import { IntelligenceInsights } from "@/app/admin/intelligence/insights";
+import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import {
   getManagedMatching,
   getManagedPromotionEnabled,
@@ -39,6 +40,8 @@ type Props = {
     error?: string;
     mktSaved?: string;
     mktError?: string;
+    tab?: string;
+    saved?: string;
   }>;
 };
 
@@ -53,11 +56,39 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export default async function AdminMatchingPage({ searchParams }: Props) {
-  const session = await requireAdminPage("matching");
+  const session = await requireAnyAdminModule(["matching", "intelligence"]);
+  const canMatching = canAccessModule(session, "matching");
+  const canInsights = canAccessModule(session, "intelligence");
   const canCreateIntros = hasPermission(session, "matching.create_intros");
   const canAdvanceIntros = hasPermission(session, "matching.advance_intros");
   const canManageOptins = hasPermission(session, "matching.manage_optins");
   const params = await searchParams;
+  const tabs = [
+    ...(canMatching
+      ? [
+          { id: "queue", label: "Queue" },
+          { id: "intros", label: "Intros" },
+          { id: "optins", label: "Opt-ins" },
+        ]
+      : []),
+    ...(canInsights ? [{ id: "insights", label: "Insights" }] : []),
+  ];
+  // After a save, land on the tab that holds the form.
+  const inferred = params.advanced || params.feeQuoted || params.feeOpened || params.mktSaved || params.mktError
+    ? "intros"
+    : params.optin
+      ? "optins"
+      : "queue";
+  const wanted = params.tab ?? inferred;
+  const tab = tabs.some((t) => t.id === wanted) ? wanted : tabs[0]?.id ?? "queue";
+  if (!canMatching) {
+    return (
+      <div className="mx-auto max-w-[90rem] space-y-8 px-4 py-10 sm:px-6">
+        <h1 className="font-display text-3xl font-bold text-indigo">Managed matching</h1>
+        <IntelligenceInsights session={session} saved={Boolean(params.saved)} />
+      </div>
+    );
+  }
   let store;
   let queue;
   let promotionOn = false;
@@ -137,7 +168,21 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
           {params.flag ? " · managed promotion updated" : ""}.
         </div>
       ) : null}
+      <nav className="flex flex-wrap gap-2" aria-label="Managed matching tabs">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={`/admin/matching?tab=${t.id}`}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-indigo text-white" : "border border-[#E4EBFF] bg-white text-indigo"}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
 
+      {tab === "queue" ? (
+        <>
       {canManageOptins ? (
         <section className="card-surface p-6">
           <h2 className="font-display text-xl font-bold text-indigo">Managed promotion</h2>
@@ -288,7 +333,11 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
           </form>
         </section>
       ) : null}
+        </>
+      ) : null}
 
+      {tab === "intros" ? (
+        <>
       {/* Intro pipeline */}
       <section className="card-surface p-6">
         <h2 className="font-display text-xl font-bold text-indigo">Intro pipeline</h2>
@@ -431,8 +480,16 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
           })}
         </ul>
       </section>
+      {/* Attribution (moved from Deal rules): who brought a deal in, and how long that claim lasts. */}
+      <div className="space-y-3">
+        <DealSettingsNotice params={{ mktSaved: params.mktSaved, mktError: params.mktError }} />
+        <AttributionSection session={session} params={{ mktSaved: params.mktSaved, mktError: params.mktError }} />
+      </div>
+        </>
+      ) : null}
 
       {/* Influencer opt-in targeting */}
+      {tab === "optins" ? (
       <section className="card-surface p-6">
         <h2 className="font-display text-xl font-bold text-indigo">Influencer opt-in targeting</h2>
         <p className="mt-1 text-sm text-muted">
@@ -505,11 +562,9 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
           })}
         </div>
       </section>
-      {/* Attribution (moved from Deal rules): who brought a deal in, and how long that claim lasts. */}
-      <div className="space-y-3">
-        <DealSettingsNotice params={{ mktSaved: params.mktSaved, mktError: params.mktError }} />
-        <AttributionSection session={session} params={{ mktSaved: params.mktSaved, mktError: params.mktError }} />
-      </div>
+      ) : null}
+
+      {tab === "insights" && canInsights ? <IntelligenceInsights session={session} saved={Boolean(params.saved)} /> : null}
     </div>
   );
 }
