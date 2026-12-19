@@ -463,10 +463,12 @@ export async function requestMentorship(input: {
   // rate, else that country's Others rate, else none) and the passed-on fee of the country's gateway.
   let price: Extract<Awaited<ReturnType<typeof import("@/lib/one-off-payments").oneOffPrice>>, { ok: true }> | null = null;
   let linesText = "";
+  // The mentee pays, so their country sets both the price and the gateway that takes it.
+  const { userPayerCountry } = await import("@/lib/payer-country");
+  const { resolveCountry } = await import("@/lib/countries");
+  const country = paid ? (await userPayerCountry(mentee?.userId ?? input.userId)) || (resolveCountry(mentee?.locationCountry ?? "")?.code ?? "") : "";
   if (paid) {
     const { oneOffPrice, priceLinesText } = await import("@/lib/one-off-payments");
-    const { buyerTaxCountry } = await import("@/lib/tax-settings");
-    const country = await buyerTaxCountry(mentee?.userId ?? input.userId).catch(() => "");
     const quoted = await oneOffPrice({ kind: "mentorship", countryCode: country, productPriceCents: MENTORSHIP_SESSION_CENTS });
     if (!quoted.ok) return { ok: false as const, error: quoted.error };
     price = quoted;
@@ -488,14 +490,13 @@ export async function requestMentorship(input: {
     },
   });
   if (!paid) return { ok: true as const, request: row, usesCollaborationHolding: false as const, checkoutUrl: null };
-  const { resolveCountry } = await import("@/lib/countries");
   const opened = await openPaidMentorshipCheckout({
     requestId: row.id,
     amountCents: price?.totalCents ?? 0,
     linesText,
     customerEmail: input.customerEmail,
     userId: input.userId,
-    countryCode: mentee?.locationCountry ? resolveCountry(mentee.locationCountry)?.code ?? null : null,
+    countryCode: country || null,
   });
   if (!opened.ok) {
     await prisma.mentorshipRequest.delete({ where: { id: row.id } }).catch(() => undefined);

@@ -1382,14 +1382,18 @@ export async function openOrderCheckout(gateway: string, input: {
     return openAirwallexOrderCheckout(input);
   }
   if (family === "kora") {
-    const placementId = input.metadata.placementId ?? "";
-    if (input.metadata.purpose !== "featured_placement" || !placementId) {
-      return { ok: false, error: "Kora can't take this payment yet. Nothing was charged." };
-    }
+    // Kora keeps its own charge row per order, so it knows which of our orders a payment is for.
+    const target =
+      input.metadata.purpose === "featured_placement" && input.metadata.placementId
+        ? { purpose: "featured" as const, objectId: input.metadata.placementId }
+        : input.metadata.purpose === "campaign_page_credit" && input.metadata.creditId
+          ? { purpose: "campaign_credit" as const, objectId: input.metadata.creditId }
+          : null;
+    if (!target) return { ok: false, error: "Kora can't take this payment yet. Nothing was charged." };
     const { openKoraCheckout } = await import("@/lib/providers/kora-checkout");
     const opened = await openKoraCheckout({
-      purpose: "featured",
-      objectId: placementId,
+      purpose: target.purpose,
+      objectId: target.objectId,
       userId: input.metadata.userId,
       amountCents: input.amountCents,
       currency: input.currency,

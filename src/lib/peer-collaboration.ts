@@ -386,7 +386,10 @@ export async function signAndPay(input: { userId: string; email: string; id: str
     await maybeStart(row.id);
     return { ok: true as const, paid: true };
   }
-  const opened = await openPeerCheckout({ peerId: row.id, memberId: member.id, amountCents: total, title: row.title, email: input.email, userId: input.userId, countryCode: row.jurisdiction });
+  // The member pays, so the gateway of the member's own country takes it (not the collaboration's country).
+  const { userPayerCountry } = await import("@/lib/payer-country");
+  const payerCountry = await userPayerCountry(input.userId);
+  const opened = await openPeerCheckout({ peerId: row.id, memberId: member.id, amountCents: total, title: row.title, email: input.email, userId: input.userId, countryCode: payerCountry || null });
   if (!opened.ok) return opened;
   await prisma.peerCollaborationMember.update({ where: { id: member.id }, data: { gateway: opened.gateway, paymentRef: opened.reference } });
   return { ok: true as const, paid: false, url: opened.url };

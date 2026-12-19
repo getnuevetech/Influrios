@@ -16,7 +16,7 @@ import { EMPTY_CONTENT } from "@/lib/campaign-pages/content";
 import { ownerImageFrom } from "@/lib/campaign-pages/public";
 import { listOwnerAssets, assetUrl } from "@/lib/campaign-pages/media";
 import { assetsInUse } from "@/lib/campaign-pages/retention";
-import { extraPageBuyerPrice, extraPageOffer } from "@/lib/campaign-pages/purchase";
+import { confirmCampaignCreditCheckoutsFor, extraPageBuyerPrice, extraPageOffer } from "@/lib/campaign-pages/purchase";
 import { PriceNotes } from "@/components/price-notes";
 import { getWording } from "@/lib/wording/store";
 import { campaignAnalytics, campaignShortUrl, listPlacements, MAX_PLACEMENTS, PLACEMENT_SOURCES, sourceLabel, type AnalyticsRow } from "@/lib/campaign-pages/tracking";
@@ -117,6 +117,8 @@ export async function CampaignListScreen({
       </Shell>
     );
   }
+  // Back from the payment page: confirm the pending extra page with its gateway before counting slots.
+  if (searchParams.notice === "bought") await confirmCampaignCreditCheckoutsFor(owner.key).catch(() => undefined);
   const usage = await campaignUsage(owner);
   const planName = planLabel(owner.planCode) || owner.planCode;
   const planNote = audience === "business" ? `Your workspace's ${planName} plan sets this limit.` : `Your ${planName} plan sets this limit.`;

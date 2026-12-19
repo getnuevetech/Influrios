@@ -1,36 +1,13 @@
 import { prisma } from "@/lib/db";
-import { countryFromLocationString } from "@/lib/countries";
-import { memberBillingCountry } from "@/lib/tax-settings";
+import { buyerTaxCountry } from "@/lib/tax-settings";
 
 /**
- * The country whose gateway takes a payment is the PAYER's country (person's rule, 19 Dec 2026):
- * an influencer's profile location, else their verified country; a business's company geography, else its
- * verified country. Empty when the payer has no country yet.
+ * The country whose gateway takes a payment is the PAYER's country (person's rule, 19 Dec 2026): an
+ * influencer's profile country, else a business's company country or verified country. The same country sets
+ * the price and tax (Pricing table), so price and gateway never disagree. Empty when the payer has none.
  */
 export async function userPayerCountry(userId: string | null | undefined): Promise<string> {
-  const id = (userId ?? "").trim();
-  if (!id) return "";
-  const user = await prisma.user
-    .findUnique({
-      where: { id },
-      select: {
-        business: { select: { geography: true, verifiedCountryCode: true } },
-        creator: { select: { locationCountry: true } },
-      },
-    })
-    .catch(() => null);
-  if (!user) return "";
-  const business = user.business;
-  if (business) {
-    const code = memberBillingCountry({ location: business.geography, verifiedCountryCode: business.verifiedCountryCode });
-    if (code) return code;
-  }
-  const creator = user.creator;
-  if (creator) {
-    // locationCountry holds a code or a country name ("Nigeria"); both resolve to the code.
-    return countryFromLocationString(creator.locationCountry)?.code ?? "";
-  }
-  return "";
+  return buyerTaxCountry(userId).catch(() => "");
 }
 
 /** A business workspace pays from its owner's company country. */

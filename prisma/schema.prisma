@@ -3745,10 +3745,12 @@ model CampaignPageCredit {
   creatorUser       User?              @relation("CampaignCreditCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
   workspaceId       String?
   workspace         BusinessWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  /// available | held | spent | refunded
+  /// available | held | spent | refunded, or pending while the buyer's gateway has not confirmed the payment.
   status            String             @default("available")
-  /// Stripe Checkout session; one credit per payment.
+  /// The payment's reference on that gateway (Stripe Checkout session, Kora reference, Airwallex session); one credit per payment.
   checkoutSessionId String?            @unique
+  /// The gateway of the buyer's country that took the payment.
+  gateway           String             @default("stripe")
   amountCents       Int                @default(0)
   /// Tax added on top of amountCents by the buyer's country rate (0 when that country has no rate).
   taxCents          Int                @default(0)

@@ -290,12 +290,12 @@ export async function startFeaturedPurchase(input: {
   const successUrl = `${input.returnUrl}?featured=paid`;
   let opened: Opened;
   if (input.open) {
-    opened = await input.open({ id: row.id, amountCents: totalCents, title, successUrl, backUrl: input.returnUrl, countryCode: creator.locationCountry });
+    opened = await input.open({ id: row.id, amountCents: totalCents, title, successUrl, backUrl: input.returnUrl, countryCode: taxCountry || null });
   } else {
     const { recordBlockedPayment, resolveGatewayFor } = await import("@/lib/payment-gateway-resolver");
-    const choice = await resolveGatewayFor({ countryCode: creator.locationCountry, flow: "ONE_OFF" });
+    const choice = await resolveGatewayFor({ countryCode: taxCountry || null, flow: "ONE_OFF" });
     if (!choice.ok) {
-      await recordBlockedPayment({ countryCode: creator.locationCountry, flow: "ONE_OFF", error: choice.error, reference: `featured_${row.id}` });
+      await recordBlockedPayment({ countryCode: taxCountry || null, flow: "ONE_OFF", error: choice.error, reference: `featured_${row.id}` });
       opened = { ok: false, error: choice.error };
     } else {
       const { openOrderCheckout } = await import("@/lib/providers");
@@ -308,7 +308,7 @@ export async function startFeaturedPurchase(input: {
         email: input.email,
         successUrl,
         backUrl: `${input.returnUrl}?featuredError=${encodeURIComponent("Payment was cancelled. Nothing was charged.")}`,
-        countryCode: creator.locationCountry,
+        countryCode: taxCountry || null,
       });
     }
   }
