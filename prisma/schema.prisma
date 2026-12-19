@@ -2022,7 +2022,6 @@ model MarketplaceSettings {
   repeatMinGrossCents        Int      @default(0)
   sourcesSeeded              Boolean  @default(false)
   fxSeeded                   Boolean  @default(false)
-  sharesSeeded               Boolean  @default(false)
   maxRevisions               Int      @default(2)
   maxEvidence                Int      @default(5)
   maxGrossCents              Int      @default(0)
@@ -2120,14 +2119,10 @@ model CollaborationJurisdiction {
   label                      String
   protectedPaymentsEnabled   Boolean   @default(true)
   escrowTermAllowed          Boolean   @default(false)
-  /// Full one-shot prefunding (schedule kind "once").
-  fullPrefundingEnabled      Boolean   @default(true)
   /// Managed introduction service level (managed_intro). Fee rules alone never authorize.
   managedIntroductionEnabled Boolean   @default(false)
   /// Managed negotiation / campaign service level (managed_campaign).
   managedNegotiationEnabled  Boolean   @default(false)
-  /// JSON string array of approved marketplace provider codes; empty = any assigned provider.
-  approvedProviderIds        String    @default("[]")
   /// APPROVED | PENDING | BLOCKED — Dev Addendum §24.
   legalReviewStatus          String    @default("PENDING")
   capabilityNotes            String    @default("")
@@ -2411,15 +2406,6 @@ model FxRate {
 }
 
 /// Admin split of a provider release. Active rows must add up to 10000 basis points.
-model RevenueParty {
-  id        String   @id @default(cuid())
-  label     String
-  shareBps  Int
-  sortOrder Int      @default(0)
-  active    Boolean  @default(true)
-  updatedAt DateTime @updatedAt
-}
-
 /// Admin-edited sources. The label is copied onto a funding when the prefund is requested.
 model AttributionSource {
   id        String   @id @default(cuid())

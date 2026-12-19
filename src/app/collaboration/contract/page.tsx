@@ -809,7 +809,6 @@ export default async function ContractWizardPage({ searchParams }: Props) {
               <li>Jurisdiction protected payments: {jurisdiction?.protectedPaymentsEnabled ? "on" : "off"}</li>
               <li>
                 Legal review: {jurisdictionCaps?.legalReviewStatus ?? "—"}
-                {jurisdictionCaps?.fullPrefundingEnabled ? " · full funding" : ""}
                 {jurisdictionCaps?.managedIntroductionEnabled ? " · managed intro" : ""}
                 {jurisdictionCaps?.managedNegotiationEnabled ? " · managed campaign" : ""}
               </li>

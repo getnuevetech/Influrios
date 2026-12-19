@@ -17,7 +17,6 @@ import {
   actionSaveMarketplaceProvider,
   actionSaveMarketplaceSettings,
   actionSaveDepositBands,
-  actionSaveRevenueParties,
   actionSaveTemplates,
   actionEnqueueAutoApproval,
   actionEnqueueReviewDeadlineSweep,
@@ -34,20 +33,18 @@ import { listAttributionClaims, listAttributionSources } from "@/lib/deal-attrib
 import { listAllCatalogOptions } from "@/lib/catalog-options";
 import { listDisputeReasons } from "@/lib/milestone-disputes";
 import { fundingTerm } from "@/lib/ledger";
-import { listFxRates, listRevenueParties } from "@/lib/settlement";
+import { listFxRates } from "@/lib/settlement";
 import { wiseFxConfig } from "@/lib/wise-quote";
 import { formatMoney } from "@/lib/money";
 import { marketplaceConfig } from "@/lib/marketplace-ledger";
 import { getDepositBands } from "@/lib/deposit-method-policy";
 import { productSwitch } from "@/lib/product-switches";
 import { AdminCollapse } from "@/components/admin-collapse";
-import { ApprovedProvidersField } from "@/app/admin/marketplace/approved-providers-field";
 import {
-  approvedProviderPickerOptions,
   buildMarketplaceProviderOptions,
   marketplaceProviderCatalogLabel,
 } from "@/app/admin/marketplace/provider-catalog";
-import { capabilityDateInputValue, parseApprovedProviderIds } from "@/lib/jurisdiction-capabilities";
+import { capabilityDateInputValue } from "@/lib/jurisdiction-capabilities";
 import { listProviders } from "@/lib/providers";
 import { liveCountryCodes } from "@/lib/launch-countries";
 import { actionRemoveCountryFromLive } from "@/app/admin/corridors/actions";
@@ -60,14 +57,13 @@ export type DealSettingsParams = {
   wiseCurrency?: string;
 };
 
-const loadDealSettingsData = cache(async () => {  const [config, reasons, sources, claims, rates, parties, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes] =
+const loadDealSettingsData = cache(async () => {  const [config, reasons, sources, claims, rates, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes] =
   await Promise.all([
     marketplaceConfig(),
     listDisputeReasons(),
     listAttributionSources(),
     listAttributionClaims(),
     listFxRates(),
-    listRevenueParties(),
     wiseFxConfig(),
     productSwitch("financial_reports"),
     productSwitch("collab_os_v1"),
@@ -77,12 +73,12 @@ const loadDealSettingsData = cache(async () => {  const [config, reasons, source
     getDepositBands(),
     liveCountryCodes(),
   ]);
-  return { config, reasons, sources, claims, rates, parties, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes };
+  return { config, reasons, sources, claims, rates, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes };
 });
 
 async function dealSettings(session: AdminSession, params: DealSettingsParams) {
   const canManage = hasPermission(session, "marketplace.manage");
-  const { config, reasons, sources, claims, rates, parties, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes } = await loadDealSettingsData();
+  const { config, reasons, sources, claims, rates, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes } = await loadDealSettingsData();
   const liveJurisdictions = config.jurisdictions.filter((row) => liveCodes.has(row.code));
   const canRemoveCountry = hasPermission(session, "collab_finance.manage");
   const marketplaceProviders = config.providers.filter((row) => row.code !== "demo");
@@ -101,7 +97,7 @@ async function dealSettings(session: AdminSession, params: DealSettingsParams) {
       ? config.provider.code
       : providerOptions[0]?.code ?? "primary";
 
-  return { config, reasons, sources, claims, rates, parties, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes, liveJurisdictions, canRemoveCountry, marketplaceProviders, demoProvider, providersByCode, providerOptions, providerCodes, requestedProviderCode, providerFormDefault, canManage, params };
+  return { config, reasons, sources, claims, rates, wise, reportsOn, collabOsOn, collabTypes, timeframes, paymentGateways, depositBands, liveCodes, liveJurisdictions, canRemoveCountry, marketplaceProviders, demoProvider, providersByCode, providerOptions, providerCodes, requestedProviderCode, providerFormDefault, canManage, params };
 }
 
 type SectionProps = { session: AdminSession; params: DealSettingsParams };
@@ -551,7 +547,7 @@ export async function CampaignIntentSection({ session, params }: SectionProps) {
 }
 
 export async function CountryDealRulesSection({ session, params }: SectionProps) {
-  const { config, liveJurisdictions, canRemoveCountry, providerOptions, canManage } = await dealSettings(session, params);
+  const { config, liveJurisdictions, canRemoveCountry, canManage } = await dealSettings(session, params);
   return (
     <section className="card-surface space-y-4 p-5">
       <h2 className="font-display text-lg font-bold text-indigo">Country deal rules</h2>
@@ -602,16 +598,6 @@ export async function CountryDealRulesSection({ session, params }: SectionProps)
           <label className="flex items-center gap-2 text-sm text-indigo">
             <input
               type="checkbox"
-              name="fullPrefundingEnabled"
-              defaultChecked={row.fullPrefundingEnabled}
-              disabled={!canManage}
-              className="accent-violet"
-            />
-            Full prefunding
-          </label>
-          <label className="flex items-center gap-2 text-sm text-indigo">
-            <input
-              type="checkbox"
               name="managedIntroductionEnabled"
               defaultChecked={row.managedIntroductionEnabled}
               disabled={!canManage}
@@ -642,14 +628,6 @@ export async function CountryDealRulesSection({ session, params }: SectionProps)
               <option value="BLOCKED">BLOCKED</option>
             </select>
           </label>
-          <ApprovedProvidersField
-            options={approvedProviderPickerOptions(
-              providerOptions,
-              parseApprovedProviderIds(row.approvedProviderIds),
-            )}
-            selected={parseApprovedProviderIds(row.approvedProviderIds)}
-            disabled={!canManage}
-          />
           <label className="text-xs font-semibold text-muted">
             Effective from
             <input
@@ -857,60 +835,6 @@ export async function ExchangeRatesSection({ session, params }: SectionProps) {
           {rates.map((rate) => (
             <li key={rate.currency}>
               {rate.currency} · last stored {rate.minorPerUsd} minor units{rate.active ? "" : " · inactive"}
-            </li>
-          ))}
-        </ul>
-      )}
-    </AdminCollapse>
-  );
-}
-
-export async function RevenueSharesSection({ session, params }: SectionProps) {
-  const { parties, canManage } = await dealSettings(session, params);
-  return (
-    <AdminCollapse title="Revenue shares" subtitle="Party splits">
-      <h2 className="sr-only">Revenue shares</h2>
-      <p className="mt-1 text-xs text-muted">
-        Active shares must add up to 100%. The split is copied onto a prefund and written as share lines only when
-        the provider releases a milestone. Those lines are not cash, and a later edit does not rewrite a frozen split.
-      </p>
-      {canManage ? (
-        <form action={actionSaveRevenueParties} className="mt-4 space-y-3">
-          {parties.map((party, index) => (
-            <div key={party.id} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
-              <input type="hidden" name="id" value={party.id} />
-              <input name="label" defaultValue={party.label} className="rounded-lg border border-border px-3 py-2 text-sm text-indigo" aria-label="Label" />
-              <input
-                name="sharePercent"
-                type="number"
-                min={1}
-                max={100}
-                defaultValue={party.shareBps / 100}
-                className="rounded-lg border border-border px-3 py-2 text-sm text-indigo" aria-label="Share percent"
-              />
-              <label className="flex items-center gap-2 text-sm text-indigo">
-                <input type="checkbox" name="activeIndex" value={String(index)} defaultChecked={party.active} className="accent-violet" />
-                Active
-              </label>
-            </div>
-          ))}
-          <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
-            <input name="newLabel" placeholder="Add a party" className="rounded-lg border border-border px-3 py-2 text-sm" aria-label="Add a party" />
-            <input name="newSharePercent" type="number" min={1} max={100} placeholder="%" className="rounded-lg border border-border px-3 py-2 text-sm" aria-label="Share percent" />
-            <label className="flex items-center gap-2 text-sm text-indigo">
-              <input type="checkbox" name="newActive" className="accent-violet" />
-              Active
-            </label>
-          </div>
-          <button type="submit" className="btn-primary !py-2 text-sm">
-            Save revenue shares
-          </button>
-        </form>
-      ) : (
-        <ul className="mt-3 space-y-1 text-sm text-indigo">
-          {parties.map((party) => (
-            <li key={party.id}>
-              {party.label} · {party.shareBps / 100}%{party.active ? "" : " · inactive"}
             </li>
           ))}
         </ul>

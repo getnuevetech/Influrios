@@ -9,7 +9,6 @@ import {
   actionBulkAccountUpdate,
   actionSaveMember,
   actionSendPasswordReset,
-  actionSetInfluencerIdentityKyc,
 } from "@/app/admin/accounts/actions";
 import { AccountPolicyForm } from "@/app/admin/accounts/account-section";
 import { ContactAddressFields } from "@/components/contact-address-fields";
@@ -1035,31 +1034,6 @@ function AccountDetailPanel({
                 {row.verifiedCountryCode ? null : " · agreements cannot be sent until it is set (Edit account)."}
               </p>
             )}
-            {canEdit && row.creatorSlug ? (
-              <form action={actionSetInfluencerIdentityKyc} className="flex flex-wrap items-end gap-2">
-                <input type="hidden" name="userId" value={row.id} />
-                <input type="hidden" name="creatorSlug" value={row.creatorSlug} />
-                <input type="hidden" name="next" value={nextPath} />
-                <input type="hidden" name="section" value="influencer" />
-                <label className="text-[11px] font-bold uppercase text-muted">
-                  Decision
-                  <select
-                    name="decision"
-                    defaultValue="verified"
-                    className="mt-1 rounded-xl border border-border px-3 py-2 text-sm text-indigo"
-                  >
-                    <option value="verified">Mark verified</option>
-                    <option value="rejected">Mark rejected</option>
-                  </select>
-                </label>
-                <p className="basis-full text-[11px] text-muted">
-                  Country (from the profile): {row.country || "not set"}. KYC only records completion; it does not set a country.
-                </p>
-                <button type="submit" className="rounded-xl border border-[#E4EBFF] px-3 py-2 text-[12px] font-semibold">
-                  Update identity
-                </button>
-              </form>
-            ) : null}
           </div>
         ) : null}
 

@@ -11,7 +11,6 @@ import { convertFee, quoteFx, readFxSnapshot, readShareSnapshot, shareLines, sto
 import { ledgerMovements, marketplaceSignature, reconcileLedger } from "./ledger";
 import { applyMarketplaceEvent, requestPrefund } from "./marketplace-ledger";
 import { encryptSecret } from "./provider-secrets";
-import { listRevenueParties, saveRevenueParties } from "./settlement";
 import { setMarketRatesForTests, setWiseTransportForTests } from "./wise-quote";
 
 describe("Wise rate check", () => {
@@ -59,7 +58,7 @@ describe("stored minor digits", () => {
   });
 });
 
-describe("admin FX and revenue shares", () => {
+describe("admin FX and influencer split lines", () => {
   it("keeps USD as identity and converts other currencies with a saved rate", () => {
     const usd = quoteFx({ usdCents: 10_000, currency: "usd", minorPerUsd: null });
     assert.equal(usd.ok, true);
@@ -115,13 +114,12 @@ describe("marketplace FX prefund", () => {
       where: { kind_code: { kind: "marketplace", code: "primary" } },
     });
     const gbp = await prisma.fxRate.findUnique({ where: { currency: "GBP" } });
-    const parties = await listRevenueParties();
     const sources = await listAttributionSources();
     const source = sources.find((row) => row.active);
     const wise = await prisma.integrationProvider.findUnique({
       where: { kind_code: { kind: "fx", code: "wise" } },
     });
-    if (!source || parties.length === 0) throw new Error("attribution or revenue parties are missing");
+    if (!source) throw new Error("attribution source is missing");
     const ids: string[] = [];
     try {
       await prisma.fxRate.upsert({
@@ -228,14 +226,6 @@ describe("marketplace FX prefund", () => {
       assert.equal(frozenShares?.[0]?.label, "Influencer");
 
       await prisma.fxRate.update({ where: { currency: "GBP" }, data: { minorPerUsd: 80 } });
-      await saveRevenueParties(
-        parties.map((party) => ({
-          id: party.id,
-          label: `${party.label} later`,
-          sharePercent: party.shareBps / 100,
-          active: party.active,
-        })),
-      );
       const frozen = await prisma.collaborationFunding.findUnique({ where: { id: row.id } });
       assert.equal(readFxSnapshot(frozen?.fxSnapshotJson)?.minorPerUsd, 75);
       assert.equal(readFxSnapshot(frozen?.fxSnapshotJson)?.rate, 0.75);
@@ -332,16 +322,6 @@ describe("marketplace FX prefund", () => {
         update: { minorPerUsd: gbp?.minorPerUsd ?? 75, active: gbp?.active ?? true },
         create: { currency: "GBP", minorPerUsd: gbp?.minorPerUsd ?? 75, active: gbp?.active ?? true },
       });
-      if (parties.length) {
-        await saveRevenueParties(
-          parties.map((party) => ({
-            id: party.id,
-            label: party.label,
-            sharePercent: party.shareBps / 100,
-            active: party.active,
-          })),
-        );
-      }
       if (provider) {
         await prisma.integrationProvider.update({
           where: { id: provider.id },

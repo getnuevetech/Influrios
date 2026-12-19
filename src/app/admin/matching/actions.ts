@@ -64,7 +64,7 @@ export async function actionRequestIntroFeeSettlement(formData: FormData) {
 export async function actionOpenIntroFeeCheckout(formData: FormData) {
   await requireAdminAction("matching.advance_intros");
   const id = String(formData.get("id") ?? "");
-  const { openIntroFeeCheckout } = await import("@/lib/providers/airwallex-runtime");
+  const { openIntroFeeCheckout } = await import("@/lib/intro-fee-checkout");
   const result = await openIntroFeeCheckout(id);
   revalidatePath("/admin/matching");
   if (!result.ok) redirect(`/admin/matching?error=${encodeURIComponent(result.error)}`);

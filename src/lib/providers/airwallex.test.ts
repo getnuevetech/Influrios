@@ -17,7 +17,6 @@ import {
   getAirwallexFundingStatus,
   getAirwallexPayoutStatus,
   humanizeAirwallexHttpError,
-  jurisdictionAllowsAirwallexIntent,
   parseAirwallexIntroFeeWebhook,
   parseAirwallexMentorshipWebhook,
   parseAirwallexWebhook,
@@ -157,12 +156,6 @@ describe("Airwallex adapter", () => {
     });
     assert.equal(team.ok && team.splits.length, 2);
     if (team.ok) assert.deepEqual(team.splits.map((split) => split.connectedAccountId).sort(), ["acct-a", "acct-b"]);
-  });
-
-  it("refuses an intent when the jurisdiction does not list the rail", () => {
-    assert.equal(jurisdictionAllowsAirwallexIntent([]).ok, false);
-    assert.equal(jurisdictionAllowsAirwallexIntent(["primary"]).ok, false);
-    assert.equal(jurisdictionAllowsAirwallexIntent(["airwallex"]).ok, true);
   });
 
   it("follows intent, hold, release, and a duplicate release event without booking on the release call", async () => {
@@ -323,6 +316,7 @@ describe("Airwallex adapter", () => {
       "src/lib/providers.ts",
       "src/lib/provider-collection.ts",
       "src/lib/mentorship.ts",
+      "src/lib/intro-fee-checkout.ts",
       "src/lib/faq-catalog.ts",
       "src/lib/payment-provider-adapter.ts",
       "src/lib/payment-flows.ts",

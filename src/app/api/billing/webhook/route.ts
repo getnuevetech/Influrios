@@ -36,6 +36,8 @@ type StripeObject = {
     taxCents?: string;
     extraCents?: string;
     feeCents?: string;
+    introId?: string;
+    intentRef?: string;
   } | null;
   subscription?: string | { id?: string } | null;
   status?: string | null;
@@ -370,6 +372,18 @@ export async function POST(req: NextRequest) {
       // A refused payment is in the audit log for a refund; retrying would not change it.
       await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: confirmed.ok ? "featured_placement" : "featured_refused" });
       return NextResponse.json({ received: true, featured: confirmed.ok });
+    }
+
+    if (event.type === "checkout.session.completed" && object.metadata?.purpose === "intro_fee") {
+      const intentRef = object.metadata.intentRef?.trim() ?? "";
+      if (!intentRef || !object.id) {
+        return NextResponse.json({ received: false, pending: true }, { status: 503 });
+      }
+      const { applyIntroFeeFromWebhook } = await import("@/lib/managed-matching");
+      const settled = await applyIntroFeeFromWebhook({ intentRef, paymentId: object.id, eventId: event.id });
+      if (!settled.ok) return NextResponse.json({ error: settled.error }, { status: settled.status ?? 409 });
+      await noteWebhook({ provider: "stripe", eventId: event.id, eventType: event.type, result: "intro_fee_paid" });
+      return NextResponse.json({ received: true, introFee: true });
     }
 
     if (event.type === "checkout.session.completed" && object.metadata?.purpose === "mentorship") {

@@ -326,26 +326,21 @@ export default async function AdminKycPage({ searchParams }: Props) {
 
       <AdminCollapse
         title="Manual account KYC"
-        subtitle="Mark an influencer verified for payouts. Also available on each influencer account."
-        defaultOpen
+        subtitle="Only for countries where the payment gateway can't check identity"
       >
         <p className="max-w-3xl text-sm text-muted">
-          Use this when document or gateway KYC is complete offline, or to unblock payouts after verifying identity
-          outside Influrios. Verified status is what payout readiness and the contract wizard check. Manual verify also
-          writes a linked document-KYC submission row so Submissions below stay in sync. You can also set identity on
-          each row under{" "}
-          <Link href="/admin/accounts" className="font-semibold text-violet hover:underline">
-            Influencer accounts
-          </Link>
-          .
+          Where the country&apos;s payment gateway verifies identity, KYC is done there and can&apos;t be marked by hand.
+          Elsewhere, after checking the influencer&apos;s ID yourself, enter the legal name and date of birth on it and
+          why. The name is screened against the sanctions lists first: a possible match has to be settled in the
+          sanctions review. Every decision is kept in Admin activity with your reason.
         </p>
         {canManage ? (
-          <form action={actionAdminSetCreatorKyc} className="mt-3 flex flex-wrap items-end gap-3">
+          <form action={actionAdminSetCreatorKyc} className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-xs font-semibold text-muted">
-              Creator
+              Influencer
               <select name="creatorSlug" required defaultValue="" className={selectClass}>
                 <option value="" disabled>
-                  Choose a creator
+                  Choose an influencer
                 </option>
                 {creators.map((creator) => (
                   <option key={creator.slug} value={creator.slug}>
@@ -357,17 +352,28 @@ export default async function AdminKycPage({ searchParams }: Props) {
             <label className="text-xs font-semibold text-muted">
               Decision
               <select name="decision" required defaultValue="verified" className={selectClass}>
-                <option value="verified">Mark KYC completed / verified</option>
-                <option value="rejected">Mark rejected</option>
+                <option value="verified">Verified: I checked their ID</option>
+                <option value="rejected">Rejected</option>
               </select>
             </label>
-            <p className="basis-full text-xs text-muted">
-              KYC records only that the influencer completed it. Which KYC applies follows the payment gateway of the
-              influencer&apos;s profile country. Once completed, KYC is not repeated. Sanctions, document expiry and bank
-              name checks still apply to payouts.
-            </p>
-            <button type="submit" className="btn-primary !px-4 !py-2 text-xs">
-              Update account KYC
+            <label className="text-xs font-semibold text-muted">
+              Legal name on the ID (needed to verify)
+              <input name="legalName" autoComplete="off" className={selectClass} />
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Date of birth on the ID (needed to verify)
+              <input name="dateOfBirth" type="date" className={selectClass} />
+            </label>
+            <label className="text-xs font-semibold text-muted sm:col-span-2">
+              Reason
+              <input name="reason" required minLength={8} maxLength={500} className={selectClass} />
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Your admin password
+              <input name="stepUpPassword" type="password" required autoComplete="current-password" className={selectClass} />
+            </label>
+            <button type="submit" className="btn-primary w-fit self-end !px-4 !py-2 text-xs">
+              Save KYC decision
             </button>
           </form>
         ) : (

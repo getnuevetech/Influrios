@@ -564,6 +564,8 @@ export async function updateSubscriptionCancelAtPeriodEnd(input: {
 /** One-time Checkout. This is not a subscription and does not create collaboration funding. */
 export function stripeOneTimeCheckoutBody(input: {
   amountCents: number;
+  /** Three-letter currency; USD when left out. */
+  currency?: string;
   name: string;
   successUrl: string;
   cancelUrl: string;
@@ -576,7 +578,7 @@ export function stripeOneTimeCheckoutBody(input: {
     cancel_url: input.cancelUrl,
     customer_creation: "always",
     "line_items[0][quantity]": "1",
-    "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][currency]": (input.currency || "usd").trim().toLowerCase(),
     "line_items[0][price_data][unit_amount]": String(input.amountCents),
     "line_items[0][price_data][product_data][name]": input.name,
   });
@@ -659,6 +661,7 @@ export async function openStripeOneTimeCheckout(input: {
   secret: string;
   mode: StripeKeyMode;
   amountCents: number;
+  currency?: string;
   name: string;
   successUrl: string;
   cancelUrl: string;

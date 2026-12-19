@@ -14,7 +14,7 @@ import { KORA_CURRENCY_BY_COUNTRY, koraRequest, type KoraEvent } from "@/lib/pro
 import { loadKoraConfig } from "@/lib/providers/kora-config";
 import type { KoraEventResult } from "@/lib/providers/kora-events";
 
-export const KORA_PURPOSES = ["funding", "subscription", "featured", "peer", "mentorship"] as const;
+export const KORA_PURPOSES = ["funding", "subscription", "featured", "peer", "mentorship", "intro_fee"] as const;
 export type KoraPurpose = (typeof KORA_PURPOSES)[number];
 
 /** An open checkout is reused for this long before a fresh one is opened. */
@@ -238,6 +238,13 @@ async function applyToPurpose(row: ChargeRow, koraReference: string): Promise<{ 
       const { confirmMentorshipPayment } = await import("@/lib/mentorship");
       const done = await confirmMentorshipPayment({ requestId: row.objectId, checkoutRef: row.reference, provider: "kora" });
       return done.ok ? { ok: true, result: "paid" } : { ok: false, error: done.error };
+    }
+    case "intro_fee": {
+      const { applyIntroFeeFromWebhook } = await import("@/lib/managed-matching");
+      const intro = await prisma.managedIntro.findUnique({ where: { id: row.objectId }, select: { feeIntentRef: true } });
+      if (!intro?.feeIntentRef) return { ok: false, error: "This intro fee has no quote." };
+      const done = await applyIntroFeeFromWebhook({ intentRef: intro.feeIntentRef, paymentId: row.reference, eventId: `kora:${row.reference}` });
+      return done.ok ? { ok: true, result: done.duplicate ? "duplicate" : "paid" } : { ok: false, error: done.error };
     }
     default:
       return { ok: false, error: `Unknown Kora charge purpose ${row.purpose}.` };

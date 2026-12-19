@@ -510,40 +510,94 @@ export async function resolveCreatorIdentityVerified(input: {
 }
 
 /** Admin can mark any creator's account KYC-complete without a pending submission row. */
+/**
+ * Manual admin KYC decision. Allowed to verify only where Influrios does KYC itself: the country's payment
+ * gateway cannot check identity there (person's rule: the payout gateway does KYC wherever it can). It needs a
+ * written reason, the legal name and date of birth the admin checked, and a clear sanctions screen. The caller
+ * checks the admin password. Rejecting needs only the reason.
+ */
 export async function adminSetCreatorKyc(input: {
   creatorSlug: string;
   decision: "verified" | "rejected";
+  actor: string;
+  reason: string;
+  legalName?: string;
+  dateOfBirth?: string;
 }) {
   const slug = input.creatorSlug.trim();
   if (!slug) throw new Error("Choose a creator.");
-  // KYC records only whether the influencer completed KYC. Their country is the profile country,
-  // and the KYC method is the one configured for that country; KYC never sets or approves a country.
-  const creator = await applyIdentityDecision({
-    creatorId: null,
-    creatorSlug: slug,
-    decision: input.decision,
-  });
+  const reason = input.reason.trim().replace(/\s+/g, " ").slice(0, 500);
+  if (reason.length < 8) throw new Error("Write why (at least 8 characters). Nothing was changed.");
+  const found = await prisma.creator.findUnique({ where: { slug }, select: { id: true, locationCountry: true } });
+  if (!found) throw new Error("That creator was not found.");
+  const { countryCodeFromLocation } = await import("@/lib/contract-wizard");
+  const { resolveKycRoute } = await import("@/lib/kyc-routing");
+  const countryCode = countryCodeFromLocation(found.locationCountry ?? null) ?? "";
+  const route = await resolveKycRoute(countryCode);
+  const now = new Date();
+  const audit = { admin: input.actor, reason, at: now.toISOString(), route: route.type };
+  if (input.decision === "verified") {
+    if (!countryCode) throw new Error("This influencer has no country, so no KYC route applies. Nothing was changed.");
+    if (route.type === "gateway") {
+      throw new Error(`${route.gatewayName ?? "The country's gateway"} verifies identity in this country, so KYC can't be marked done by hand. Nothing was changed.`);
+    }
+    const legalName = (input.legalName ?? "").trim().replace(/\s+/g, " ");
+    const dateOfBirth = (input.dateOfBirth ?? "").trim();
+    const fieldError = identityFieldError({ legalName, dateOfBirth, now });
+    if (fieldError) throw new Error(`${fieldError} Nothing was changed.`);
+    const submission = await prisma.creatorKycSubmission.upsert({
+      where: { creatorSlug: slug },
+      update: { creatorId: found.id, countryCode, legalName, dateOfBirth, status: "pending", kycModel: "government_id", reviewedBy: input.actor },
+      create: {
+        creatorSlug: slug,
+        creatorId: found.id,
+        countryCode,
+        kycModel: "government_id",
+        gatewaySessionId: "",
+        gatewaySessionUrl: "",
+        legalName,
+        dateOfBirth,
+        status: "pending",
+        reviewedBy: input.actor,
+        detailsJson: { manual: audit },
+      },
+    });
+    const { screenKycSubmission } = await import("@/lib/kyc-compliance");
+    const screened = await screenKycSubmission(submission.id, now);
+    if (!screened || screened.status !== "clear") {
+      throw new Error(
+        screened?.status === "possible_match"
+          ? "The sanctions screen found a possible match. Settle it in the sanctions review before verifying. Nothing was verified."
+          : "The sanctions lists could not screen this name. Refresh the lists and try again. Nothing was verified.",
+      );
+    }
+  }
+  const creator = await applyIdentityDecision({ creatorId: found.id, creatorSlug: slug, decision: input.decision });
   if (!creator) throw new Error("That creator was not found.");
   await prisma.creatorKycSubmission.upsert({
     where: { creatorSlug: slug },
     update: {
       creatorId: creator.id,
       status: input.decision,
-      kycModel: "government_id",
+      reviewedBy: input.actor,
       verifiedByProvider: input.decision === "verified" ? "admin" : "",
     },
     create: {
       creatorSlug: slug,
       creatorId: creator.id,
-      countryCode: "",
+      countryCode,
       kycModel: "government_id",
       gatewaySessionId: "",
       gatewaySessionUrl: "",
       status: input.decision,
-      verifiedByProvider: input.decision === "verified" ? "admin" : "",
-      detailsJson: { admin: "Manual admin KYC decision" },
+      reviewedBy: input.actor,
+      verifiedByProvider: "",
+      detailsJson: { manual: audit },
     },
   });
+  await prisma.auditLog
+    .create({ data: { actor: input.actor, action: `kyc.manual_${input.decision}`, objectType: "Creator", objectId: creator.id, after: { creatorSlug: slug, countryCode, ...audit } } })
+    .catch(() => undefined);
   return creator;
 }
 

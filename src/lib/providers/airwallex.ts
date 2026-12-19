@@ -370,15 +370,6 @@ export function feeHoldingSnapshot(input: {
   return { holdingCents: input.grossCents, operationsFeeCents: 0 };
 }
 
-/** An Airwallex intent exists only when the jurisdiction list includes this rail. An empty list does not. */
-export function jurisdictionAllowsAirwallexIntent(approvedProviderIds: readonly string[]): { ok: true } | { ok: false; error: string } {
-  const allowed = approvedProviderIds.map((id) => id.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.includes("airwallex")) {
-    return { ok: false, error: "This jurisdiction does not list Airwallex. Nothing was charged." };
-  }
-  return { ok: true };
-}
-
 export function splitIdsForMilestone(value: unknown, milestoneId: string, columnId?: string | null): string[] {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const raw = (value as Record<string, unknown>)[milestoneId];

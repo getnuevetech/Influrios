@@ -15,7 +15,7 @@ import {
   saveMarketplaceSettings,
   saveMilestoneTemplates,
 } from "@/lib/marketplace-ledger";
-import { saveFxRates, saveRevenueParties } from "@/lib/settlement";
+import { saveFxRates } from "@/lib/settlement";
 import {
   activateCatalogOption,
   deactivateCatalogOption,
@@ -146,10 +146,8 @@ export async function actionSaveJurisdiction(formData: FormData) {
       code: String(formData.get("code") ?? ""),
       label: String(formData.get("label") ?? ""),
       escrowTermAllowed: flag(formData, "escrowTermAllowed"),
-      fullPrefundingEnabled: flag(formData, "fullPrefundingEnabled"),
       managedIntroductionEnabled: flag(formData, "managedIntroductionEnabled"),
       managedNegotiationEnabled: flag(formData, "managedNegotiationEnabled"),
-      approvedProviderIds: formData.getAll("approvedProviderIds").map((value) => String(value)),
       legalReviewStatus: String(formData.get("legalReviewStatus") ?? ""),
       capabilityNotes: String(formData.get("capabilityNotes") ?? ""),
       capabilitiesEffectiveFrom: String(formData.get("capabilitiesEffectiveFrom") ?? "") || null,
@@ -306,37 +304,6 @@ export async function actionSaveFxRates(formData: FormData) {
   revalidatePath("/admin/marketplace");
   revalidatePath("/payments");
   redirect("/admin/payment-settings?section=providers&mktSaved=fx");
-}
-
-export async function actionSaveRevenueParties(formData: FormData) {
-  await requireAdminAction("marketplace.manage");
-  const labels = formData.getAll("label").map((value) => String(value));
-  const shares = formData.getAll("sharePercent").map((value) => Number(value));
-  const ids = formData.getAll("id").map((value) => String(value));
-  const active = formData.getAll("activeIndex").map((value) => String(value));
-  const rows = labels.map((label, index) => ({
-    id: ids[index] || undefined,
-    label,
-    sharePercent: shares[index] ?? 0,
-    active: active.includes(String(index)),
-  }));
-  const extra = String(formData.get("newLabel") ?? "").trim();
-  if (extra) {
-    rows.push({
-      id: undefined,
-      label: extra,
-      sharePercent: Number(formData.get("newSharePercent") ?? 0),
-      active: flag(formData, "newActive"),
-    });
-  }
-  try {
-    await saveRevenueParties(rows);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save revenue shares.";
-    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
-  }
-  revalidatePath("/admin/marketplace");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=shares");
 }
 
 export async function actionSaveDisputeReasons(formData: FormData) {
