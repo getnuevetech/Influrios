@@ -3,14 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
-import { ROUTE_FIELDS_MESSAGE } from "@/lib/canonical-country-route";
 import { prisma } from "@/lib/db";
 import { saveAttributionPolicy, saveAttributionSources, fileAttributionClaim, resolveAttributionClaim } from "@/lib/deal-attribution";
 import { saveDisputeReasons } from "@/lib/milestone-disputes";
 import {
   marketplaceConfig,
   scheduleMilestoneRelease,
-  saveJurisdiction,
   saveMarketplaceProvider,
   saveMarketplaceSettings,
   saveMilestoneTemplates,
@@ -58,7 +56,7 @@ export async function actionSaveManualDepositInstructions(formData: FormData) {
     .catch(() => undefined);
   revalidatePath("/admin/payment-settings");
   revalidatePath("/payments/checkout");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=deposit");
+  redirect("/admin/payment-settings?section=providers&mktSaved=deposit");
 }
 
 export async function actionSaveDepositBands(formData: FormData) {
@@ -66,7 +64,7 @@ export async function actionSaveDepositBands(formData: FormData) {
   const dollars = (name: string) => Math.round(Number(String(formData.get(name) ?? "").replace(/[^0-9.]/g, "")) * 100);
   const { saveDepositBands } = await import("@/lib/deposit-method-policy");
   const result = await saveDepositBands({ cardMaxCents: dollars("cardMax"), bankTransferMinCents: dollars("bankTransferMin") });
-  if (!result.ok) redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(result.error)}`);
+  if (!result.ok) redirect(`/admin/payment-settings?section=providers&mktError=${encodeURIComponent(result.error)}`);
   await prisma.auditLog
     .create({
       data: {
@@ -79,7 +77,7 @@ export async function actionSaveDepositBands(formData: FormData) {
     })
     .catch(() => undefined);
   revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=bands");
+  redirect("/admin/payment-settings?section=providers&mktSaved=bands");
 }
 
 export async function actionConfirmManualDeposit(formData: FormData) {
@@ -114,56 +112,12 @@ export async function actionSaveMarketplaceSettings(formData: FormData) {
       killFeeBps: Math.round(Number(formData.get("killFeePercent") ?? 0) * 100),
       killFeeFixedCents: Math.round(Number(formData.get("killFeeFixedUsd") ?? 0) * 100),
     });
-    await setProductSwitch("financial_reports", formData.get("financialReports") === "on");
-    await setProductSwitch("collab_os_v1", formData.get("collabOsV1") === "on");
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save settings.";
     redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/marketplace");
   redirect("/admin/payment-settings?section=deal-rules&mktSaved=settings");
-}
-
-export async function actionSaveJurisdiction(formData: FormData) {
-  await requireAdminAction("marketplace.manage");
-  const code = String(formData.get("code") ?? "").trim().toUpperCase();
-  const existing = code
-    ? await prisma.collaborationJurisdiction.findUnique({ where: { code } })
-    : null;
-  const postedCurrency = String(formData.get("currency") ?? "").trim().toUpperCase();
-  const postedDigits = String(formData.get("minorDigits") ?? "").trim();
-  const postedProvider = String(formData.get("providerCode") ?? "").trim().toLowerCase();
-  if (
-    existing &&
-    (postedCurrency !== existing.currency ||
-      postedDigits !== String(existing.minorDigits) ||
-      postedProvider !== existing.providerCode)
-  ) {
-    redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(ROUTE_FIELDS_MESSAGE)}`);
-  }
-  try {
-    await saveJurisdiction({
-      code: String(formData.get("code") ?? ""),
-      label: String(formData.get("label") ?? ""),
-      escrowTermAllowed: flag(formData, "escrowTermAllowed"),
-      managedIntroductionEnabled: flag(formData, "managedIntroductionEnabled"),
-      managedNegotiationEnabled: flag(formData, "managedNegotiationEnabled"),
-      reviewWindowHours: String(formData.get("reviewWindowHours") ?? ""),
-      maxRevisions: String(formData.get("maxRevisions") ?? ""),
-      currency: String(formData.get("currency") ?? ""),
-      minorDigits: String(formData.get("minorDigits") ?? ""),
-      providerCode: String(formData.get("providerCode") ?? ""),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save the jurisdiction.";
-    const code = String(formData.get("code") ?? "").trim().toUpperCase();
-    const codeQuery = code ? `&code=${encodeURIComponent(code)}` : "";
-    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}${codeQuery}`);
-  }
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/payment-settings");
-  revalidatePath("/payments");
-  redirect(`/admin/payment-settings?section=deal-rules&mktSaved=jurisdiction${code ? `&code=${encodeURIComponent(code)}` : ""}`);
 }
 
 export async function actionSaveTemplates(formData: FormData) {
@@ -223,13 +177,13 @@ export async function actionSaveMarketplaceProvider(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the provider.";
-    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
+    redirect(`/admin/payment-settings?section=providers&mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/payment-settings");
   const savedCode = code.trim().toLowerCase();
   redirect(
-    `/admin/payment-settings?section=deal-rules&mktSaved=provider${savedCode ? `&code=${encodeURIComponent(savedCode)}` : ""}`,
+    `/admin/payment-settings?section=providers&mktSaved=provider${savedCode ? `&code=${encodeURIComponent(savedCode)}` : ""}`,
   );
 }
 
@@ -334,11 +288,11 @@ export async function actionSaveAttributionPolicy(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save attribution settings.";
-    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
+    redirect(`/admin/matching?mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/payments");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=attribution");
+  redirect("/admin/matching?mktSaved=attribution");
 }
 
 export async function actionSaveAttributionSources(formData: FormData) {
@@ -357,11 +311,11 @@ export async function actionSaveAttributionSources(formData: FormData) {
     await saveAttributionSources(rows);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save attribution sources.";
-    redirect(`/admin/payment-settings?section=deal-rules&mktError=${encodeURIComponent(message)}`);
+    redirect(`/admin/matching?mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/payments");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=sources");
+  redirect("/admin/matching?mktSaved=sources");
 }
 
 export async function actionFileAttributionClaim(formData: FormData) {
@@ -402,7 +356,7 @@ export async function actionEnqueueAutoApproval() {
   await enqueueAutoApprovalSweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=auto_approval");
+  redirect("/admin/jobs?ran=auto_approval");
 }
 
 export async function actionEnqueueReviewDeadlineSweep() {
@@ -410,7 +364,7 @@ export async function actionEnqueueReviewDeadlineSweep() {
   await enqueueReviewDeadlineSweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=review_deadlines");
+  redirect("/admin/jobs?ran=review_deadlines");
 }
 
 export async function actionEnqueueDisputeSlaSweep() {
@@ -418,7 +372,7 @@ export async function actionEnqueueDisputeSlaSweep() {
   await enqueueDisputeSlaSweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=dispute_sla");
+  redirect("/admin/jobs?ran=dispute_sla");
 }
 
 export async function actionEnqueueProviderHoldWarnSweep() {
@@ -426,7 +380,7 @@ export async function actionEnqueueProviderHoldWarnSweep() {
   await enqueueProviderHoldWarnSweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=hold_warnings");
+  redirect("/admin/jobs?ran=hold_warnings");
 }
 
 export async function actionEnqueueFailedPayoutRetrySweep() {
@@ -434,7 +388,7 @@ export async function actionEnqueueFailedPayoutRetrySweep() {
   await enqueueFailedPayoutRetrySweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=payout_retry");
+  redirect("/admin/jobs?ran=payout_retry");
 }
 
 export async function actionEnqueueFundingReconciliationSweep() {
@@ -442,7 +396,7 @@ export async function actionEnqueueFundingReconciliationSweep() {
   await enqueueFundingReconciliationSweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=funding_recon");
+  redirect("/admin/jobs?ran=funding_recon");
 }
 
 export async function actionCancelUnfundedPrefund(formData: FormData) {
@@ -540,7 +494,7 @@ export async function actionEnqueueScheduledReleaseSweep() {
   await enqueueScheduledReleaseSweep();
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
-  redirect("/admin/payment-settings?section=deal-rules&mktSaved=scheduled_release");
+  redirect("/admin/jobs?ran=scheduled_release");
 }
 
 export async function actionSaveReleaseAutomation(formData: FormData) {
@@ -675,3 +629,19 @@ export async function actionActivateCatalogOption(formData: FormData) {
   redirect("/admin/taxonomy?mktSaved=catalog_option_restored#catalog");
 }
 
+
+/** The monthly ledger report and the collaboration hubs switch, now on the pages they control. */
+export async function actionSetDealSwitch(formData: FormData) {
+  const session = await requireAdminAction("marketplace.manage");
+  const name = String(formData.get("name") ?? "");
+  const backs: Record<string, string> = { financial_reports: "/admin/contract-ledger", collab_os_v1: "/admin/plans" };
+  const back = backs[name];
+  if (!back) redirect("/admin?error=forbidden");
+  const on = formData.get("on") === "on";
+  await setProductSwitch(name as "financial_reports" | "collab_os_v1", on);
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "product_switch.set", objectType: "ProductSwitch", objectId: name, after: { on } } })
+    .catch(() => undefined);
+  revalidatePath(back);
+  redirect(`${back}?saved=${encodeURIComponent(name)}`);
+}

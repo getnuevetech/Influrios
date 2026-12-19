@@ -376,8 +376,6 @@ export async function saveJurisdiction(input: {
   escrowTermAllowed: boolean;
   managedIntroductionEnabled?: boolean;
   managedNegotiationEnabled?: boolean;
-  reviewWindowHours?: number | string | null;
-  maxRevisions?: number | string | null;
   currency: string;
   minorDigits: number | string;
   providerCode: string;
@@ -397,16 +395,6 @@ export async function saveJurisdiction(input: {
   if (!providerCode) throw new Error("Choose a marketplace provider.");
   const assigned = await ensureMarketplaceProviderForCode({ code: providerCode });
   if (!assigned) throw new Error("Choose a marketplace provider.");
-  const parseOptionalInt = (raw: number | string | null | undefined, label: string, max: number) => {
-    if (raw == null || String(raw).trim() === "") return null;
-    const n = Math.round(Number(raw));
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > max) {
-      throw new Error(`${label} must be from 0 to ${max}, or blank for marketplace default.`);
-    }
-    return n;
-  };
-  const reviewWindowHours = parseOptionalInt(input.reviewWindowHours, "Review window hours", 8760);
-  const maxRevisions = parseOptionalInt(input.maxRevisions, "Max revisions", 20);
   const protectedPaymentsEnabled = input.protectedPaymentsEnabled ?? true;
   const data = {
     label,
@@ -414,8 +402,6 @@ export async function saveJurisdiction(input: {
     escrowTermAllowed: input.escrowTermAllowed && protectedPaymentsEnabled,
     managedIntroductionEnabled: Boolean(input.managedIntroductionEnabled),
     managedNegotiationEnabled: Boolean(input.managedNegotiationEnabled),
-    reviewWindowHours,
-    maxRevisions,
     currency,
     minorDigits,
     providerCode,
@@ -730,8 +716,6 @@ export async function requestPrefund(input: {
   const lifecycle = resolveLifecycleSnapshot({
     planReviewWindowHours: planLifecycle?.reviewWindowHours,
     planRevisionLimit: planLifecycle?.revisionLimit,
-    jurisdictionReviewWindowHours: jurisdiction?.reviewWindowHours,
-    jurisdictionMaxRevisions: jurisdiction?.maxRevisions,
     settingsReviewWindowHours: settings?.reviewWindowHours ?? 72,
     settingsMaxRevisions: settings?.maxRevisions ?? 2,
   });

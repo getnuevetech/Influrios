@@ -20,9 +20,10 @@ import { DiscountCodesPanel } from "@/app/admin/payment-settings/discount-codes-
 import { TaxPoliciesPanel } from "@/app/admin/payment-settings/tax-panel";
 import { PricingPanel } from "@/app/admin/payment-settings/pricing-panel";
 import { DealRulesPanel } from "@/app/admin/payment-settings/deal-rules-panel";
-import { DealSettingsNotice, ExchangeRatesSection, type DealSettingsParams } from "@/app/admin/marketplace/deal-settings";
+import { DealSettingsNotice, DepositBandsSection, ExchangeRatesSection, ProviderSection, type DealSettingsParams } from "@/app/admin/marketplace/deal-settings";
+import { DealTypesPanel } from "@/app/admin/payment-settings/deal-types-panel";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
-import { canAccessModule, getAdminSession } from "@/lib/admin-auth";
+import { canAccessModule, getAdminSession, hasPermission } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Payment settings · Admin" };
@@ -75,6 +76,7 @@ export default async function PaymentSettingsPage({
   const canCommerce = canAccessModule(session, "commerce");
   const canMarketplace = canAccessModule(session, "marketplace");
   const canSwitches = canMarketplace || canFinance;
+  const canTax = canAccessModule(session, "tax");
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const dealParams: DealSettingsParams = {
     mktSaved: one(params.mktSaved),
@@ -90,7 +92,7 @@ export default async function PaymentSettingsPage({
         <div>
           <h1 className="font-display text-3xl font-bold text-indigo">Payment settings</h1>
           <p className="mt-2 max-w-3xl text-sm text-muted">
-            Providers and connections, account roles, country routes, fees, deal rules, and pricing (country prices and tax). Saving a form does not
+            Providers and connections, account roles, country routes, deal rules, and pricing &amp; policies (country prices, tax, fee rules and which deal types each country offers). Saving a form does not
             start a charge or move money that is already with a provider.
           </p>
         </div>
@@ -103,7 +105,9 @@ export default async function PaymentSettingsPage({
           {canMarketplace ? (
             <div className="mx-auto max-w-5xl space-y-3">
               <DealSettingsNotice params={dealParams} />
+              <DepositBandsSection session={session} params={dealParams} />
               <ExchangeRatesSection session={session} params={dealParams} />
+              <ProviderSection session={session} params={dealParams} />
             </div>
           ) : null}
         </>
@@ -147,19 +151,18 @@ export default async function PaymentSettingsPage({
           ) : null}
         </>
       ) : null}
-      {section === "fees" ? (
-        <>
-          {canCommerce ? <AdminFeesPanel searchParams={panelParams} /> : null}
-          {canCommerce ? <PeerCollaborationPanel canManage={canCommerce} /> : null}
-          {canSwitches ? <PaymentSwitchesPanel searchParams={panelParams} /> : null}
-        </>
-      ) : null}
       {section === "deal-rules" ? <DealRulesPanel session={session} params={dealParams} /> : null}
       {section === "tax" ? (
         <>
-          <PricingPanel />
-          <TaxPoliciesPanel />
-          <TaxCollectedPanel />
+          {/* One page for every price, fee rule and policy: country prices and tax, deal fee rules, which deal
+              types each country offers, influencer collaboration fees and the payment switches. */}
+          {canTax ? <PricingPanel /> : null}
+          {canTax ? <TaxPoliciesPanel /> : null}
+          {canCommerce ? <AdminFeesPanel searchParams={panelParams} /> : null}
+          {canMarketplace ? <DealTypesPanel canManage={canMarketplace && hasPermission(session, "marketplace.manage")} saved={one(params.dealTypesSaved)} error={one(params.dealTypesError)} /> : null}
+          {canCommerce ? <PeerCollaborationPanel canManage={canCommerce} /> : null}
+          {canSwitches ? <PaymentSwitchesPanel searchParams={panelParams} /> : null}
+          {canTax ? <TaxCollectedPanel /> : null}
         </>
       ) : null}
       {section === "discounts" ? <DiscountCodesPanel /> : null}

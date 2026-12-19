@@ -1,3 +1,5 @@
+import { DealSwitchForm } from "@/app/admin/marketplace/deal-settings";
+import { hasPermission } from "@/lib/admin-auth";
 import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
 import { loadContractLedger, type ContractLedgerRow, type MovementStatus } from "@/lib/contract-ledger";
@@ -29,7 +31,7 @@ const STATUS_CHIP: Record<MovementStatus, string> = {
 };
 
 export default async function ContractLedgerPage({ searchParams }: Props) {
-  await requireAdminPage("marketplace");
+  const session = await requireAdminPage("marketplace");
   const params = await searchParams;
   const tab = params.tab === "reconciliation" ? "reconciliation" : "contracts";
   const days = ["7", "30", "90", "365"].includes(params.days ?? "") ? (params.days as string) : "";
@@ -173,6 +175,15 @@ export default async function ContractLedgerPage({ searchParams }: Props) {
             </table>
           </div>
           <LedgerTotalsPanel />
+          <div className="mt-4">
+            <DealSwitchForm
+              name="financial_reports"
+              label="Show the monthly ledger report"
+              help="Turning it off hides the report; ledger rows stay."
+              back="/admin/contract-ledger"
+              canManage={hasPermission(session, "marketplace.manage")}
+            />
+          </div>
         </>
       )}
     </div>

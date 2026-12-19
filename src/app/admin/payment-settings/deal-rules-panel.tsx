@@ -1,29 +1,19 @@
 import type { AdminSession } from "@/lib/admin-auth";
-import {
-  AttributionSection,
-  CountryDealRulesSection,
-  DealSettingsNotice,
-  DepositBandsSection,
-  ProviderSection,
-  ReviewLimitsSection,
-  type DealSettingsParams,
-} from "@/app/admin/marketplace/deal-settings";
+import { DealSettingsNotice, ReviewLimitsSection, type DealSettingsParams } from "@/app/admin/marketplace/deal-settings";
 
-/** Payment settings → Deal rules: the rules every deal follows (formerly the Marketplace settings page). */
+/**
+ * Payment settings -> Deal rules: the rules every deal follows, the same in every country. Which deal types a
+ * country offers is on Pricing & policies; a country's gateway is on Country routes; its legal review is on Legal.
+ */
 export async function DealRulesPanel({ session, params }: { session: AdminSession; params: DealSettingsParams }) {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <p className="max-w-3xl text-sm text-muted">
-        Review window, revisions, limits, kill fee, automatic milestone approval, attribution and each Live
-        country&apos;s deal rules. Saving here never moves money a provider is already holding. Releases and payouts are on
-        Payouts &amp; releases.
+        Review window, revisions, limits, kill fee and automatic milestone approval, the same for every country. Saving
+        here never moves money a gateway is already holding. Releases and payouts are on Payouts &amp; releases.
       </p>
       <DealSettingsNotice params={params} />
       <ReviewLimitsSection session={session} params={params} />
-      <DepositBandsSection session={session} params={params} />
-      <CountryDealRulesSection session={session} params={params} />
-      <AttributionSection session={session} params={params} />
-      <ProviderSection session={session} params={params} />
     </div>
   );
 }

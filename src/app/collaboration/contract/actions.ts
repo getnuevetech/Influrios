@@ -418,8 +418,6 @@ export async function actionSubmitContractWizard(formData: FormData) {
   }).catch(() => null);
 
   const lifecycle = resolveLifecycleSnapshot({
-    jurisdictionReviewWindowHours: jurisdiction?.reviewWindowHours,
-    jurisdictionMaxRevisions: jurisdiction?.maxRevisions,
     settingsReviewWindowHours: config.reviewWindowHours,
     settingsMaxRevisions: config.maxRevisions,
   });
