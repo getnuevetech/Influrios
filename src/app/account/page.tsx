@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { liveCountryOptions } from "@/lib/launch-countries";
 import { AccountSettings } from "@/components/account-settings";
 import { accountAudience } from "@/lib/account-audience";
 import { getAccountSession } from "@/lib/accounts";
@@ -82,6 +83,7 @@ export default async function AccountPage({
       pendingCountry={pendingCountry}
       emailPrefs={prefs}
       billing={billing}
+      countryOptions={await liveCountryOptions()}
     />
   );
 }

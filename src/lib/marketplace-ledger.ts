@@ -3,9 +3,7 @@ import { prisma } from "@/lib/db";
 import { resolveFee } from "@/lib/collaboration-fees";
 import {
   capabilitiesFromJurisdictionRow,
-  enteredLegalReviewStatus,
   evaluatePrefundCapabilities,
-  parseCapabilityDate,
 } from "@/lib/jurisdiction-capabilities";
 import { requireFundableServiceLevel } from "@/lib/matching-product-boundary";
 import { fundedWorkCanStart, resolveFundingMode } from "@/lib/funding-modes";
@@ -194,7 +192,6 @@ export async function ensureMarketplaceDefaults() {
       escrowTermAllowed: false,
       managedIntroductionEnabled: false,
       managedNegotiationEnabled: false,
-      legalReviewStatus: "APPROVED",
       currency: "USD",
       minorDigits: 2,
       providerCode: "primary",
@@ -206,7 +203,6 @@ export async function ensureMarketplaceDefaults() {
       escrowTermAllowed: false,
       managedIntroductionEnabled: false,
       managedNegotiationEnabled: false,
-      legalReviewStatus: "APPROVED",
       currency: "GBP",
       minorDigits: 2,
       providerCode: "primary",
@@ -218,7 +214,6 @@ export async function ensureMarketplaceDefaults() {
       escrowTermAllowed: false,
       managedIntroductionEnabled: false,
       managedNegotiationEnabled: false,
-      legalReviewStatus: "PENDING",
       currency: "NGN",
       minorDigits: 2,
       providerCode: "primary",
@@ -280,7 +275,8 @@ export async function marketplaceConfig() {
     killFeeFixedCents: settings?.killFeeFixedCents ?? 0,
     attributionWindowDays: settings?.attributionWindowDays ?? 90,
     repeatMinGrossCents: settings?.repeatMinGrossCents ?? 0,
-    jurisdictions,
+    // Each country's legal review comes from Admin -> Legal -> Countries.
+    jurisdictions: await (await import("@/lib/country-legal")).withCountryLegal(jurisdictions),
     templates,
     provider: {
       id: provider?.id ?? "",
@@ -380,10 +376,6 @@ export async function saveJurisdiction(input: {
   escrowTermAllowed: boolean;
   managedIntroductionEnabled?: boolean;
   managedNegotiationEnabled?: boolean;
-  legalReviewStatus?: string;
-  capabilityNotes?: string;
-  capabilitiesEffectiveFrom?: string | null;
-  capabilitiesEffectiveTo?: string | null;
   reviewWindowHours?: number | string | null;
   maxRevisions?: number | string | null;
   currency: string;
@@ -405,19 +397,6 @@ export async function saveJurisdiction(input: {
   if (!providerCode) throw new Error("Choose a marketplace provider.");
   const assigned = await ensureMarketplaceProviderForCode({ code: providerCode });
   if (!assigned) throw new Error("Choose a marketplace provider.");
-  const review = enteredLegalReviewStatus(input.legalReviewStatus);
-  if (!review.ok) throw new Error(review.error);
-  const legalReviewStatus = review.status;
-  const capabilityNotes = String(input.capabilityNotes ?? "").trim().slice(0, 500);
-  const capabilitiesEffectiveFrom = parseCapabilityDate(input.capabilitiesEffectiveFrom);
-  const capabilitiesEffectiveTo = parseCapabilityDate(input.capabilitiesEffectiveTo);
-  if (
-    capabilitiesEffectiveFrom &&
-    capabilitiesEffectiveTo &&
-    capabilitiesEffectiveTo < capabilitiesEffectiveFrom
-  ) {
-    throw new Error("Capability end date must be on or after the start date.");
-  }
   const parseOptionalInt = (raw: number | string | null | undefined, label: string, max: number) => {
     if (raw == null || String(raw).trim() === "") return null;
     const n = Math.round(Number(raw));
@@ -435,10 +414,6 @@ export async function saveJurisdiction(input: {
     escrowTermAllowed: input.escrowTermAllowed && protectedPaymentsEnabled,
     managedIntroductionEnabled: Boolean(input.managedIntroductionEnabled),
     managedNegotiationEnabled: Boolean(input.managedNegotiationEnabled),
-    legalReviewStatus,
-    capabilityNotes,
-    capabilitiesEffectiveFrom,
-    capabilitiesEffectiveTo,
     reviewWindowHours,
     maxRevisions,
     currency,
@@ -679,7 +654,8 @@ export async function requestPrefund(input: {
     maxOpenDisputes: settings?.maxOpenDisputes ?? 0,
   });
   if (!risk.ok) return risk;
-  const caps = jurisdiction ? capabilitiesFromJurisdictionRow(jurisdiction) : null;
+  const { countryLegalFor, legalCapabilityFields } = await import("@/lib/country-legal");
+  const caps = jurisdiction ? capabilitiesFromJurisdictionRow({ ...jurisdiction, ...legalCapabilityFields(await countryLegalFor(jurisdiction.code)) }) : null;
   const serviceLevelGate = requireFundableServiceLevel(input.serviceLevel);
   if (!serviceLevelGate.ok) return serviceLevelGate;
   const serviceLevel = serviceLevelGate.serviceLevel.slice(0, 40);

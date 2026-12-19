@@ -14,6 +14,7 @@ export function BusinessSignupForm({
   error,
   legalTitles,
   plan,
+  countryOptions,
 }: {
   title: string;
   subtitle: string;
@@ -27,6 +28,8 @@ export function BusinessSignupForm({
     businessTerms?: string | null;
     privacy?: string | null;
   };
+  /** Live countries only (Country routes + Legal). */
+  countryOptions?: { code: string; name: string }[];
 }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -92,7 +95,7 @@ export function BusinessSignupForm({
         </label>
         <label className="block text-xs font-bold text-indigo sm:col-span-2">
           Country
-          <CountrySelect name="country" required placeholder="Choose your country" className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal" />
+          <CountrySelect name="country" required placeholder="Choose your country" options={countryOptions} className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm font-normal" />
           <span className="mt-1 block text-[11px] font-normal text-muted">Used for tax and payments. You add your address and contact person after signing up.</span>
         </label>
       </div>

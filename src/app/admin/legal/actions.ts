@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
+import { verifyAdminStepUp } from "@/lib/admin-auth";
+import { countryByCode } from "@/lib/countries";
 import { hashLegalBody } from "@/lib/legal";
 import { prisma } from "@/lib/db";
 
@@ -19,10 +21,15 @@ export async function actionPublishLegalVersion(formData: FormData) {
   const featureTrigger = clean(formData.get("featureTrigger"), 60) || "public";
   const category = clean(formData.get("category"), 40) || "core";
   const effective = clean(formData.get("effectiveDate"), 20);
+  // "Save as draft" keeps the current published version live; publish the draft later from the list.
+  const asDraft = formData.get("saveAs") === "draft";
+  const rawJurisdiction = clean(formData.get("jurisdiction"), 40).toUpperCase();
+  const jurisdiction = rawJurisdiction && rawJurisdiction !== "GLOBAL" && countryByCode(rawJurisdiction) ? rawJurisdiction : "global";
+  const roleScope = ["all", "public", "creator", "business"].includes(clean(formData.get("roleScope"), 40)) ? clean(formData.get("roleScope"), 40) : "all";
   if (!documentKey || !title || !version || !bodyText || !/^\d{4}-\d{2}-\d{2}$/.test(effective)) {
     redirect("/admin/legal?error=Title%2C%20version%2C%20date%2C%20and%20body%20are%20required");
   }
-  const previous = await prisma.legalDocument.findFirst({
+  const previous = asDraft ? null : await prisma.legalDocument.findFirst({
     where: { documentKey, publishedStatus: "published" },
     orderBy: { effectiveDate: "desc" },
   });
@@ -36,16 +43,16 @@ export async function actionPublishLegalVersion(formData: FormData) {
       effectiveDate: new Date(`${effective}T00:00:00.000Z`),
       featureTrigger,
       category,
-      roleScope: clean(formData.get("roleScope"), 40) || "all",
-      jurisdiction: clean(formData.get("jurisdiction"), 40) || "global",
+      roleScope,
+      jurisdiction,
       requiresAcceptance: formData.get("requiresAcceptance") === "on",
       acknowledgementOnly: formData.get("acknowledgementOnly") === "on",
       requiresReacceptance: formData.get("requiresReacceptance") === "on",
-      publishedStatus: "published",
+      publishedStatus: asDraft ? "draft" : "published",
       bodyText,
       documentHash: hashLegalBody(bodyText),
       supersedesId: previous?.id,
-      publishedAt: new Date(),
+      publishedAt: asDraft ? null : new Date(),
       createdBy: session.email,
     },
   });
@@ -64,7 +71,7 @@ export async function actionPublishLegalVersion(formData: FormData) {
   revalidatePath("/admin/legal");
   revalidatePath("/legal");
   revalidatePath(`/legal/${created.documentKey}`);
-  redirect("/admin/legal?saved=1");
+  redirect(asDraft ? "/admin/legal?saved=draft" : "/admin/legal?saved=1");
 }
 
 export async function actionSetLegalStatus(formData: FormData) {
@@ -94,4 +101,49 @@ export async function actionSetReacceptance(formData: FormData) {
   });
   revalidatePath("/admin/legal");
   redirect("/admin/legal?saved=1");
+}
+
+/**
+ * Save one country's legal review (Legal -> Countries). Approving or blocking a country changes whether it can be
+ * Live, so it needs the admin password and a reason, both kept in the history.
+ */
+export async function actionSaveCountryLegal(formData: FormData) {
+  const session = await requireAdminAction("legal.edit");
+  const code = clean(formData.get("countryCode"), 4).toUpperCase();
+  const back = (query: string) => `/admin/legal?tab=countries${code ? `&country=${encodeURIComponent(code)}` : ""}&${query}#country-${code}`;
+  const step = await verifyAdminStepUp(session, String(formData.get("adminPassword") ?? ""));
+  if (!step.ok) redirect(back(`error=${encodeURIComponent(step.error)}`));
+  const { saveCountryLegalReview } = await import("@/lib/country-legal");
+  const saved = await saveCountryLegalReview({
+    countryCode: code,
+    status: clean(formData.get("status"), 20),
+    requiredDocumentKeys: formData.getAll("requiredDocumentKeys").map((value) => String(value)),
+    effectiveFrom: clean(formData.get("effectiveFrom"), 20) || null,
+    effectiveTo: clean(formData.get("effectiveTo"), 20) || null,
+    notes: clean(formData.get("notes"), 1000),
+    reason: clean(formData.get("reason"), 500),
+    actor: session.email,
+  });
+  if (!saved.ok) redirect(back(`error=${encodeURIComponent(saved.error)}`));
+  revalidatePath("/admin/legal");
+  revalidatePath("/admin/payment-settings");
+  redirect(back("saved=country"));
+}
+
+/** The influencer agreement a creator accepts before connecting a social network (moved here from Social). */
+export async function actionSaveSocialAgreement(formData: FormData) {
+  await requireAdminAction("legal.edit");
+  const { saveSocialPolicy } = await import("@/lib/social-connect");
+  try {
+    await saveSocialPolicy({
+      version: clean(formData.get("version"), 80),
+      termsText: clean(formData.get("termsText"), 50_000),
+      policyText: clean(formData.get("policyText"), 50_000),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save the influencer agreement.";
+    redirect(`/admin/legal?error=${encodeURIComponent(message)}#influencer-agreement`);
+  }
+  revalidatePath("/admin/legal");
+  redirect("/admin/legal?saved=agreement#influencer-agreement");
 }

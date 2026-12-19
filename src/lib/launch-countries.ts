@@ -1,7 +1,8 @@
 /**
- * Which countries Influrios is open in, read straight from Country routes: a country is Live when its route is on
- * and it has a gateway (its own or its group's). Every other country is Coming soon: visitors from there see the
- * waitlist message, and no money moves. There is no separate list to keep in step.
+ * Which countries Influrios is open in, read straight from Country routes and Legal: a country is Live when its
+ * route is on, it has a gateway (its own or its group's) and its legal review (Admin -> Legal -> Countries) is
+ * Approved and in effect. Every other country is Coming soon: visitors from there see the waitlist message, and no
+ * money moves. There is no separate list to keep in step.
  */
 import { prisma } from "@/lib/db";
 import { countryByCode } from "@/lib/countries";
@@ -20,9 +21,17 @@ export function launchCountryCode(value: string | null | undefined): string | nu
   return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
-/** Live means the route is on and has a gateway, and the country is not in the Blocked group. */
-export function launchStatusFromRoute(input: { active: boolean | null | undefined; gatewayCode: string | null | undefined; blocked?: boolean }): LaunchStatus {
-  return input.active && (input.gatewayCode ?? "").trim() && !input.blocked ? "live" : "off";
+/**
+ * Live means the route is on and has a gateway, the country is not in the Blocked group, and its legal review is
+ * Approved and in effect. Only the legal review can hold back a country that is otherwise ready.
+ */
+export function launchStatusFromRoute(input: {
+  active: boolean | null | undefined;
+  gatewayCode: string | null | undefined;
+  blocked?: boolean;
+  legalApproved: boolean;
+}): LaunchStatus {
+  return input.active && (input.gatewayCode ?? "").trim() && !input.blocked && input.legalApproved ? "live" : "off";
 }
 
 let testStatuses: Map<string, LaunchStatus> | null | undefined;
@@ -47,26 +56,44 @@ export async function launchStatusOf(countryCode: string | null | undefined): Pr
   if (!code) return null;
   if (gateOff()) return "live";
   if (testStatuses) return testStatuses.get(code) ?? "off";
-  const [route, blocked] = await Promise.all([
+  const [route, blocked, legal] = await Promise.all([
     prisma.countryActivationCorridor
       .findUnique({ where: { countryCode: code }, select: { active: true, collectionProviderCode: true } })
       .catch(() => null),
     import("@/lib/payment-gateway-resolver").then((lib) => lib.blockedCountryCodes()).catch(() => new Set<string>()),
+    import("@/lib/country-legal").then((lib) => lib.countryLegalFor(code)),
   ]);
-  return launchStatusFromRoute({ active: route?.active, gatewayCode: route?.collectionProviderCode, blocked: blocked.has(code) });
+  const { legalHoldReason } = await import("@/lib/country-legal");
+  return launchStatusFromRoute({ active: route?.active, gatewayCode: route?.collectionProviderCode, blocked: blocked.has(code), legalApproved: legalHoldReason(legal) === null });
 }
 
-/** Every Live country code, read from Country routes (route on + gateway, not Blocked). */
+/** Every Live country code, read from Country routes (route on + gateway, not Blocked) and Legal (Approved). */
 export async function liveCountryCodes(): Promise<Set<string>> {
-  const [routes, blocked] = await Promise.all([
+  const [routes, blocked, approved] = await Promise.all([
     prisma.countryActivationCorridor.findMany({ select: { countryCode: true, active: true, collectionProviderCode: true } }),
     import("@/lib/payment-gateway-resolver").then((lib) => lib.blockedCountryCodes()).catch(() => new Set<string>()),
+    import("@/lib/country-legal").then((lib) => lib.legalApprovedCodes()),
   ]);
   return new Set(
     routes
-      .filter((row) => launchStatusFromRoute({ active: row.active, gatewayCode: row.collectionProviderCode, blocked: blocked.has(row.countryCode) }) === "live")
+      .filter(
+        (row) =>
+          launchStatusFromRoute({ active: row.active, gatewayCode: row.collectionProviderCode, blocked: blocked.has(row.countryCode), legalApproved: approved.has(row.countryCode) }) === "live",
+      )
       .map((row) => row.countryCode),
   );
+}
+
+/**
+ * The countries a person may pick when creating an account or setting their profile country: Live ones only.
+ * With the launch check off (tests, local work) every country is offered.
+ */
+export async function liveCountryOptions(): Promise<{ code: string; name: string }[]> {
+  const { COUNTRIES } = await import("@/lib/countries");
+  if (gateOff()) return COUNTRIES;
+  if (testStatuses) return COUNTRIES.filter((row) => testStatuses?.get(row.code) === "live");
+  const live = await liveCountryCodes().catch(() => new Set<string>());
+  return COUNTRIES.filter((row) => live.has(row.code));
 }
 
 export type MoneyGate = { ok: true } | { ok: false; status: LaunchStatus; error: string };
@@ -77,4 +104,15 @@ export async function moneyGateFor(countryCode: string | null | undefined, count
   if (status == null || status === "live") return { ok: true };
   const name = countryName || countryByCode(countryCode)?.name || (countryCode ?? "").toUpperCase();
   return { ok: false, status, error: `Payments are not open in ${name} yet. Nothing was charged.` };
+}
+
+/**
+ * A country picked on a sign-up or profile form must be Live. Returns the refusal to show, or null when the country
+ * is Live, unknown, or left blank.
+ */
+export async function notLiveCountryError(value: string | null | undefined): Promise<string | null> {
+  const { resolveCountry } = await import("@/lib/countries");
+  const country = resolveCountry(value);
+  if (!country) return null;
+  return (await launchStatusOf(country.code)) === "off" ? `Influrios is not open in ${country.name} yet. Choose a country from the list.` : null;
 }

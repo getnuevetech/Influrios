@@ -35,6 +35,7 @@ export function AccountSettings({
   pendingCountry,
   emailPrefs,
   billing,
+  countryOptions,
 }: {
   audience: AccountAudience;
   tab: string;
@@ -52,6 +53,8 @@ export function AccountSettings({
   pendingCountry: string | null;
   emailPrefs: { collaborations: boolean; billing: boolean; outreach: boolean; productNews: boolean };
   billing: BillingPlanView;
+  /** Live countries only: a profile country can only be one Influrios is open in. */
+  countryOptions?: { code: string; name: string }[];
 }) {
   const tabs: string[] = audience === "business" ? [...BUSINESS_TABS] : [...CREATOR_TABS];
   const current = tabs.includes(tab) ? tab : "account";
@@ -96,6 +99,7 @@ export function AccountSettings({
               pendingCountry={pendingCountry}
               saveDetails={actionSavePersonalDetails}
               saveCountry={actionSaveCountry}
+              countryOptions={countryOptions}
             />
           ) : (
             <div className="space-y-3 py-4 text-sm text-indigo">

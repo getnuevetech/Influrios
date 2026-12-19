@@ -3,6 +3,7 @@ import { startValue, type LandingView } from "@/lib/marketing/landing-pages";
 import { notFound } from "next/navigation";
 import { TemporaryCard } from "@/components/marketing/temporary-card";
 import { CountrySelect } from "@/components/country-select";
+import { liveCountryOptions } from "@/lib/launch-countries";
 import { getIntakeSettings } from "@/lib/marketing/settings";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { allocateCardName, cardLinkFor, getGuestDraft } from "@/lib/marketing/store";
@@ -212,7 +213,7 @@ function SaveDetails({ days, template }: { days: number; template: string }) {
 }
 
 export async function GetYourCardView({ searchParams, landing }: { searchParams: Promise<Params>; landing: LandingView }) {
-  const [settings, wording] = await Promise.all([getIntakeSettings(), getWording()]);
+  const [settings, wording, countryOptions] = await Promise.all([getIntakeSettings(), getWording(), liveCountryOptions()]);
   const params = await searchParams;
   const step = one(params, "step");
   // Unsubscribe links keep working even while the page is switched off.
@@ -460,7 +461,7 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
                   <label className="block text-base font-semibold text-white">
                     Country
                     <div className="mt-1.5 [&_input]:rounded-xl [&_input]:py-3 [&_select]:rounded-xl [&_select]:py-3">
-                      <CountrySelect name="country" placeholder="Optional" defaultValue={resolveCountry(startValue(params, landing, "country"))?.name ?? ""} />
+                      <CountrySelect name="country" placeholder="Optional" options={countryOptions} defaultValue={resolveCountry(startValue(params, landing, "country"))?.name ?? ""} />
                     </div>
                   </label>
                 </div>

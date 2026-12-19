@@ -1,3 +1,4 @@
+import { liveCountryOptions } from "@/lib/launch-countries";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BusinessMarketingPage } from "@/components/business-marketing";
@@ -107,6 +108,7 @@ export default async function BusinessPage({ searchParams }: Props) {
         error={params.error}
         sampleProfiles={!livePages}
         plan={params.plan}
+        countryOptions={await liveCountryOptions()}
         legalTitles={{
           terms: terms?.title,
           electronicConsent: electronicConsent?.title,

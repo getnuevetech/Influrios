@@ -63,6 +63,8 @@ export async function actionBuildCard(formData: FormData) {
   if (!specialty) back(page, { error: "Choose your area of specialty.", handle: text(formData, "handle", 200), platform: platformHint });
   const countryRaw = text(formData, "country", 80);
   const country = countryRaw ? resolveCountry(countryRaw)?.name ?? "" : "";
+  const notLive = await (await import("@/lib/launch-countries")).notLiveCountryError(country);
+  if (notLive) back(page, { error: notLive, handle: text(formData, "handle", 200), platform: platformHint });
   const displayName = text(formData, "displayName", 80) || parsed.displayName;
   const avatar = await resolveSocialAvatar(parsed.platform, parsed.handle).catch(() => null);
   let draftId = "";
@@ -218,6 +220,8 @@ export async function actionConnectSocial(network: string, formData: FormData) {
   const specialtyRaw = text(formData, "specialty", 60);
   const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
   if (!specialty) back(page, { error: "Choose your area of specialty, then connect your account." });
+  const notLive = await (await import("@/lib/launch-countries")).notLiveCountryError(text(formData, "country", 80));
+  if (notLive) back(page, { error: notLive });
   const guest = await guestKeyHash();
   if (!guest) back(page, { error: "Turn on cookies to connect your account." });
   const state = randomBytes(24).toString("base64url");

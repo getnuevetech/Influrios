@@ -48,12 +48,15 @@ export function BusinessMarketingPage({
   legalTitles,
   sampleProfiles = false,
   plan,
+  countryOptions,
 }: {
   landing: BusinessLandingConfig;
   recommended: RecommendedInfluencer[];
   error?: string;
   sampleProfiles?: boolean;
   plan?: string;
+  /** Live countries only: an account can be created only in a country Influrios is open in. */
+  countryOptions?: { code: string; name: string }[];
   legalTitles?: {
     terms?: string | null;
     electronicConsent?: string | null;
@@ -345,6 +348,7 @@ export function BusinessMarketingPage({
             error={error}
             legalTitles={legalTitles}
             plan={plan}
+            countryOptions={countryOptions}
           />
 
           <aside className="rounded-2xl bg-gradient-to-br from-[#633CFF] to-[#2979FF] p-6 text-white shadow-sm">

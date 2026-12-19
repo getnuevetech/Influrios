@@ -2123,11 +2123,6 @@ model CollaborationJurisdiction {
   managedIntroductionEnabled Boolean   @default(false)
   /// Managed negotiation / campaign service level (managed_campaign).
   managedNegotiationEnabled  Boolean   @default(false)
-  /// APPROVED | PENDING | BLOCKED — Dev Addendum §24.
-  legalReviewStatus          String    @default("PENDING")
-  capabilityNotes            String    @default("")
-  capabilitiesEffectiveFrom  DateTime?
-  capabilitiesEffectiveTo    DateTime?
   /// W3.5 — optional review window override (hours); null = marketplace settings default.
   reviewWindowHours          Int?
   /// W3.5 — optional max revisions override; null = marketplace settings default.
@@ -2136,6 +2131,22 @@ model CollaborationJurisdiction {
   minorDigits                Int       @default(2)
   providerCode               String    @default("primary")
   updatedAt                  DateTime  @updatedAt
+}
+
+/// Legal review per country (Admin -> Legal -> Countries). A country whose route is on stays Coming soon until its
+/// review is APPROVED and in effect (person's rule, 19 Dec 2026). No row means PENDING.
+model CountryLegalReview {
+  countryCode          String    @id
+  /// APPROVED | PENDING | BLOCKED
+  status               String    @default("PENDING")
+  /// Legal document keys that must be published (for every country or for this one) before the review can be APPROVED.
+  requiredDocumentKeys String[]  @default([])
+  effectiveFrom        DateTime?
+  effectiveTo          DateTime?
+  notes                String    @default("")
+  reviewedBy           String    @default("")
+  reviewedAt           DateTime?
+  updatedAt            DateTime  @updatedAt
 }
 
 /// Versioned collaboration fee rules (Phase O). Replaces data/collaboration-fees.json rules[].

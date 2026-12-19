@@ -32,6 +32,7 @@ import { loadPayoutFallbackCurrency } from "@/lib/payout-readiness";
 import { loadGatewayFacts } from "@/lib/payment-flow-facts";
 import { chainMissing, PAYMENT_FLOW_LABELS, PAYMENT_FLOWS } from "@/lib/payment-flows";
 import { launchStatusFromRoute } from "@/lib/launch-countries";
+import { countryLegalMap, legalHoldReason } from "@/lib/country-legal";
 import { BLOCKED_GROUP_NAME, isBlockedGroupName, pickGateway, recentBlockedPayments } from "@/lib/payment-gateway-resolver";
 import { getDefaultBackupGateway, listProviders } from "@/lib/providers";
 import { loadRouteReadinessContext, routeMissing } from "@/lib/route-readiness";
@@ -107,6 +108,7 @@ export async function CountryRoutesPanel({
     loadGatewayFacts().catch(() => new Map()),
     recentBlockedPayments(8).catch(() => []),
   ]);
+  const legalBy = await countryLegalMap();
   const canSetDefault = hasPermission(session, "gateways.edit");
   const defaultGaps = PAYMENT_FLOWS.map((flow) => ({
     flow,
@@ -152,11 +154,16 @@ export async function CountryRoutesPanel({
       ...(defaultGateway && !blocked ? [{ code: defaultGateway.code, source: "default" as const }] : []),
     ];
     const dealChoice = pickGateway({ candidates, facts, flow: "DEAL", countryName: corridor.countryCode });
-    // Live: route on with a gateway (and not Blocked). Everything else is Coming soon and takes no money.
-    const launch = launchStatusFromRoute({ active: corridor.active, gatewayCode: corridor.collectionProviderCode, blocked });
-    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice, launch };
+    // Live: route on with a gateway, not Blocked, and legal review Approved (Admin -> Legal -> Countries).
+    // Everything else is Coming soon and takes no money.
+    const legal = legalBy.get(corridor.countryCode) ?? null;
+    const legalHold = legalHoldReason(legal ?? { status: "PENDING", effectiveFrom: null, effectiveTo: null });
+    const launch = launchStatusFromRoute({ active: corridor.active, gatewayCode: corridor.collectionProviderCode, blocked, legalApproved: legalHold === null });
+    return { corridor, jurisdiction, decision, missing, group, blocked, dealChoice, launch, legal, legalHold };
   });
   const liveRows = rows.filter((row) => row.launch === "live");
+  // Ready on routes but held back by legal review: only Legal can let these go Live.
+  const heldByLegal = rows.filter((row) => row.corridor.active && row.corridor.collectionProviderCode && !row.blocked && row.legalHold);
   const soonRows = rows.filter((row) => row.launch !== "live");
   // Only Live countries take money, so only they can be "missing" a gateway or account.
   const noGateway = rows.filter((row) => row.launch === "live" && row.corridor.active && !row.blocked && !row.dealChoice.ok);
@@ -352,10 +359,22 @@ export async function CountryRoutesPanel({
         <div className="border-b border-[#E4EBFF] px-4 py-3">
           <h3 className="font-display text-lg font-bold text-indigo">Live countries</h3>
           <p className="mt-1 text-sm text-muted">
-            A country is live when its route is on and it has a gateway (its own or its group&apos;s). Only live countries can sign up
-            and pay. Every other country is Coming soon: its visitors see the waitlist message.
+            A country is live when its route is on, it has a gateway (its own or its group&apos;s) and its legal review is Approved on{" "}
+            <Link href="/admin/legal?tab=countries" className="font-semibold text-violet hover:underline">
+              Legal → Countries
+            </Link>
+            . Only live countries can sign up and pay. Every other country is Coming soon: its visitors see the waitlist message.
           </p>
         </div>
+        {heldByLegal.length > 0 ? (
+          <div className="border-b border-[#E4EBFF] bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Ready here but held back by legal review:{" "}
+            {heldByLegal.map((row) => `${corridorCountryByCode(row.corridor.countryCode)?.name ?? row.corridor.countryCode} (${row.legalHold})`).join(", ")}.{" "}
+            <Link href="/admin/legal?tab=countries" className="font-semibold underline">
+              Review them in Legal
+            </Link>
+          </div>
+        ) : null}
         {unready.length > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4EBFF] bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span>
@@ -378,12 +397,13 @@ export async function CountryRoutesPanel({
               <th className="px-4 py-3">Gateway</th>
               <th className="px-4 py-3">Currency</th>
               <th className="px-4 py-3">Can complete a deal</th>
+              <th className="px-4 py-3" title="Set on Legal → Countries; read only here.">Legal</th>
               <th className="px-4 py-3" title="Turning a country off moves it to Coming soon: no sign-ups or payments.">Route</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody>
-            {liveRows.map(({ corridor, decision, missing, group, blocked, dealChoice }) => (
+            {liveRows.map(({ corridor, decision, missing, group, blocked, dealChoice, legal }) => (
               <tr key={corridor.countryCode} className="border-b border-[#E4EBFF] align-top last:border-0">
                 <td className="px-4 py-3 font-semibold text-indigo">
                   {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}
@@ -412,6 +432,10 @@ export async function CountryRoutesPanel({
                   ) : (
                     <span className="text-amber-800">{missing.join("; ")}</span>
                   )}
+                </td>
+                <td className="px-4 py-3 text-xs">
+                  <span className="font-semibold text-emerald-700">Approved</span>
+                  {legal?.effectiveTo ? <span className="block text-muted">until {legal.effectiveTo.toISOString().slice(0, 10)}</span> : null}
                 </td>
                 <td className="px-4 py-3">
                   {canEdit ? (
@@ -455,7 +479,7 @@ export async function CountryRoutesPanel({
             ))}
             {liveRows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-muted">
+                <td colSpan={8} className="px-4 py-6 text-muted">
                   No live countries yet. Give a country a gateway (or put it in a group with one) and turn its route on.
                 </td>
               </tr>
@@ -464,14 +488,14 @@ export async function CountryRoutesPanel({
         </table>
         {soonRows.length > 0 ? (
           <div className="border-t border-[#E4EBFF] px-4 py-3">
-            <AdminCollapse title="Coming soon" subtitle={`${soonRows.length} countr${soonRows.length === 1 ? "y" : "ies"}: route off, no gateway, or Blocked`}>
+            <AdminCollapse title="Coming soon" subtitle={`${soonRows.length} countr${soonRows.length === 1 ? "y" : "ies"}: route off, no gateway, Blocked, or legal review not Approved`}>
               <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 {soonRows.map(({ corridor, blocked }) => (
                   <li key={corridor.countryCode} className="flex items-center justify-between gap-2">
                     <span>
                       {corridorCountryByCode(corridor.countryCode)?.name ?? corridor.countryCode}{" "}
                       <span className="text-xs text-muted">
-                        {blocked ? "Blocked" : !corridor.collectionProviderCode ? "no gateway" : "route off"}
+                        {blocked ? "Blocked" : !corridor.collectionProviderCode ? "no gateway" : !corridor.active ? "route off" : "legal review"}
                       </span>
                     </span>
                     <span className="flex items-center gap-2">

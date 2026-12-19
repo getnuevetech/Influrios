@@ -2,12 +2,11 @@ import Link from "next/link";
 import {
   actionSaveMetaWebhook,
   actionSaveSocialNetwork,
-  actionSaveSocialPolicy,
 } from "@/app/admin/social/actions";
 import { requireAdminPage } from "@/app/admin/guard";
 import { hasPermission } from "@/lib/admin-auth";
 import { getMetaWebhookConfig, metaWebhookPath } from "@/lib/meta-webhook";
-import { callbackAbsoluteUrl, callbackPath, getSocialPolicy, listSocialNetworks, tiktokCallbackUrl } from "@/lib/social-connect";
+import { callbackAbsoluteUrl, callbackPath, listSocialNetworks, tiktokCallbackUrl } from "@/lib/social-connect";
 import { tiktokRedirectUri } from "@/lib/social-sync";
 import { providerAuthorizePreview, socialNetwork } from "@/lib/social-sync";
 
@@ -22,13 +21,11 @@ export default async function AdminSocialPage({ searchParams }: Props) {
   const session = await requireAdminPage("social");
   const canEdit = hasPermission(session, "social.edit");
   const params = await searchParams;
-  let policy: Awaited<ReturnType<typeof getSocialPolicy>> | null = null;
   let networks: Awaited<ReturnType<typeof listSocialNetworks>> = [];
   let metaWebhook: Awaited<ReturnType<typeof getMetaWebhookConfig>> | null = null;
   let dbError = false;
   try {
-    [policy, networks, metaWebhook] = await Promise.all([
-      getSocialPolicy(),
+    [networks, metaWebhook] = await Promise.all([
       listSocialNetworks(),
       getMetaWebhookConfig(),
     ]);
@@ -207,28 +204,13 @@ export default async function AdminSocialPage({ searchParams }: Props) {
         </p>
       </details>
 
-      {policy ? (
-        <form action={actionSaveSocialPolicy} className="mt-6 grid gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4">
-          <h2 className="font-display text-lg font-bold text-indigo">Influencer agreement</h2>
-          <p className="text-sm text-muted">
-            Change the version whenever the terms or policy text changes. Existing connections must be accepted again
-            before the next sync.
-          </p>
-          <label className="block text-sm font-semibold text-indigo">
-            Version
-            <input name="version" defaultValue={policy.version} disabled={!canEdit} className={inputClass} />
-          </label>
-          <label className="block text-sm font-semibold text-indigo">
-            Terms
-            <textarea name="termsText" rows={4} defaultValue={policy.termsText} disabled={!canEdit} className={inputClass} />
-          </label>
-          <label className="block text-sm font-semibold text-indigo">
-            Policy
-            <textarea name="policyText" rows={4} defaultValue={policy.policyText} disabled={!canEdit} className={inputClass} />
-          </label>
-          {canEdit ? <button type="submit" className="btn-primary w-fit">Save terms</button> : null}
-        </form>
-      ) : null}
+      <p className="mt-6 text-sm text-muted">
+        The influencer agreement accepted before a social login is on{" "}
+        <Link href="/admin/legal#influencer-agreement" className="font-semibold text-violet hover:underline">
+          Legal
+        </Link>
+        .
+      </p>
 
       <section className="mt-8 space-y-4">
         <h2 className="font-display text-lg font-bold text-indigo">Networks</h2>

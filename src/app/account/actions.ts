@@ -336,6 +336,9 @@ export async function actionSaveCountry(formData: FormData) {
   if (!session) redirect("/login?next=/account?tab=account");
   const country = String(formData.get("country") ?? "").trim();
   if (!country) redirect(`/account?tab=account&error=${encodeURIComponent("Choose a country.")}`);
+  // Only Live countries can be chosen (Country routes + Legal).
+  const notLive = await (await import("@/lib/launch-countries")).notLiveCountryError(country);
+  if (notLive) redirect(`/account?tab=account&error=${encodeURIComponent(notLive)}`);
   const { getCreatorSessionDraft, updateDraftProfile } = await import("@/lib/claim");
   const draft = await getCreatorSessionDraft().catch(() => null);
   if (!draft) {

@@ -13,12 +13,13 @@ describe("launch countries", () => {
   });
 
   it("is Live only when the route is on with a gateway and not Blocked", () => {
-    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "stripe" }), "live");
-    assert.equal(launchStatusFromRoute({ active: false, gatewayCode: "stripe" }), "off");
-    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "" }), "off");
-    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: null }), "off");
-    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "airwallex", blocked: true }), "off");
-    assert.equal(launchStatusFromRoute({ active: undefined, gatewayCode: undefined }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "stripe", legalApproved: true }), "live");
+    assert.equal(launchStatusFromRoute({ active: false, gatewayCode: "stripe", legalApproved: true }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "", legalApproved: true }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: null, legalApproved: true }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "airwallex", blocked: true, legalApproved: true }), "off");
+    assert.equal(launchStatusFromRoute({ active: true, gatewayCode: "stripe", legalApproved: false }), "off", "pending legal review keeps it Coming soon");
+    assert.equal(launchStatusFromRoute({ active: undefined, gatewayCode: undefined, legalApproved: true }), "off");
   });
 
   it("answers Coming soon for a country with no route, and nothing for an unknown code", async () => {
@@ -55,7 +56,14 @@ describe("launch countries", () => {
         create: { countryCode: code, active: true, collectionProviderCode: "stripe", gatewaySource: "country" },
         update: { active: true, collectionProviderCode: "stripe", gatewaySource: "country" },
       });
+      // Route on with a gateway, but legal review still pending: Coming soon.
+      await prisma.countryLegalReview.deleteMany({ where: { countryCode: code } });
+      assert.equal(await launchStatusOf(code), "off");
+      await prisma.countryLegalReview.create({ data: { countryCode: code, status: "APPROVED" } });
       assert.equal(await launchStatusOf(code), "live");
+      await prisma.countryLegalReview.update({ where: { countryCode: code }, data: { effectiveFrom: new Date(Date.now() + 86_400_000 * 3) } });
+      assert.equal(await launchStatusOf(code), "off", "approval not in effect yet");
+      await prisma.countryLegalReview.update({ where: { countryCode: code }, data: { effectiveFrom: null } });
       await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: false } });
       assert.equal(await launchStatusOf(code), "off");
       await prisma.countryActivationCorridor.update({ where: { countryCode: code }, data: { active: true, collectionProviderCode: null } });
@@ -71,6 +79,7 @@ describe("launch countries", () => {
       assert.ok(!(await liveCountryCodes()).has(code));
     } finally {
       await prisma.countryActivationCorridor.deleteMany({ where: { countryCode: code } });
+      await prisma.countryLegalReview.deleteMany({ where: { countryCode: code } });
       if (prior !== undefined) process.env.INFLURIOS_LAUNCH_GATE = prior;
       setLaunchStatusesForTests(new Map([["US", "live"]]));
     }
