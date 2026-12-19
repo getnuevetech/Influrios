@@ -1521,3 +1521,101 @@ export function formatListingBudget(budget: string | null | undefined): string {
   }
   return raw;
 }
+
+export type ListingModeration = "publish" | "hide" | "close";
+
+const MODERATION_STATUS: Record<ListingModeration, "published" | "draft" | "closed"> = {
+  publish: "published",
+  hide: "draft",
+  close: "closed",
+};
+
+const MODERATION_WORD: Record<ListingModeration, string> = {
+  publish: "published again",
+  hide: "hidden",
+  close: "closed",
+};
+
+/**
+ * Admin moderation of a listing someone else wrote: only its visibility changes (publish, hide, close).
+ * Hide and close need a reason, which is emailed to the owner and kept in the audit log. The content and
+ * the owning workspace are never changed here.
+ */
+export async function moderateListing(input: {
+  kind: "request" | "opportunity";
+  id: string;
+  action: ListingModeration;
+  reason: string;
+  actor: string;
+}): Promise<{ ok: true; emailed: boolean } | { ok: false; error: string }> {
+  const status = MODERATION_STATUS[input.action];
+  if (!status) return { ok: false, error: "Choose publish, hide or close." };
+  const reason = input.reason.trim();
+  if (input.action !== "publish" && reason.length < 8) {
+    return { ok: false, error: "Give the owner a reason of at least 8 characters. It is emailed to them." };
+  }
+  let title = "";
+  let ownerEmail: string | null = null;
+  let before = "";
+  let actionUrl = "";
+  const { liveMailLinks } = await import("@/lib/email-live");
+  const origin = liveMailLinks().origin;
+  if (input.kind === "request") {
+    const row = await prisma.marketplaceBusinessRequest.findUnique({
+      where: { id: input.id },
+      select: { status: true, brand: true, lookingFor: true, workspace: { select: { owner: { select: { email: true } } } } },
+    });
+    if (!row) return { ok: false, error: "That listing no longer exists." };
+    before = row.status;
+    title = row.lookingFor || row.brand;
+    ownerEmail = row.workspace?.owner?.email ?? null;
+    actionUrl = `${origin}/business/home`;
+    await prisma.marketplaceBusinessRequest.update({
+      where: { id: input.id },
+      data: { status, ...(status === "published" && before !== "published" ? { publishedAt: new Date() } : {}) },
+    });
+  } else {
+    const row = await prisma.marketplaceCreatorOpportunity.findUnique({
+      where: { id: input.id },
+      select: { status: true, lookingFor: true, creatorSlug: true },
+    });
+    if (!row) return { ok: false, error: "That listing no longer exists." };
+    before = row.status;
+    title = row.lookingFor;
+    const creator = await prisma.creator.findUnique({ where: { slug: row.creatorSlug }, select: { user: { select: { email: true } } } });
+    ownerEmail = creator?.user?.email ?? null;
+    actionUrl = `${origin}/creator`;
+    await prisma.marketplaceCreatorOpportunity.update({
+      where: { id: input.id },
+      data: { status, ...(status === "published" && before !== "published" ? { publishedAt: new Date() } : {}) },
+    });
+  }
+  await prisma.auditLog
+    .create({
+      data: {
+        actor: input.actor,
+        action: `listing.${input.action}`,
+        objectType: input.kind === "request" ? "marketplace_business_request" : "marketplace_creator_opportunity",
+        objectId: input.id,
+        before: { status: before },
+        after: { status, reason },
+      },
+    })
+    .catch(() => undefined);
+  let emailed = false;
+  if (ownerEmail && before !== status) {
+    const { deliverCatalogEmail } = await import("@/lib/email-live");
+    const sent = await deliverCatalogEmail({
+      templateId: "account.listing_moderated",
+      to: ownerEmail,
+      vars: {
+        listing_title: title || "your listing",
+        listing_action: MODERATION_WORD[input.action],
+        moderation_reason: reason || "It meets the opportunity board rules.",
+        action_url: actionUrl,
+      },
+    }).catch(() => ({ sent: false }));
+    emailed = sent.sent;
+  }
+  return { ok: true, emailed };
+}

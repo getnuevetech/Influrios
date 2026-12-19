@@ -301,6 +301,33 @@
       ]
     },
     {
+      "id": "account.listing_moderated",
+      "group": "account",
+      "audience": "Business or influencer who owns a listing",
+      "trigger": "An admin hides, closes or republishes a listing on the opportunity board",
+      "subject": "Your listing “{{listing_title}}” was {{listing_action}}",
+      "preheader": "An Influrios reviewer changed how your listing shows on the opportunity board.",
+      "title": "Your listing was {{listing_action}}",
+      "body": [
+        "An Influrios reviewer {{listing_action}} your listing “{{listing_title}}” on the opportunity board.",
+        "Reason: {{moderation_reason}}",
+        "Nothing you wrote was changed. Reply to this email or contact support if you think this is a mistake."
+      ],
+      "cta": "Open your listings",
+      "cta_url": "{{action_url}}",
+      "facts": [],
+      "category": "transactional",
+      "guard": "Moderation changes visibility only. Never claim content was edited.",
+      "version": 1,
+      "enabled": false,
+      "variables": [
+        "action_url",
+        "listing_action",
+        "listing_title",
+        "moderation_reason"
+      ]
+    },
+    {
       "id": "invite.collaboration",
       "group": "invite",
       "audience": "Invited influencer",
