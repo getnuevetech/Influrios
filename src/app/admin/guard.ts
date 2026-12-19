@@ -32,7 +32,7 @@ const MODULE_PATH: Record<AdminModule, string> = {
   shortlinks: "/admin/short-links",
   mail: "/admin/mail",
   jobs: "/admin/jobs",
-  collab_finance: "/admin/collaboration-ops",
+  collab_finance: "/admin/finance",
   homepage: "/admin/homepage",
   landing: "/admin/collaboration-landing",
   faq: "/admin/faq",

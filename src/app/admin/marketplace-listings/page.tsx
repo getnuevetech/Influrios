@@ -1,3 +1,4 @@
+import { CollabRulesForm } from "@/app/admin/collaboration-ops/collab-rules";
 import Link from "next/link";
 import { formatListingBudget } from "@/lib/marketplace-listings";
 import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
@@ -283,6 +284,7 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
           </AdminCollapse>
         ) : null}
       </section>
+      <CollabRulesForm part="expire" />
     </div>
   );
 }

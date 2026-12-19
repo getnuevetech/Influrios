@@ -107,12 +107,6 @@ const SIDE_GROUPS: SideGroup[] = [
       { href: "/admin/matching", label: "Managed Matching", module: "matching", icon: "agency" },
       { href: "/admin/pairings", label: "Influencer Pairings", module: "matching", icon: "agency" },
       { href: "/admin/intelligence", label: "Intelligence", module: "intelligence", icon: "stats" },
-      {
-        href: "/admin/collaboration-ops",
-        label: "Collaboration ops",
-        module: "collab_finance",
-        icon: "collab",
-      },
       { href: "/admin/trust", label: "Trust & Disputes", module: "trust", icon: "access" },
       { href: "/admin/support", label: "Support tickets", module: "support", icon: "invites" },
     ],

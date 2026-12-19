@@ -21,7 +21,6 @@ export async function actionToggleCorridor(formData: FormData) {
     redirect(`/admin/payment-settings?section=routes&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  revalidatePath("/admin/collaboration-ops");
   redirect(`/admin/payment-settings?section=routes&saved=${active ? "activated" : "suspended"}`);
 }
 

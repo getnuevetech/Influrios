@@ -1,3 +1,4 @@
+import { CollabRulesForm } from "@/app/admin/collaboration-ops/collab-rules";
 import { ProposalRulesForm } from "@/app/admin/plans/proposal-rules";
 import { DealSwitchForm } from "@/app/admin/marketplace/deal-settings";
 import { PlansFeatures, type PlanFeatureEditor, type PricedPlanRow } from "@/app/admin/plans/plans-features";
@@ -138,6 +139,9 @@ export default async function AdminPlansPage({ searchParams }: Props) {
           <ProposalRulesForm canEdit={hasPermission(session, "collaborations.edit")} />
         </section>
       ) : null}
+      <div className="mt-6">
+        <CollabRulesForm part="mentorship" />
+      </div>
       <div className="mt-6">
         <DealSwitchForm
           name="collab_os_v1"

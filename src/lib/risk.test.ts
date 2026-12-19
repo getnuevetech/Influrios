@@ -76,11 +76,9 @@ describe("gross cap and ledger totals", () => {
     assert.equal(totals.find((row) => row.currency === "")?.heldCents, 2_000);
     const source = readFileSync("src/lib/ledger.ts", "utf8");
     const marketplace = readFileSync("src/app/admin/contract-ledger/ledger-totals-panel.tsx", "utf8");
-    const ops = readFileSync("src/app/admin/collaboration-ops/page.tsx", "utf8");
     assert.equal(source.includes('|| "USD"'), false);
     assert.equal(source.includes('?? "USD"'), false);
     assert.match(marketplace, /formatStoredMoney\(row\.heldCents, row\.currency\)/);
-    assert.match(ops, /formatStoredMoney\(row\.heldCents, row\.currency\)/);
   });
 });
 

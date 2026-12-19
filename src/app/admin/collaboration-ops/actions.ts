@@ -16,53 +16,68 @@ function bool(formData: FormData, key: string) {
   return String(formData.get(key) ?? "") === "1" || String(formData.get(key) ?? "") === "on";
 }
 
-export async function actionSaveCollabControlPlane(formData: FormData) {
+/** Each part of the collaboration rules now sits on the page it governs (Collaboration ops was removed). */
+const PART_PAGES = {
+  dual: "/admin/trust",
+  mentorship: "/admin/plans",
+  guest: "/admin/guests",
+  expire: "/admin/marketplace-listings",
+} as const;
+type Part = keyof typeof PART_PAGES;
+
+export async function actionSaveCollabRules(formData: FormData) {
   const session = await requireAdminAction("collab_finance.manage");
-  const dualUsd = Number(formData.get("dualApprovalUsd"));
-  const dualApprovalThresholdCents =
-    Number.isFinite(dualUsd) && dualUsd >= 0 ? Math.round(dualUsd * 100) : 500_00;
-
-  // Only a change to the dual-approval money threshold is high-risk and needs the password.
+  const part = String(formData.get("part") ?? "") as Part;
+  const back = PART_PAGES[part];
+  if (!back) redirect("/admin?error=forbidden");
+  const anchor = "#collab-rules";
   const current = await getCollabControlPlane();
-  if (dualApprovalThresholdCents !== current.dualApprovalThresholdCents) {
-    const stepUp = await requireCollabFinanceHighRisk(
-      session,
-      String(formData.get("stepUpPassword") ?? ""),
-    );
-    if (!stepUp.ok) {
-      redirect(`/admin/collaboration-ops?error=${encodeURIComponent(stepUp.error)}`);
+  if (part === "dual") {
+    const dualUsd = Number(formData.get("dualApprovalUsd"));
+    const dualApprovalThresholdCents = Number.isFinite(dualUsd) && dualUsd >= 0 ? Math.round(dualUsd * 100) : current.dualApprovalThresholdCents;
+    // A change to the dual-approval money threshold is high-risk and needs the password.
+    if (dualApprovalThresholdCents !== current.dualApprovalThresholdCents) {
+      const stepUp = await requireCollabFinanceHighRisk(session, String(formData.get("stepUpPassword") ?? ""));
+      if (!stepUp.ok) redirect(`${back}?error=${encodeURIComponent(stepUp.error)}${anchor}`);
     }
+    await saveCollabControlPlane({ actor: session.email, dualApprovalThresholdCents });
+  } else if (part === "mentorship") {
+    await saveCollabControlPlane({
+      actor: session.email,
+      mentorship: {
+        enabled: bool(formData, "mentorshipEnabled"),
+        minFollowers: num(formData, "minFollowers", current.mentorship.minFollowers),
+        requireIdentityVerified: bool(formData, "requireIdentityVerified"),
+        requireGlobalPayoutReady: bool(formData, "requireGlobalPayoutReady"),
+        notes: String(formData.get("mentorshipNotes") ?? ""),
+      },
+    });
+  } else if (part === "guest") {
+    await saveCollabControlPlane({
+      actor: session.email,
+      guestCollab: {
+        proposeSoft: num(formData, "proposeSoft", current.guestCollab.proposeSoft),
+        proposeHard: num(formData, "proposeHard", current.guestCollab.proposeHard),
+        applySoft: num(formData, "applySoft", current.guestCollab.applySoft),
+        applyHard: num(formData, "applyHard", current.guestCollab.applyHard),
+      },
+    });
+  } else {
+    await saveCollabControlPlane({
+      actor: session.email,
+      applicationExpire: {
+        mode: String(formData.get("applicationExpireMode") ?? "manual") === "auto" ? "auto" : "manual",
+        afterDays: num(formData, "applicationExpireAfterDays", current.applicationExpire.afterDays),
+      },
+    });
   }
-
-  await saveCollabControlPlane({
-    actor: session.email,
-    dualApprovalThresholdCents,
-    mentorship: {
-      enabled: bool(formData, "mentorshipEnabled"),
-      minFollowers: num(formData, "minFollowers", 1_000),
-      requireIdentityVerified: bool(formData, "requireIdentityVerified"),
-      requireGlobalPayoutReady: bool(formData, "requireGlobalPayoutReady"),
-      notes: String(formData.get("mentorshipNotes") ?? ""),
-    },
-    guestCollab: {
-      proposeSoft: num(formData, "proposeSoft", 1),
-      proposeHard: num(formData, "proposeHard", 2),
-      applySoft: num(formData, "applySoft", 2),
-      applyHard: num(formData, "applyHard", 3),
-    },
-    applicationExpire: {
-      mode: String(formData.get("applicationExpireMode") ?? "manual") === "auto" ? "auto" : "manual",
-      afterDays: num(formData, "applicationExpireAfterDays", 14),
-    },
-  });
-  revalidatePath("/admin/collaboration-ops");
-  revalidatePath("/admin/payment-settings");
-  redirect("/admin/collaboration-ops?saved=1");
+  revalidatePath(back);
+  redirect(`${back}?saved=collab_rules${anchor}`);
 }
 
 export async function actionQueueApplicationExpireSweep() {
   await requireAdminAction("collab_finance.manage");
   await enqueueMarketplaceApplicationExpireSweep();
-  revalidatePath("/admin/collaboration-ops");
-  redirect("/admin/collaboration-ops?swept=1");
+  revalidatePath("/admin/jobs");
+  redirect("/admin/jobs?ran=application_expire");
 }

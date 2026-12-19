@@ -1,3 +1,4 @@
+import { CollabRulesForm } from "@/app/admin/collaboration-ops/collab-rules";
 import Link from "next/link";
 import { requireAdminPage } from "@/app/admin/guard";
 import { DealSettingsNotice, AttributionClaimsSection, DisputeReasonsSection } from "@/app/admin/marketplace/deal-settings";
@@ -214,6 +215,7 @@ export default async function AdminTrustPage({ searchParams }: Props) {
           <AttributionClaimsSection session={session} params={dealParams} />
         </div>
       ) : null}
+      <CollabRulesForm part="dual" />
     </div>
   );
 }
