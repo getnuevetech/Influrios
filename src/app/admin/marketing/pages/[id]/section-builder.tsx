@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { actionSaveSectionWork, actionUploadSectionImage } from "@/app/admin/marketing/pages/section-actions";
+import { actionSaveSectionWork, actionSectionPhotos, actionSectionPhotoStatus, actionSectionsAi, actionUploadSectionImage } from "@/app/admin/marketing/pages/section-actions";
 import {
   hasForm,
   item as blankItem,
@@ -65,7 +65,13 @@ export function SectionBuilder({
   initialTheme,
   hasDraft,
   canEdit,
+  audience,
+  photosSince,
 }: {
+  /** The admin's note on who the page is for; the AI writes for them. */
+  audience: string;
+  /** Set while AI photos are being made for the page: when the oldest one was asked for. */
+  photosSince: string;
   pageId: string;
   path: string;
   live: boolean;
@@ -85,6 +91,85 @@ export function SectionBuilder({
   const [dragging, setDragging] = useState("");
   const dirty = useRef(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const [note, setNote] = useState(audience);
+  const [withPhotos, setWithPhotos] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [aiMessage, setAiMessage] = useState("");
+  const [confirmDesign, setConfirmDesign] = useState(false);
+  const [since, setSince] = useState(photosSince);
+  const [photosLeft, setPhotosLeft] = useState(photosSince ? 1 : 0);
+  const applied = useRef(new Set<string>());
+
+  // While AI photos are being made, each one is put into its section as soon as it is ready.
+  useEffect(() => {
+    if (!since) return;
+    let stopped = false;
+    const tick = async () => {
+      const status = await actionSectionPhotoStatus({ id: pageId, since }).catch(() => null);
+      if (stopped || !status) return;
+      const fresh = status.ready.filter((photo) => !applied.current.has(photo.id));
+      if (fresh.length) {
+        fresh.forEach((photo) => applied.current.add(photo.id));
+        // The photos are already saved with the page; putting them in here keeps the next save from undoing them.
+        setSections((current) =>
+          current.map((section) => {
+            const mine = fresh.filter((photo) => photo.sectionId === section.id);
+            if (!mine.length) return section;
+            const next = { ...section, items: [...section.items] };
+            for (const photo of mine) {
+              if (photo.slot < 0) next.image = photo.path;
+              else if (next.items[photo.slot]) next.items[photo.slot] = { ...next.items[photo.slot], image: photo.path };
+            }
+            return next;
+          }),
+        );
+        setVersion((value) => value + 1);
+      }
+      if (status.failed.length) setAiMessage(`A photo could not be made: ${status.failed[0]}`);
+      setPhotosLeft(status.pending);
+      if (!status.pending) setSince("");
+    };
+    void tick();
+    const timer = setInterval(tick, 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [since, pageId]);
+
+  const runAi = async (mode: "design" | "rewrite" | "section", sectionId?: string) => {
+    setBusy(mode === "section" ? `section:${sectionId}` : mode);
+    setAiMessage("");
+    setConfirmDesign(false);
+    const result = await actionSectionsAi({ id: pageId, sections, theme, mode, sectionId, audience: note, photos: withPhotos }).catch(() => ({ ok: false as const, message: "The AI couldn't answer. Check your connection." }));
+    setBusy("");
+    if (!result.ok) {
+      setAiMessage(result.message);
+      return;
+    }
+    dirty.current = false;
+    setSections(result.sections);
+    setTheme(result.theme);
+    setState(result.state);
+    setVersion((value) => value + 1);
+    if (mode === "design") setSelected(result.sections[0]?.id ?? "");
+    if (result.photos) {
+      setSince(result.since);
+      setPhotosLeft(result.photos);
+    }
+    setAiMessage(`The AI ${mode === "design" ? "designed the page" : mode === "rewrite" ? "rewrote the words" : "rewrote this section"}. Check every line before you publish.`);
+  };
+
+  const newPhotos = async (sectionId: string) => {
+    setBusy(`photos:${sectionId}`);
+    setAiMessage("");
+    const result = await actionSectionPhotos({ id: pageId, sections, theme, sectionId }).catch(() => ({ ok: false as const, message: "Could not ask for photos. Check your connection." }));
+    setBusy("");
+    if (!result.ok) return setAiMessage(result.message);
+    dirty.current = false;
+    setSince(result.since);
+    setPhotosLeft(result.photos);
+  };
 
   // Saves a moment after the last change; the preview reloads once it is saved.
   useEffect(() => {
@@ -253,6 +338,41 @@ export function SectionBuilder({
             ))}
           </div>
         </div>
+        {canEdit ? (
+          <div className="space-y-2 rounded-xl border border-[#E9D5FF] bg-[#FAF5FF] p-3">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#6D28D9]">AI</h2>
+            <label className="block text-xs font-semibold text-indigo">
+              Who is this page for
+              <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={600} placeholder="Fitness creators in Lagos who want local gym deals" className={`${input} text-xs`} />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-indigo">
+              <input type="checkbox" checked={withPhotos} onChange={(event) => setWithPhotos(event.target.checked)} />
+              Make new photos too
+            </label>
+            {confirmDesign ? (
+              <div className="space-y-1 rounded-lg bg-white p-2 text-xs text-indigo">
+                <p>This replaces every section with a new design. Your current sections are lost.</p>
+                <span className="flex gap-3">
+                  <button type="button" onClick={() => runAi("design")} className="font-semibold text-[#6D28D9] underline">
+                    Design it
+                  </button>
+                  <button type="button" onClick={() => setConfirmDesign(false)} className="text-muted underline">
+                    Cancel
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <button type="button" disabled={Boolean(busy)} onClick={() => setConfirmDesign(true)} className="w-full rounded-lg bg-[#7C3AED] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                {busy === "design" ? "Designing…" : "Design the whole page with AI"}
+              </button>
+            )}
+            <button type="button" disabled={Boolean(busy)} onClick={() => runAi("rewrite")} className="w-full rounded-lg border border-[#C4B5FD] bg-white px-3 py-2 text-xs font-semibold text-[#6D28D9] disabled:opacity-50">
+              {busy === "rewrite" ? "Writing…" : "Rewrite every section's words"}
+            </button>
+            {photosLeft ? <p className="text-xs text-[#6D28D9]">Making AI photos… they appear as each one is ready; keep editing.</p> : null}
+            {aiMessage ? <p className="text-xs text-indigo">{aiMessage}</p> : null}
+          </div>
+        ) : null}
         {hasForm(sections) ? null : (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">This page has no sign-up form. Add a Sign-up form section, or pick the &quot;With form&quot; hero design, so visitors can sign up.</p>
         )}
@@ -268,6 +388,9 @@ export function SectionBuilder({
             key={current.id}
             section={current}
             canEdit={canEdit}
+            busy={busy}
+            onRewrite={() => runAi("section", current.id)}
+            onPhotos={() => newPhotos(current.id)}
             onChange={(patch) => update(current.id, patch)}
             onRemove={() => remove(current.id)}
             themeDark={THEMES[theme].dark}
@@ -309,12 +432,18 @@ export function SectionBuilder({
 function SectionEditor({
   section,
   canEdit,
+  busy,
+  onRewrite,
+  onPhotos,
   onChange,
   onRemove,
   themeDark,
 }: {
   section: LandingSection;
   canEdit: boolean;
+  busy: string;
+  onRewrite: () => void;
+  onPhotos: () => void;
   onChange: (patch: Partial<LandingSection>) => void;
   onRemove: () => void;
   themeDark: string;
@@ -370,6 +499,19 @@ function SectionEditor({
           ))}
         </div>
       </div>
+
+      {section.kind !== "stats" && section.kind !== "video" ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={Boolean(busy)} onClick={onRewrite} className="rounded-lg border border-[#C4B5FD] bg-[#FAF5FF] px-3 py-1.5 text-xs font-semibold text-[#6D28D9] disabled:opacity-50">
+            {busy === `section:${section.id}` ? "Writing…" : "✦ Rewrite this section with AI"}
+          </button>
+          {section.kind === "text" || SECTION_META[section.kind].items?.fields.includes("image") ? (
+            <button type="button" disabled={Boolean(busy)} onClick={onPhotos} className="rounded-lg border border-[#C4B5FD] bg-[#FAF5FF] px-3 py-1.5 text-xs font-semibold text-[#6D28D9] disabled:opacity-50">
+              {busy === `photos:${section.id}` ? "Asking…" : "✦ New AI photos"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {section.kind === "form" ? (
         <p className="rounded-lg bg-[#F4F1FB] px-3 py-2 text-xs text-indigo">The form itself is the page&apos;s sign-up form (Page settings). Leave the button label empty to keep the form&apos;s own.</p>

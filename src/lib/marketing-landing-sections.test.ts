@@ -113,10 +113,12 @@ describe("landing page builder", () => {
 
   it("new pages start from a guide and carry the chosen sign-up form", () => {
     const actions = readFileSync("src/app/admin/marketing/pages/landing-actions.ts", "utf8");
-    assert.match(actions, /const sections = sectionsFromGuide\(guide as Guide/);
-    assert.match(actions, /theme: GUIDE_THEME\[guide as Guide\]/);
+    assert.match(actions, /const sections = sectionsFromGuide\(start,/);
+    assert.match(actions, /theme: GUIDE_THEME\[start\]/);
+    assert.match(actions, /mode: guide === "ai" \? "design" : "rewrite"/);
     const form = readFileSync("src/app/admin/marketing/pages/new/page.tsx", "utf8");
     assert.match(form, /name="guide" value="blank"/);
+    assert.match(form, /name="guide" value="ai"/);
     assert.match(form, /<select name="type"/);
   });
 });
