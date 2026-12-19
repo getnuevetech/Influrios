@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { referralId, withReferralParam } from "./referral-cookie";
@@ -115,8 +116,13 @@ describe("referral program", () => {
       referredEmail: "new@example.com",
       alreadyRegistered: false,
     });
-    assert.equal(bare.ok, false);
-    if (!bare.ok) assert.equal(bare.reason, "no-reward");
+    // Tracking only: a sign-up is logged with no reward at all.
+    assert.equal(bare.ok, true);
+    const tracking = readFileSync("src/lib/referrals.ts", "utf8");
+    assert.match(tracking, /const reward: ReferralReward = \{ kind: "" \};/);
+    const admin = readFileSync("src/app/admin/referrals/referral-signups.tsx", "utf8");
+    assert.equal(admin.includes('name="amount"'), false);
+    assert.equal(admin.includes('name="currency"'), false);
 
     assert.equal(referralRewardLabel({ rewardKind: "points", points: 25, amountCents: 0, currency: "" }), "25 points");
     assert.equal(

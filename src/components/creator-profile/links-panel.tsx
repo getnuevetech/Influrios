@@ -76,8 +76,7 @@ export function LinksManagementPanel({
                     </div>
                   ) : null}
                   <p className="text-xs text-muted">
-                    This short link is the referral link. A new account that starts from it is logged with the reward admin
-                    saved.
+                    This short link is the referral link. A new account that starts from it is logged here.
                   </p>
                   {referrals.length === 0 ? (
                     <p className="text-xs text-muted">No referral registrations yet.</p>
