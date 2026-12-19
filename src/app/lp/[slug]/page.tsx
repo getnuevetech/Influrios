@@ -38,8 +38,12 @@ async function load(slug: string): Promise<{ page: LandingPageRow; preview: bool
   const page = await landingPageBySlug(clean);
   if (!page) return null;
   if (page.status === "live") return { page, preview: false };
+  return (await canPreview()) ? { page, preview: true } : null;
+}
+
+async function canPreview() {
   const admin = await getAdminSession().catch(() => null);
-  return admin && hasPermission(admin, "marketing.view") ? { page, preview: true } : null;
+  return Boolean(admin && hasPermission(admin, "marketing.view"));
 }
 
 function one(params: Params, key: string) {
@@ -92,16 +96,21 @@ export default async function AdminLandingPage({ params, searchParams }: { param
   const query = await searchParams;
   // The editor's preview frame (?admin_preview=1) is not a visit.
   const framed = Boolean(one(query, "admin_preview"));
-  if (showsSections(page, query)) {
+  // The builder's preview of a live page's unpublished edits (?draft=1), for admins only.
+  const draft = one(query, "draft") === "1" && page.draftSections ? await canPreview() : false;
+  const sections = draft ? page.draftSections! : page.sections;
+  const theme = draft ? page.draftTheme || page.theme : page.theme;
+  if (showsSections({ ...page, sections }, query)) {
     // The page's sign-up form belongs to its funnel, which has its own switch in Marketing settings.
     const settings = await getIntakeSettings();
     if (!settings[landingType(page.type)!.switchKey]) notFound();
     return (
       <>
         {preview ? <PreviewNote status={page.status} /> : null}
-        <LandingSections sections={page.sections} theme={themeFor(page.theme)} landing={viewFor(page)} params={query} error={one(query, "error").slice(0, 300)} />
+        {draft ? <DraftNote /> : null}
+        <LandingSections sections={sections} theme={themeFor(theme)} landing={viewFor(page)} params={query} error={one(query, "error").slice(0, 300)} />
         {wantsForm(query) ? <FormFocus /> : null}
-        {preview || framed ? null : <TrafficBeacon page={landingType(page.type)!.funnel} landing={page.id} />}
+        {preview || framed || draft ? null : <TrafficBeacon page={landingType(page.type)!.funnel} landing={page.id} />}
       </>
     );
   }
@@ -118,6 +127,14 @@ function PreviewNote({ status }: { status: LandingPageRow["status"] }) {
   return (
     <p className="bg-[#FEF3C7] px-4 py-2 text-center text-sm font-semibold text-[#92400E]" role="status">
       Preview: this page is {status === "draft" ? "a draft" : "turned off"}. Only admins can open it.
+    </p>
+  );
+}
+
+function DraftNote() {
+  return (
+    <p className="bg-[#EDE9FE] px-4 py-2 text-center text-sm font-semibold text-[#5B21B6]" role="status">
+      Preview of unpublished changes. Visitors still see the published page.
     </p>
   );
 }

@@ -6,6 +6,8 @@
  */
 import { headers } from "next/headers";
 
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db";
 import { getLandingContent, normalizeContent, type LandingContent, type LandingPageKey } from "@/lib/marketing/content";
 import { normalizeSections, type LandingSection, type ThemeKey, isThemeKey } from "@/lib/marketing/sections";
@@ -37,6 +39,9 @@ export type LandingPageRow = {
   /** The page's own sections; empty for an older page still built on its type's page. */
   sections: LandingSection[];
   theme: ThemeKey;
+  /** A live page's unpublished section edits (null when there are none). */
+  draftSections: LandingSection[] | null;
+  draftTheme: ThemeKey | "";
   publishedAt: Date | null;
   updatedAt: Date;
   updatedBy: string;
@@ -61,6 +66,8 @@ export function rowFrom(row: NonNullable<DbRow>): LandingPageRow | null {
     aiFields: Array.isArray(row.aiFields) ? row.aiFields.filter((key): key is string => typeof key === "string").slice(0, 400) : [],
     sections: normalizeSections(row.sections),
     theme: isThemeKey(row.theme) ? row.theme : "midnight",
+    draftSections: row.draftSections === null || row.draftSections === undefined ? null : normalizeSections(row.draftSections),
+    draftTheme: isThemeKey(row.draftTheme) ? row.draftTheme : "",
     publishedAt: row.publishedAt,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
@@ -202,6 +209,46 @@ export async function setLandingPageStatus(id: string, status: LandingStatus, ac
     data: { status, updatedBy: actor, ...(status === "live" ? { publishedAt: new Date() } : {}) },
   });
   await audit(actor, `marketing_landing_page_${status === "live" ? "published" : status === "off" ? "turned_off" : "unpublished"}`, id);
+}
+
+/**
+ * Saves the section builder's work. A live page keeps showing its published sections: the edits wait as a
+ * draft, seen only in the admin preview, until "Publish changes". A draft or turned-off page saves straight away.
+ */
+export async function saveSectionWork(id: string, input: { sections: LandingSection[]; theme: ThemeKey }, actor: string): Promise<"draft" | "saved" | null> {
+  const page = await landingPageById(id);
+  if (!page) return null;
+  const sections = json(normalizeSections(input.sections));
+  if (page.status === "live") {
+    await prisma.marketingLandingPage.update({ where: { id }, data: { draftSections: sections, draftTheme: input.theme, updatedBy: actor } });
+    return "draft";
+  }
+  await prisma.marketingLandingPage.update({ where: { id }, data: { sections, theme: input.theme, draftSections: Prisma.DbNull, draftTheme: "", updatedBy: actor } });
+  return "saved";
+}
+
+/** Puts a live page's unpublished section edits live. */
+export async function publishSectionDraft(id: string, actor: string) {
+  const page = await landingPageById(id);
+  if (!page?.draftSections) return false;
+  await prisma.marketingLandingPage.update({
+    where: { id },
+    data: { sections: json(page.draftSections), theme: page.draftTheme || page.theme, draftSections: Prisma.DbNull, draftTheme: "", updatedBy: actor },
+  });
+  await audit(actor, "marketing_landing_page_sections_published", id);
+  return true;
+}
+
+/** Throws away a live page's unpublished section edits. */
+export async function discardSectionDraft(id: string, actor: string) {
+  await prisma.marketingLandingPage.update({ where: { id }, data: { draftSections: Prisma.DbNull, draftTheme: "", updatedBy: actor } });
+  await audit(actor, "marketing_landing_page_sections_discarded", id);
+}
+
+/** Gives an older page (built on its type's page) its own sections, made from its current words and photos. */
+export async function startOwnSections(id: string, sections: LandingSection[], theme: ThemeKey, actor: string) {
+  await prisma.marketingLandingPage.update({ where: { id }, data: { sections: json(normalizeSections(sections)), theme, draftSections: Prisma.DbNull, draftTheme: "", updatedBy: actor } });
+  await audit(actor, "marketing_landing_page_sections_started", id);
 }
 
 /** Deletes the page. Its visits and saves stay in the funnel counts of its type. */

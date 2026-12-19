@@ -4,7 +4,7 @@
  * one of several designs, in the page's colour theme. The four built-in pages are only starting layouts
  * (sectionsFromGuide): once made, nothing links the page back to them. Stored in MarketingLandingPage.sections.
  */
-import { DEFAULT_CONTENT, fillCities, normalizeContent, safeImage, type LandingContent, type LandingPageKey } from "@/lib/marketing/content";
+import type { LandingPageKey } from "@/lib/marketing/content";
 
 export const SECTION_KINDS = ["hero", "stats", "steps", "examples", "text", "form", "faq", "video", "cta"] as const;
 export type SectionKind = (typeof SECTION_KINDS)[number];
@@ -198,13 +198,22 @@ export function videoEmbed(url: string): string {
   return "";
 }
 
+/** Site paths or https images only (as content.ts safeImage; kept here so the builder can use this file). */
+export function safeImage(value: unknown): string {
+  const text = String(value ?? "").trim().slice(0, 500);
+  if (!text) return "";
+  if (text.startsWith("/") && !text.startsWith("//") && !text.includes("..") && !/[\s"'<>\\]/.test(text)) return text;
+  if (/^https:\/\/[^\s"'<>\\]+$/.test(text)) return text;
+  return "";
+}
+
 let counter = 0;
 export function newSectionId(kind: string) {
   counter = (counter + 1) % 1_000_000;
   return `${kind}-${Date.now().toString(36)}${counter.toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 }
 
-function blank(kind: SectionKind): LandingSection {
+export function blank(kind: SectionKind): LandingSection {
   return {
     id: newSectionId(kind),
     kind,
@@ -224,7 +233,7 @@ function blank(kind: SectionKind): LandingSection {
   };
 }
 
-const item = (input: Partial<SectionItem>): SectionItem => ({ title: "", line: "", image: "", value: "", ...input });
+export const item = (input: Partial<SectionItem>): SectionItem => ({ title: "", line: "", image: "", value: "", ...input });
 
 /** A new section of a kind, with placeholder words the admin replaces. */
 export function newSection(kind: SectionKind): LandingSection {
@@ -314,45 +323,7 @@ export function hasForm(sections: LandingSection[]) {
   return visibleSections(sections).some((section) => section.kind === "form" || (section.kind === "hero" && section.design === "withForm"));
 }
 
-// ---------------------------------------------------------------------------
-// Starting layouts
-// ---------------------------------------------------------------------------
-
 export type Guide = LandingPageKey | "blank";
 
 /** The starting theme of each guide, close to the built-in page it is modelled on. */
 export const GUIDE_THEME: Record<Guide, ThemeKey> = { card: "indigo", collab: "plum", brief: "teal", global: "midnight", blank: "midnight" };
-
-/**
- * A first layout for a new page. "blank" is a hero and the form; a built-in page's guide copies that page's
- * words, photos, steps and examples into sections of the same kinds. The result is the page's own copy.
- */
-export function sectionsFromGuide(guide: Guide, current?: LandingContent): LandingSection[] {
-  if (guide === "blank") return [newSection("hero"), { ...newSection("form"), ctaLabel: "" }];
-  const content = current ?? normalizeContent(guide, DEFAULT_CONTENT[guide]);
-  const intro = content.intro;
-  // Global steps name the first photo's cities ({1}, {2}, {3}); the copy keeps the words, not the placeholders.
-  const cities = (text: string) => fillCities(text, content.slides[0]?.tags ?? []);
-  const hero: LandingSection = {
-    ...blank("hero"),
-    design: guide === "global" ? "trio" : guide === "collab" ? "full" : guide === "brief" ? "splitLeft" : "split",
-    title: intro.headline,
-    accent: intro.headlineAccent,
-    line: intro.subheading,
-    ctaLabel: intro.ctaLabel,
-    secondaryLabel: intro.secondaryLabel,
-    intervalSeconds: content.intervalSeconds,
-    items: content.slides.map((slide) => item({ image: slide.image, title: slide.alt })),
-  };
-  const sections: LandingSection[] = [hero];
-  if (intro.steps.length) {
-    sections.push({ ...blank("steps"), design: guide === "brief" ? "numbered" : "cards", title: intro.stepsTitle || "How it works", items: intro.steps.map((step) => item({ title: cities(step.title), line: cities(step.line) })) });
-  }
-  const examples = intro.examples.length
-    ? intro.examples.map((example) => item({ image: example.image, title: example.title, line: example.subtitle ? `@${example.subtitle}` : example.lines.map((line) => [line.label, line.text].filter(Boolean).join(": ")).join(" · ") }))
-    : content.examples.map((example) => item({ image: example.image, title: example.title, line: example.line }));
-  if (examples.length) sections.push({ ...blank("examples"), design: examples.every((row) => row.image) ? "photoGrid" : "tickets", title: intro.exampleLabel || content.examplesTitle, items: examples.slice(0, 8) });
-  sections.push({ ...blank("form"), design: "side", title: [content.headline, content.headlineAccent].filter(Boolean).join(" "), line: content.subheading, ctaLabel: content.ctaLabel });
-  if (intro.footnote) sections.push({ ...blank("cta"), title: intro.footnote, ctaLabel: intro.ctaLabel });
-  return normalizeSections(sections);
-}

@@ -28,7 +28,10 @@ export function LandingSections({ sections, theme, landing, params, error }: { s
   return (
     <div style={style} className="text-[var(--lp-ink)]" data-landing-sections>
       {visibleSections(sections).map((section) => (
-        <Section key={section.id} section={section} ctx={ctx} />
+        // The builder's preview finds a section by its id to select it on click.
+        <div key={section.id} data-section-id={section.id}>
+          <Section section={section} ctx={ctx} />
+        </div>
       ))}
     </div>
   );

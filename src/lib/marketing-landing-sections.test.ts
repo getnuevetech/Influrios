@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { LANDING_PAGES } from "./marketing/content";
-import { hasForm, newSection, normalizeSections, safeLink, SECTION_KINDS, SECTION_META, sectionsFromGuide, themeFor, videoEmbed } from "./marketing/sections";
+import { hasForm, newSection, normalizeSections, safeLink, SECTION_KINDS, SECTION_META, themeFor, videoEmbed } from "./marketing/sections";
+import { sectionsFromGuide } from "./marketing/sections-guide";
 
 describe("landing page sections", () => {
   it("every kind has designs and a starting section that survives normalizing", () => {

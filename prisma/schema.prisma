@@ -4040,6 +4040,9 @@ model MarketingLandingPage {
   sections    Json      @default("[]")
   /// Colour theme key of a page with sections (src/lib/marketing/sections.ts THEMES).
   theme       String    @default("")
+  /// Unpublished edits of a live page's sections and theme, shown only in the admin preview until published.
+  draftSections Json?
+  draftTheme  String    @default("")
   createdBy   String    @default("")
   updatedBy   String    @default("")
   publishedAt DateTime?
