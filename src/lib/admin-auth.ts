@@ -259,11 +259,11 @@ export const ADMIN_PERMISSION_GROUPS: {
   },
   {
     module: "marketplace",
-    label: "Marketplace ledger",
-    description: "Prefunding, milestone templates, and the provider-held ledger",
+    label: "Deal money (marketplace)",
+    description: "Payouts & releases, contract ledger, deal rules and the provider-held ledger. Prefunding, milestone templates, and the provider-held ledger",
     permissions: [
-      { id: "marketplace.view", label: "View marketplace ledger", hint: "Open prefund and milestone records" },
-      { id: "marketplace.manage", label: "Manage marketplace ledger", hint: "Edit jurisdictions, templates, and the provider" },
+      { id: "marketplace.view", label: "View deal money", hint: "Open payouts, prefund and milestone records" },
+      { id: "marketplace.manage", label: "Manage deal money", hint: "Edit deal rules, templates, and the provider" },
     ],
   },
   {
@@ -485,10 +485,10 @@ export const ADMIN_PERMISSION_GROUPS: {
   },
   {
     module: "listings",
-    label: "Marketplace listings",
+    label: "Opportunity board",
     description: "Business requests and influencer opportunities published by admins",
     permissions: [
-      { id: "listings.view", label: "View listings", hint: "Open marketplace listings" },
+      { id: "listings.view", label: "View listings", hint: "Open the opportunity board" },
       { id: "listings.edit", label: "Edit listings", hint: "Publish and change listings" },
     ],
   },

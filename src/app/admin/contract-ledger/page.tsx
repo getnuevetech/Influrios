@@ -5,6 +5,7 @@ import { LedgerFilters } from "./ledger-filters";
 import { IconChevronDown, IconChevronRight, IconDownload, IconInfo, IconShield } from "./ledger-icons";
 import { ReconciliationButtons, ReconciliationSelectors } from "./reconciliation-controls";
 import { ReconciliationTab } from "./reconciliation-tab";
+import { LedgerTotalsPanel } from "./ledger-totals-panel";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Contract ledger · Admin" };
@@ -171,6 +172,7 @@ export default async function ContractLedgerPage({ searchParams }: Props) {
               </tbody>
             </table>
           </div>
+          <LedgerTotalsPanel />
         </>
       )}
     </div>

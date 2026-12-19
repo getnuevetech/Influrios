@@ -106,7 +106,7 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
           { href: "/admin/payment-settings?section=routes", title: "Country routes", blurb: "Suspend / activate country matrix" },
           { href: "/admin/payment-settings?section=fees", title: "Fees & policies", blurb: "Versioned commission matrix" },
           { href: "/admin/payment-settings?section=providers", title: "Providers", blurb: "Gateway readiness by country" },
-          { href: "/admin/marketplace", title: "Financial reports", blurb: "Ledger totals & monthly report" },
+          { href: "/admin/contract-ledger", title: "Financial reports", blurb: "Ledger totals & monthly report" },
           { href: "/admin/trust", title: "Risk / disputes", blurb: "Mediation & dual-approval decisions" },
           { href: "/admin/guests", title: "Guest profile gates", blurb: "Discover/profile soft & hard stops" },
           { href: "/admin/pairings", title: "Influencer pairings", blurb: "Suggested influencer-to-influencer collaborations" },
@@ -308,7 +308,7 @@ export default async function AdminCollaborationOpsPage({ searchParams }: Props)
       <AdminCollapse title="Financial snapshot">
         <h2 className="sr-only">Financial snapshot</h2>
         <p className="mt-1 text-xs text-muted">
-          Live ledger totals (provider-held). Full monthly report lives on Marketplace ledger when the financial reports
+          Live ledger totals (provider-held). Full monthly report lives on Contract ledger when the financial reports
           switch is on.
         </p>
         {totals.length === 0 ? (

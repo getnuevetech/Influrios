@@ -7,7 +7,9 @@ import {
   actionToggleSpecialty,
 } from "@/app/admin/taxonomy/actions";
 import { requireAdminPage } from "@/app/admin/guard";
-import { hasPermission } from "@/lib/admin-auth";
+import { DealSettingsNotice, CampaignIntentSection } from "@/app/admin/marketplace/deal-settings";
+
+import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { getDirectory } from "@/lib/directory";
 import { COMMERCIAL_MODE, CONTENT_STYLE, listDiscoveryFacets } from "@/lib/discovery-facets";
 import { prisma } from "@/lib/db";
@@ -15,11 +17,12 @@ import { prisma } from "@/lib/db";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Taxonomy · Admin" };
 
-type Props = { searchParams: Promise<{ saved?: string; error?: string }> };
+type Props = { searchParams: Promise<{ saved?: string; error?: string; mktSaved?: string; mktError?: string }> };
 
 export default async function AdminTaxonomyPage({ searchParams }: Props) {
   const session = await requireAdminPage("taxonomy");
   const query = await searchParams;
+  const dealParams = { mktSaved: query.mktSaved, mktError: query.mktError };
   const canEdit = hasPermission(session, "taxonomy.edit");
   const directory = await getDirectory();
   const facets = await listDiscoveryFacets().catch(() => []);
@@ -162,6 +165,12 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
       ) : null}
       <FacetTable title="Content styles" rows={contentStyles} canEdit={canEdit} />
       <FacetTable title="Commercial modes" rows={commercialModes} canEdit={canEdit} />
+      {canAccessModule(session, "marketplace") ? (
+        <div className="mt-8 space-y-4">
+          <DealSettingsNotice params={dealParams} />
+          <CampaignIntentSection session={session} params={dealParams} />
+        </div>
+      ) : null}
     </div>
   );
 }

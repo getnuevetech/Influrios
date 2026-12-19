@@ -45,7 +45,7 @@ describe("chargeback evidence pack", () => {
     assert.equal(parseChargebackEvidence({ amountCents: 4_000 })?.currency, "");
     assert.equal(parseChargebackEvidence({ currency: "gbp" })?.currency, "GBP");
     const source = readFileSync("src/lib/chargeback-evidence.ts", "utf8");
-    const page = readFileSync("src/app/admin/marketplace/page.tsx", "utf8");
+    const page = readFileSync("src/app/admin/finance/held-cancellations-panel.tsx", "utf8");
     assert.equal(source.includes('|| "USD"'), false);
     assert.equal(source.includes(': "USD"'), false);
     assert.match(page, /formatStoredMoney\(funding\.evidence\.amountCents, funding\.evidence\.currency\)/);

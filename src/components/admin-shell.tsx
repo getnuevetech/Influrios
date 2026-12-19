@@ -155,6 +155,12 @@ export function AdminSidebar({
 }) {
   const pathname = usePathname() || "/admin";
   const searchParams = useSearchParams();
+  // A nested page with its own link (e.g. /admin/marketplace/settings) lights only its own entry, not its parent's.
+  const nestedPaths = groups
+    .flatMap((group) => group.links)
+    .map((link) => new URL(link.href, "https://influrios.local").pathname);
+  const ownedByNestedLink = (path: string) =>
+    nestedPaths.some((other) => other !== path && other.startsWith(`${path}/`) && (pathname === other || pathname.startsWith(`${other}/`)));
 
   return (
     <aside className="sticky top-[57px] flex h-[calc(100vh-57px)] w-[240px] shrink-0 flex-col border-r border-[#E4EBFF] bg-white">
@@ -184,7 +190,8 @@ export function AdminSidebar({
                   active = pathname === "/admin/accounts" && !currentTab;
                 } else {
                   active =
-                    pathname === itemUrl.pathname || pathname.startsWith(`${itemUrl.pathname}/`);
+                    (pathname === itemUrl.pathname || pathname.startsWith(`${itemUrl.pathname}/`)) &&
+                    !ownedByNestedLink(itemUrl.pathname);
                 }
                 return (
                   <Link

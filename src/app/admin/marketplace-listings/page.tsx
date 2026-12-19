@@ -17,7 +17,7 @@ import { AdminCollapse } from "@/components/admin-collapse";
 import { getDirectory } from "@/lib/directory";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Marketplace listings · Admin" };
+export const metadata = { title: "Opportunity board · Admin" };
 
 type Props = { searchParams: Promise<{ saved?: string; error?: string }> };
 
@@ -40,9 +40,9 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
         <Link href="/admin" className="text-sm font-semibold text-violet hover:underline">
           ← Admin
         </Link>
-        <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Marketplace listings</h1>
+        <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Opportunity board</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted">
-          Publish business requests and influencer opportunities that a business or an admin stored.
+          The public opportunity board: business requests and influencer opportunities that a business or an admin stored. Publish, change or hide them here.
           The launch sample brands are not created. A leftover sample stays off the public page.
           Saving it requires a real brand or influencer and a summary that no longer match the sample.
         </p>
