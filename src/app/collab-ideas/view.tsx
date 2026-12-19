@@ -7,7 +7,8 @@ import { ideaCards, IDEAS_PLATFORMS, type IdeaCard, type IdeasInput } from "@/li
 import { ideasResult, intakeForOwner, memberMatchesFor, type MemberMatch } from "@/lib/marketing/ideas-store";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { specialtyLabel } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
 import { demoExamples } from "@/lib/marketing/examples";
 import { PairingCard } from "@/components/marketing/pairing-card";
@@ -198,6 +199,7 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
 }
 
 async function Entry({ error, params, landing }: { landing: LandingView; error: string; params: Params }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   const content = landing.content;
   const tickets: Ticket[] = content.examples.length
     ? content.examples.map((example, index) => ({ key: `admin-${index}`, label: content.examplesTitle, title: example.title, line: example.line, image: example.image || "/demo/categories/cat-lifestyle.jpg" }))
@@ -243,11 +245,11 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
               <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" defaultValue={one(params, "handle")} className={control} />
             </Field>
             <Field label="Specialty" icon="spark" htmlFor="ci-specialty">
-              <select id="ci-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
+              <select id="ci-specialty" name="specialty" required defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
                 <option value="" disabled>
                   Choose your specialty
                 </option>
-                {SPECIALTY_TAXONOMY.map((row) => (
+                {specialtyCatalog.map((row) => (
                   <option key={row.slug} value={row.slug}>
                     {row.name}
                   </option>

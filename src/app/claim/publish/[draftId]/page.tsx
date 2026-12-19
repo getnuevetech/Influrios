@@ -6,7 +6,7 @@ import { PlaceFields } from "@/components/place-fields";
 import { PublicInfluencerCard } from "@/components/public-influencer-card";
 import { canReadPrivateDraft, claimPublishBlockers, draftToSeedCreator, getDraft } from "@/lib/claim";
 import { BIO_MIN_CHARS } from "@/lib/onboarding";
-import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Publish your Influencer Card" };
@@ -17,6 +17,7 @@ type Props = {
 };
 
 export default async function ClaimPublishPage({ params, searchParams }: Props) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   const { draftId } = await params;
   const q = await searchParams;
   const draft = await getDraft(draftId);
@@ -107,7 +108,7 @@ export default async function ClaimPublishPage({ params, searchParams }: Props) 
                 className="mt-1 w-full rounded-xl border border-border px-3 py-2 font-normal"
               >
                 <option value="">Choose a specialty</option>
-                {SPECIALTY_TAXONOMY.map((group) => (
+                {specialtyCatalog.map((group) => (
                   <optgroup key={group.slug} label={group.name}>
                     <option value={group.slug}>{group.name}</option>
                     {group.children?.map((child) => (

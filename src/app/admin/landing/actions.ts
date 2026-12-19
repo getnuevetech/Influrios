@@ -329,7 +329,7 @@ export async function actionSaveInfluencerIdentity(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save identity labels";
-    redirect(`/admin/influencer-identity?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/taxonomy?tab=identity&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/influencer-identity?saved=1");
+  redirect("/admin/taxonomy?tab=identity&saved=1");
 }

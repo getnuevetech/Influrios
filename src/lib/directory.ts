@@ -473,6 +473,51 @@ export async function updateSpecialtyActive(input: { actor: string; slug: string
     },
   });
   invalidateDirectoryCache();
+  (await import("@/lib/specialty-catalog")).invalidateSpecialtyCatalog();
+}
+
+/** Add a specialty (top level, or under a parent). Its slug is made once from the name and never changes. */
+export async function addSpecialty(input: { actor: string; name: string; parentSlug?: string }) {
+  const { specialtySlugFromName, invalidateSpecialtyCatalog } = await import("@/lib/specialty-catalog");
+  const name = input.name.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (name.length < 2) throw new Error("Enter a specialty name.");
+  const slug = specialtySlugFromName(name);
+  if (!slug) throw new Error("Use letters or numbers in the name.");
+  if (await prisma.specialty.findUnique({ where: { slug } })) throw new Error(`A specialty with the link name “${slug}” already exists.`);
+  let parentId: string | null = null;
+  if (input.parentSlug) {
+    const parent = await prisma.specialty.findUnique({ where: { slug: input.parentSlug } });
+    if (!parent) throw new Error("That parent specialty no longer exists.");
+    if (parent.parentId) throw new Error("Add sub-specialties under a top-level specialty.");
+    parentId = parent.id;
+  }
+  const last = await prisma.specialty.findFirst({ where: { parentId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
+  const row = await prisma.specialty.create({
+    data: { slug, name, parentId, sortOrder: (last?.sortOrder ?? -1) + 1, active: true },
+  });
+  await prisma.auditLog.create({
+    data: { actor: input.actor, action: "taxonomy.add", objectType: "Specialty", objectId: row.id, after: { slug, name, parent: input.parentSlug ?? null } },
+  });
+  invalidateDirectoryCache();
+  invalidateSpecialtyCatalog();
+  return row;
+}
+
+/** Rename a specialty. Only the shown name changes; the slug stays, so profiles, links and synonyms keep pointing at it. */
+export async function renameSpecialty(input: { actor: string; slug: string; name: string }) {
+  const { invalidateSpecialtyCatalog } = await import("@/lib/specialty-catalog");
+  const name = input.name.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (name.length < 2) throw new Error("Enter a specialty name.");
+  const before = await prisma.specialty.findUnique({ where: { slug: input.slug } });
+  if (!before) throw new Error("Specialty not found");
+  if (before.name === name) return before;
+  const after = await prisma.specialty.update({ where: { slug: input.slug }, data: { name } });
+  await prisma.auditLog.create({
+    data: { actor: input.actor, action: "taxonomy.rename", objectType: "Specialty", objectId: after.id, before: { name: before.name }, after: { name } },
+  });
+  invalidateDirectoryCache();
+  invalidateSpecialtyCatalog();
+  return after;
 }
 
 export async function addSpecialtySynonym(input: { actor: string; slug: string; term: string }) {

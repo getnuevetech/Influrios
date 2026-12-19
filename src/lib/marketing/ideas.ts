@@ -24,7 +24,7 @@ export const PARTNERS_PER_KIND = 3;
 export type IdeasInput = { platform: IdeasPlatform; handle: string; specialty: string; country: string; city: string };
 
 /** Platform, handle, specialty and country are required; city is optional. Country is stored as its ISO code. */
-export function parseIdeasInput(raw: Record<string, unknown>): { ok: true; value: IdeasInput } | { ok: false; message: string } {
+export function parseIdeasInput(raw: Record<string, unknown>, knownSlugs?: readonly string[]): { ok: true; value: IdeasInput } | { ok: false; message: string } {
   const platform = String(raw.platform ?? "").trim().toUpperCase();
   if (!IDEAS_PLATFORMS.some(([value]) => value === platform)) return { ok: false, message: "Choose your social platform." };
   const handle = String(raw.handle ?? "")
@@ -34,7 +34,7 @@ export function parseIdeasInput(raw: Record<string, unknown>): { ok: true; value
     .slice(0, 60);
   if (!/^[A-Za-z0-9._-]{2,40}$/.test(handle)) return { ok: false, message: "Enter your social handle, like @yourname." };
   const specialty = String(raw.specialty ?? "").trim();
-  if (!SPECIALTY_TAXONOMY.some((row) => row.slug === specialty)) return { ok: false, message: "Choose your specialty." };
+  if (!(knownSlugs ? knownSlugs.includes(specialty) : SPECIALTY_TAXONOMY.some((row) => row.slug === specialty))) return { ok: false, message: "Choose your specialty." };
   const country = resolveCountry(String(raw.country ?? ""));
   if (!country) return { ok: false, message: "Choose your country." };
   const city = String(raw.city ?? "").trim().slice(0, 60);
