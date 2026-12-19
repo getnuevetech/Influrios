@@ -8,7 +8,7 @@ describe("collaboration ops page is gone, its rules live where they are used", (
   it("old page only redirects", () => {
     const page = read("src/app/admin/collaboration-ops/page.tsx");
     assert.match(page, /requireAdminPage\("collab_finance"\)/);
-    assert.match(page, /redirect\("\/admin\/finance"\)/);
+    assert.match(page, /redirect\("\/admin\/marketplace\?tab=exceptions"\)/);
   });
 
   it("each rule part has a home page", () => {

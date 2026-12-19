@@ -48,7 +48,7 @@ export default async function AdminFundingTransactionPage({ params, searchParams
     <div className="space-y-6">
       <div>
         <Link href="/admin/marketplace" className="text-sm font-semibold text-violet hover:underline">
-          ← Payouts &amp; releases
+          ← Money operations
         </Link>
         <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Transaction</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted">

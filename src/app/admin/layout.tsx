@@ -126,10 +126,9 @@ const SIDE_GROUPS: SideGroup[] = [
         module: "discounts",
         icon: "billing",
       },
-      { href: "/admin/marketplace", label: "Payouts & releases", anyModules: ["marketplace", "payouts"], icon: "billing" },
+      { href: "/admin/marketplace", label: "Money operations", anyModules: ["marketplace", "payouts", "collab_finance"], icon: "billing" },
       { href: "/admin/contract-ledger", label: "Contract ledger", module: "marketplace", icon: "billing" },
       { href: "/admin/kyc", label: "KYC", module: "kyc", icon: "cards" },
-      { href: "/admin/finance", label: "Finance", module: "collab_finance", icon: "billing" },
     ],
   },
   {

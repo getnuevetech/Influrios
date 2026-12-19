@@ -73,7 +73,7 @@ export default async function AdminDealsPage({ searchParams }: Props) {
         <p className="max-w-3xl text-sm text-muted">
           Every prefund with what the provider holds, what was released, its milestones and change orders. Open one to see the
           whole deal. Payout releases are on{" "}
-          <Link href="/admin/marketplace" className="font-semibold text-violet hover:underline">Payouts &amp; releases</Link>.
+          <Link href="/admin/marketplace" className="font-semibold text-violet hover:underline">Money operations</Link>.
         </p>
         <FundedDealsList session={session} params={params} />
       </div>

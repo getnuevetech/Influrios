@@ -260,7 +260,7 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "marketplace",
     label: "Deal money (marketplace)",
-    description: "Payouts & releases, contract ledger, deal rules and the provider-held ledger. Prefunding, milestone templates, and the provider-held ledger",
+    description: "Money operations, contract ledger, deal rules and the provider-held ledger. Prefunding, milestone templates, and the provider-held ledger",
     permissions: [
       { id: "marketplace.view", label: "View deal money", hint: "Open payouts, prefund and milestone records" },
       { id: "marketplace.manage", label: "Manage deal money", hint: "Edit deal rules, templates, and the provider" },

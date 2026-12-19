@@ -9,5 +9,5 @@ export const dynamic = "force-dynamic";
  */
 export default async function AdminCollaborationOpsPage() {
   await requireAdminPage("collab_finance");
-  redirect("/admin/finance");
+  redirect("/admin/marketplace?tab=exceptions");
 }

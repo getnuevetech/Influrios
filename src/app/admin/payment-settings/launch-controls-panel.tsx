@@ -118,7 +118,7 @@ export async function LaunchControlsPanel() {
               <label className="flex gap-2"><input type="checkbox" name="teamFundingEnabled" defaultChecked={launchGate?.teamFundingEnabled} /> Team funding</label>
               <label className="flex gap-2"><input type="checkbox" name="allInBudgetEntryEnabled" defaultChecked={launchGate?.allInBudgetEntryEnabled} /> All-in budget entry</label>
               <p className="text-xs text-muted">
-                Automatic milestone approval is on Payment settings → Deal rules. Payout approval and the provider send live on Payouts &amp; releases → Payout release. Saving this form leaves those switches as they are.
+                Automatic milestone approval is on Payment settings → Deal rules. Payout approval and the provider send live on Money operations → Releases. Saving this form leaves those switches as they are.
               </p>
               <input name="reason" required minLength={8} placeholder="Reason for this change" className="rounded-lg border px-3 py-2" aria-label="Reason for this change" />
               <button className="w-fit rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">Save funding paths</button>

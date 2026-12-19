@@ -133,18 +133,18 @@ export async function actionExecuteApprovedRefund(formData: FormData) {
   const { getAdminSession, hasPermission } = await import("@/lib/admin-auth");
   const session = await getAdminSession();
   if (!session || !hasPermission(session, "collab_finance.manage")) {
-    redirect("/admin/login?next=/admin/finance");
+    redirect("/admin/login?next=/admin/marketplace");
   }
   const fundingId = String(formData.get("fundingId") ?? "").trim();
   const settlement = await prisma.fundingSettlement.findFirst({
     where: { fundingId, status: "accepted" },
     orderBy: { versionNumber: "desc" },
   });
-  if (!settlement) redirect("/admin/finance?error=" + encodeURIComponent("There is no accepted refund to execute."));
+  if (!settlement) redirect("/admin/marketplace?tab=refunds&error=" + encodeURIComponent("There is no accepted refund to execute."));
   const proposal = settlement.proposalJson as { businessRefundCents?: number };
   const amount = proposal.businessRefundCents;
   if (!Number.isInteger(amount) || Number(amount) <= 0) {
-    redirect("/admin/finance?error=" + encodeURIComponent("The accepted refund amount is missing. Nothing was refunded."));
+    redirect("/admin/marketplace?tab=refunds&error=" + encodeURIComponent("The accepted refund amount is missing. Nothing was refunded."));
   }
   const queued = await queueProviderInstruction({
     instruction: "partial_refund",
@@ -152,7 +152,7 @@ export async function actionExecuteApprovedRefund(formData: FormData) {
     amountCents: Number(amount),
     actor: session.email,
   });
-  if (!queued.ok) redirect("/admin/finance?error=" + encodeURIComponent(queued.error));
+  if (!queued.ok) redirect("/admin/marketplace?tab=refunds&error=" + encodeURIComponent(queued.error));
   await prisma.reconciliationCaseV4.create({
     data: {
       fundingId,
@@ -161,6 +161,6 @@ export async function actionExecuteApprovedRefund(formData: FormData) {
       reason: `Refund instruction ${queued.reference} is waiting for provider confirmation.`,
     },
   });
-  revalidatePath("/admin/finance");
-  redirect("/admin/finance?queued=1");
+  revalidatePath("/admin/marketplace");
+  redirect("/admin/marketplace?tab=refunds&queued=1");
 }

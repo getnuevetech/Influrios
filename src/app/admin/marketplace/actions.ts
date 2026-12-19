@@ -415,15 +415,15 @@ export async function actionAcceptFundingSettlement(formData: FormData) {
   const session = await requireAdminAction("collab_finance.high_risk");
   const { requireCollabFinanceHighRisk } = await import("@/lib/admin-auth");
   const stepUp = await requireCollabFinanceHighRisk(session, String(formData.get("stepUpPassword") ?? ""));
-  if (!stepUp.ok) redirect(`/admin/finance?error=${encodeURIComponent(stepUp.error)}`);
+  if (!stepUp.ok) redirect(`/admin/marketplace?tab=exceptions&error=${encodeURIComponent(stepUp.error)}`);
   const { acceptFundingSettlement } = await import("@/lib/collaboration-cancellation");
   const fundingId = String(formData.get("fundingId") ?? "").trim();
-  if (!fundingId) redirect("/admin/finance?error=" + encodeURIComponent("Choose a funding record."));
+  if (!fundingId) redirect("/admin/marketplace?tab=exceptions&error=" + encodeURIComponent("Choose a funding record."));
   const result = await acceptFundingSettlement({ fundingId, actor: session.email });
-  if (!result.ok) redirect(`/admin/finance?error=${encodeURIComponent(result.error)}`);
-  revalidatePath("/admin/finance");
+  if (!result.ok) redirect(`/admin/marketplace?tab=exceptions&error=${encodeURIComponent(result.error)}`);
   revalidatePath("/admin/marketplace");
-  redirect("/admin/finance?saved=settlement_accepted");
+  revalidatePath("/admin/marketplace");
+  redirect("/admin/marketplace?tab=refunds&saved=settlement_accepted");
 }
 
 export async function actionExecuteHeldCancellation(formData: FormData) {
@@ -434,7 +434,7 @@ export async function actionExecuteHeldCancellation(formData: FormData) {
     String(formData.get("stepUpPassword") ?? ""),
   );
   if (!stepUp.ok) {
-    redirect(`/admin/finance?error=${encodeURIComponent(stepUp.error)}`);
+    redirect(`/admin/marketplace?tab=exceptions&error=${encodeURIComponent(stepUp.error)}`);
   }
   const { executeHeldCancellation, isCancellationReason } = await import("@/lib/collaboration-cancellation");
   const fundingId = String(formData.get("fundingId") ?? "").trim();
@@ -442,14 +442,14 @@ export async function actionExecuteHeldCancellation(formData: FormData) {
   const currentMilestoneId = String(formData.get("currentMilestoneId") ?? "").trim() || null;
   const note = String(formData.get("note") ?? "").trim();
   const acceptedPartialUsd = String(formData.get("acceptedPartialUsd") ?? "").trim();
-  if (!fundingId) redirect("/admin/finance?error=" + encodeURIComponent("Choose a funding record."));
+  if (!fundingId) redirect("/admin/marketplace?tab=exceptions&error=" + encodeURIComponent("Choose a funding record."));
   if (!isCancellationReason(reasonRaw)) {
-    redirect("/admin/finance?error=" + encodeURIComponent("Choose a valid cancellation reason."));
+    redirect("/admin/marketplace?tab=exceptions&error=" + encodeURIComponent("Choose a valid cancellation reason."));
   }
   const acceptedPartialCents =
     acceptedPartialUsd === "" ? null : Math.round(Number(acceptedPartialUsd) * 100);
   if (acceptedPartialCents != null && (!Number.isFinite(acceptedPartialCents) || acceptedPartialCents < 0)) {
-    redirect("/admin/finance?error=" + encodeURIComponent("Accepted partial amount is invalid."));
+    redirect("/admin/marketplace?tab=exceptions&error=" + encodeURIComponent("Accepted partial amount is invalid."));
   }
   const result = await executeHeldCancellation({
     fundingId,
@@ -477,15 +477,15 @@ export async function actionExecuteHeldCancellation(formData: FormData) {
     },
   });
   if (!result.ok) {
-    redirect(`/admin/finance?error=${encodeURIComponent(result.error)}`);
+    redirect(`/admin/marketplace?tab=exceptions&error=${encodeURIComponent(result.error)}`);
   }
-  revalidatePath("/admin/finance");
+  revalidatePath("/admin/marketplace");
   revalidatePath("/admin/marketplace");
   revalidatePath("/admin/jobs");
   redirect(
     result.paymentRisk
-      ? "/admin/finance?saved=payment_risk"
-      : "/admin/finance?saved=cancellation_queued",
+      ? "/admin/marketplace?tab=exceptions&saved=payment_risk"
+      : "/admin/marketplace?tab=exceptions&saved=cancellation_queued",
   );
 }
 
