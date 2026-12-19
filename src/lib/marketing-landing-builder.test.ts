@@ -197,8 +197,8 @@ test("landing words come from the landing AI with a long answer allowance", asyn
 });
 
 test("AI drafting is admin-only, audit-logged and runs photos in the background", () => {
-  const actions = read("src/app/admin/marketing/pages/landing-actions.ts");
-  for (const name of ["actionDraftLandingWithAi", "actionNewLandingPhotos"]) {
+  const actions = read("src/app/admin/marketing/pages/section-actions.ts");
+  for (const name of ["actionSectionsAi", "actionSectionPhotos"]) {
     const body = actions.slice(actions.indexOf(`export async function ${name}`));
     assert.match(body.slice(0, 300), /requireAdminAction\("marketing\.edit"\)/, name);
   }

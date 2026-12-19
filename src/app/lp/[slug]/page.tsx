@@ -8,7 +8,7 @@ import { GlobalCollabView } from "@/app/global-collab/view";
 import { LandingSections } from "@/components/marketing/landing-sections";
 import { TrafficBeacon } from "@/components/marketing/traffic-beacon";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { themeFor, visibleSections, type LandingSection } from "@/lib/marketing/sections";
+import { newSection, themeFor, visibleSections, type LandingSection } from "@/lib/marketing/sections";
 import { FormFocus } from "./form-focus";
 import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import type { LandingPageKey } from "@/lib/marketing/content";
@@ -52,12 +52,11 @@ function one(params: Params, key: string) {
 }
 
 /**
- * A page with its own sections draws them for the landing itself, its form step (?step=form, a form error or
- * values passed in); results, codes and sign-in steps (?r=, ?d=, ?member=, other steps) are the funnel's own
- * screens, as on the built-in page.
+ * Every admin page draws its own sections for the landing itself and its form step (?step=form, a form error
+ * or values passed in); it never shows a built-in page. Results, codes and sign-in steps (?r=, ?d=, ?member=,
+ * other steps) are the funnel's own screens, as on the built-in page.
  */
-function showsSections(page: LandingPageRow, params: Params) {
-  if (!page.sections.length) return false;
+function showsSections(params: Params) {
   if (one(params, "r") || one(params, "d") || one(params, "member")) return false;
   const step = one(params, "step");
   return !step || step === "form";
@@ -78,7 +77,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const { page, preview } = loaded;
   const query = await searchParams;
   const intro = page.content.intro;
-  const hero = page.sections.length ? heroOf(page.sections) : undefined;
+  const hero = heroOf(page.sections);
   const headline = hero ? [hero.title, hero.accent] : [intro.headline, intro.headlineAccent];
   const base = {
     title: page.seoTitle || `${headline.filter(Boolean).join(" ")} · Influrios`,
@@ -98,9 +97,11 @@ export default async function AdminLandingPage({ params, searchParams }: { param
   const framed = Boolean(one(query, "admin_preview"));
   // The builder's preview of a live page's unpublished edits (?draft=1), for admins only.
   const draft = one(query, "draft") === "1" && page.draftSections ? await canPreview() : false;
-  const sections = draft ? page.draftSections! : page.sections;
+  const chosen = draft ? page.draftSections! : page.sections;
+  // A page whose sections were all removed or hidden still shows its sign-up form.
+  const sections = visibleSections(chosen).length ? chosen : [newSection("form")];
   const theme = draft ? page.draftTheme || page.theme : page.theme;
-  if (showsSections({ ...page, sections }, query)) {
+  if (showsSections(query)) {
     // The page's sign-up form belongs to its funnel, which has its own switch in Marketing settings.
     const settings = await getIntakeSettings();
     if (!settings[landingType(page.type)!.switchKey]) notFound();

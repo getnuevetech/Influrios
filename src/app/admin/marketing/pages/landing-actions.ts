@@ -5,10 +5,8 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdminAction } from "@/app/admin/guard";
 import { getLandingContent, isLandingPageKey } from "@/lib/marketing/content";
-import { GUIDE_THEME, type Guide } from "@/lib/marketing/sections";
+import { GUIDE_THEME, type Guide, type LandingSection, type ThemeKey } from "@/lib/marketing/sections";
 import { sectionsFromGuide } from "@/lib/marketing/sections-guide";
-import { draftLandingPage, fieldValues, isLandingSection, keepAiMarks, keepNewPhotos, photoTargets, queueLandingPhotos, type LandingSection } from "@/lib/marketing/landing-ai";
-import { contentFromForm } from "@/lib/marketing/landing-form";
 import {
   createLandingPage,
   deleteLandingPage,
@@ -16,7 +14,6 @@ import {
   setLandingPageStatus,
   slugTaken,
   saveSectionWork,
-  updateLandingPage,
 } from "@/lib/marketing/landing-pages";
 import { draftSectionsWithAi, queueSectionPhotos } from "@/lib/marketing/sections-ai";
 import { cleanSlug, isLandingStatus, normalizePresets, slugProblem } from "@/lib/marketing/landing-types";
@@ -97,10 +94,25 @@ function runPhotoJobs() {
 export async function actionDuplicateLandingPage(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
   const from = text(formData, "from", 60);
-  let source: { type: string; name: string; slug: string; content: unknown; presets: unknown; seoTitle?: string; seoDescription?: string; audience?: string } | null = null;
+  let source: {
+    type: string;
+    name: string;
+    slug: string;
+    content: unknown;
+    presets: unknown;
+    seoTitle?: string;
+    seoDescription?: string;
+    audience?: string;
+    sections?: LandingSection[];
+    theme?: ThemeKey;
+  } | null = null;
   if (from.startsWith("builtin:")) {
     const type = from.slice(8);
-    if (isLandingPageKey(type)) source = { type, name: "", slug: type, content: await getLandingContent(type), presets: {} };
+    // A copy of a built-in page is its own page, with sections made from that page's words and photos.
+    if (isLandingPageKey(type)) {
+      const content = await getLandingContent(type);
+      source = { type, name: "", slug: type, content, presets: {}, sections: sectionsFromGuide(type, content), theme: GUIDE_THEME[type] };
+    }
   } else {
     const page = await landingPageById(from);
     if (page) source = page;
@@ -122,49 +134,13 @@ export async function actionDuplicateLandingPage(formData: FormData) {
       seoTitle: source.seoTitle,
       seoDescription: source.seoDescription,
       audience: source.audience,
+      sections: source.sections,
+      theme: source.theme,
     },
     session.email,
   );
   revalidatePath(LIST);
   go(`${LIST}/${id}`, { created: "1" });
-}
-
-/** Saves an admin page's settings, words, slides and examples. A live page shows the change at once. */
-export async function actionSaveLandingPage(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
-  const id = text(formData, "id", 40);
-  const page = await landingPageById(id);
-  if (!page) go(LIST, { error: "That page no longer exists." });
-  const here = `${LIST}/${id}`;
-  const name = text(formData, "name", 80);
-  if (!name) go(here, { error: "Give the page a name." });
-  const slug = cleanSlug(formData.get("slug"));
-  const problem = slug === page.slug ? null : await checkSlug(slug, id);
-  if (problem) go(here, { error: problem });
-  keepNewPhotos(formData, page.content);
-  const read = await contentFromForm(page.type, formData);
-  if (!read.ok) go(here, { error: read.problem });
-  const seo = { seoTitle: text(formData, "seoTitle", 70), seoDescription: text(formData, "seoDescription", 160) };
-  const content = read.content;
-  // A field keeps its "AI" mark only while it still holds what the AI wrote.
-  const aiFields = keepAiMarks(page.aiFields, fieldValues(page.content, page), fieldValues(content, seo));
-  await updateLandingPage(
-    id,
-    {
-      name,
-      slug,
-      content,
-      presets: presetsFrom(formData),
-      ...seo,
-      // The note lives in the "Draft with AI" box, which saves it when it drafts.
-      audience: formData.has("audience") ? text(formData, "audience", 600) : page.audience,
-      aiFields,
-    },
-    session.email,
-  );
-  revalidatePath(LIST);
-  revalidatePath(here);
-  go(here, { saved: "1" });
 }
 
 /** Publish, unpublish (back to draft) or turn off. */
@@ -189,54 +165,4 @@ export async function actionDeleteLandingPage(formData: FormData) {
   await deleteLandingPage(id, session.email);
   revalidatePath(LIST);
   go(LIST, { deleted: page.name });
-}
-
-/**
- * "Draft with AI" in the editor: the chosen sections (or one section's Redraft button), and new photos when
- * asked. The note about the audience is saved first, as the AI reads it.
- */
-export async function actionDraftLandingWithAi(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
-  const id = text(formData, "id", 40);
-  const here = `${LIST}/${id}`;
-  let page = await landingPageById(id);
-  if (!page) go(LIST, { error: "That page no longer exists." });
-  if (formData.has("audience")) {
-    const audience = text(formData, "audience", 600);
-    if (audience !== page.audience) {
-      await updateLandingPage(id, { ...page, audience }, session.email);
-      page = { ...page, audience };
-    }
-  }
-  const one = text(formData, "section", 20);
-  const sections: LandingSection[] = one
-    ? isLandingSection(one)
-      ? [one]
-      : []
-    : formData
-        .getAll("sections")
-        .map(String)
-        .filter(isLandingSection);
-  const photos = !one && formData.get("photos") === "on";
-  if (!sections.length && !photos) go(here, { error: "Pick what the AI should draft." });
-  const drafted = await draftLandingPage(page, { sections: page.type === "brief" ? sections.filter((section) => section !== "examples") : sections, photos }, session.email);
-  if (!drafted.ok) go(here, { error: drafted.message });
-  if (drafted.photos) runPhotoJobs();
-  revalidatePath(LIST);
-  go(here, { ai: "1", photos: String(drafted.photos) });
-}
-
-/** New AI photos for every slide and example, or for one ("slide:2", "example:0"). */
-export async function actionNewLandingPhotos(formData: FormData) {
-  const session = await requireAdminAction("marketing.edit");
-  const id = text(formData, "id", 40);
-  const page = await landingPageById(id);
-  if (!page) go(LIST, { error: "That page no longer exists." });
-  const which = text(formData, "which", 20);
-  const all = photoTargets(page.type, page.content);
-  const targets = which ? all.filter((photo) => `${photo.target}:${photo.slot}` === which) : all;
-  if (!targets.length) go(`${LIST}/${id}`, { error: "Nothing to make a photo for." });
-  const queued = await queueLandingPhotos(page, targets, session.email);
-  runPhotoJobs();
-  go(`${LIST}/${id}`, { photos: String(queued) });
 }

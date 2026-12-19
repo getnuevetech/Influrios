@@ -10,7 +10,8 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { getLandingContent, normalizeContent, type LandingContent, type LandingPageKey } from "@/lib/marketing/content";
-import { normalizeSections, type LandingSection, type ThemeKey, isThemeKey } from "@/lib/marketing/sections";
+import { GUIDE_THEME, normalizeSections, type LandingSection, type ThemeKey, isThemeKey } from "@/lib/marketing/sections";
+import { sectionsFromGuide } from "@/lib/marketing/sections-guide";
 import { landingType, normalizePresets, RESERVED_SLUGS, singleSegment, type LandingPresets, type LandingStatus, isLandingStatus } from "@/lib/marketing/landing-types";
 
 export type LandingView = {
@@ -36,7 +37,7 @@ export type LandingPageRow = {
   audience: string;
   /** Editor fields the AI wrote and nobody changed since. */
   aiFields: string[];
-  /** The page's own sections; empty for an older page still built on its type's page. */
+  /** The page's own sections. An older page made before sections gets them from its words and photos. */
   sections: LandingSection[];
   theme: ThemeKey;
   /** A live page's unpublished section edits (null when there are none). */
@@ -49,23 +50,33 @@ export type LandingPageRow = {
 
 type DbRow = Awaited<ReturnType<typeof prisma.marketingLandingPage.findFirst>>;
 
+/**
+ * A page made before pages had their own sections: none saved and no theme picked (every page made since
+ * gets a theme). It is shown with sections made from its own words and photos, never as its type's page.
+ */
+export function isOlderPage(row: { sections: unknown; theme: string }) {
+  return !row.theme && !normalizeSections(row.sections).length;
+}
+
 export function rowFrom(row: NonNullable<DbRow>): LandingPageRow | null {
   const type = landingType(row.type);
   if (!type) return null;
+  const content = normalizeContent(type.key, row.content);
+  const older = isOlderPage(row);
   return {
     id: row.id,
     slug: row.slug,
     type: type.key,
     name: row.name,
     status: isLandingStatus(row.status) ? row.status : "off",
-    content: normalizeContent(type.key, row.content),
+    content,
     presets: normalizePresets(row.presets),
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
     audience: row.audience,
     aiFields: Array.isArray(row.aiFields) ? row.aiFields.filter((key): key is string => typeof key === "string").slice(0, 400) : [],
-    sections: normalizeSections(row.sections),
-    theme: isThemeKey(row.theme) ? row.theme : "midnight",
+    sections: older ? sectionsFromGuide(type.key, content) : normalizeSections(row.sections),
+    theme: older ? GUIDE_THEME[type.key] : isThemeKey(row.theme) ? row.theme : "midnight",
     draftSections: row.draftSections === null || row.draftSections === undefined ? null : normalizeSections(row.draftSections),
     draftTheme: isThemeKey(row.draftTheme) ? row.draftTheme : "",
     publishedAt: row.publishedAt,
@@ -109,7 +120,25 @@ export async function actionLandingPath(type: LandingPageKey): Promise<string> {
 
 export async function listLandingPages(): Promise<LandingPageRow[]> {
   const rows = await prisma.marketingLandingPage.findMany({ orderBy: { createdAt: "asc" } }).catch(() => []);
-  return rows.map(rowFrom).filter((row): row is LandingPageRow => Boolean(row));
+  const pages = rows.map(rowFrom).filter((row): row is LandingPageRow => Boolean(row));
+  await saveOlderPages(rows, pages);
+  return pages;
+}
+
+/**
+ * Saves the sections an older page is shown with, once, so the builder and the public page work from the
+ * same saved copy. Runs when admins open Marketing > Landing pages or the page itself.
+ */
+async function saveOlderPages(rows: NonNullable<DbRow>[], pages: LandingPageRow[]) {
+  const older = new Set(rows.filter(isOlderPage).map((row) => row.id));
+  for (const page of pages) {
+    if (!older.has(page.id)) continue;
+    // Only while still older: an admin's save in the meantime wins.
+    const moved = await prisma.marketingLandingPage
+      .updateMany({ where: { id: page.id, theme: "" }, data: { sections: json(page.sections), theme: page.theme } })
+      .catch(() => ({ count: 0 }));
+    if (moved.count) await audit("system", "marketing_landing_page_sections_started", page.id).catch(() => undefined);
+  }
 }
 
 /** Live admin pages whose type is switched on, for the sitemap. Empty when the database can't be read. */
@@ -130,7 +159,9 @@ export async function sitemapLandingPages(): Promise<{ path: string; updatedAt: 
 export async function landingPageById(id: string): Promise<LandingPageRow | null> {
   if (!id) return null;
   const row = await prisma.marketingLandingPage.findUnique({ where: { id } }).catch(() => null);
-  return row ? rowFrom(row) : null;
+  const page = row ? rowFrom(row) : null;
+  if (row && page) await saveOlderPages([row], [page]);
+  return page;
 }
 
 async function audit(actor: string, action: string, id: string) {
@@ -173,8 +204,9 @@ export async function createLandingPage(input: LandingPageInput, actor: string) 
       seoTitle: (input.seoTitle ?? "").slice(0, 70),
       seoDescription: (input.seoDescription ?? "").slice(0, 160),
       audience: (input.audience ?? "").slice(0, 600),
-      sections: json(normalizeSections(input.sections ?? [])),
-      theme: input.theme ?? "",
+      // Every page has its own sections: none given means its type's guide, from the words it starts with.
+      sections: json(input.sections?.length ? normalizeSections(input.sections) : sectionsFromGuide(input.type, normalizeContent(input.type, input.content))),
+      theme: input.theme || GUIDE_THEME[input.type],
       createdBy: actor,
       updatedBy: actor,
     },
@@ -245,13 +277,6 @@ export async function discardSectionDraft(id: string, actor: string) {
   await audit(actor, "marketing_landing_page_sections_discarded", id);
 }
 
-/** Gives an older page (built on its type's page) its own sections, made from its current words and photos. */
-export async function startOwnSections(id: string, sections: LandingSection[], theme: ThemeKey, actor: string) {
-  await prisma.marketingLandingPage.update({ where: { id }, data: { sections: json(normalizeSections(sections)), theme, draftSections: Prisma.DbNull, draftTheme: "", updatedBy: actor } });
-  await audit(actor, "marketing_landing_page_sections_started", id);
-}
-
-/** Deletes the page. Its visits and saves stay in the funnel counts of its type. */
 export async function deleteLandingPage(id: string, actor: string) {
   await prisma.marketingLandingPage.delete({ where: { id } });
   await prisma.marketingTrackedLink.updateMany({ where: { landingPageId: id }, data: { archived: true } }).catch(() => undefined);
