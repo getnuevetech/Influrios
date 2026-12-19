@@ -43,7 +43,7 @@ describe("deal types by country (Pricing & policies)", () => {
     assert.equal(settings.includes('name="financialReports"'), false);
     const rules = readFileSync("src/app/admin/payment-settings/deal-rules-panel.tsx", "utf8");
     for (const moved of ["DepositBandsSection", "AttributionSection", "ProviderSection"]) assert.equal(rules.includes(moved), false, moved);
-    assert.match(readFileSync("src/app/admin/jobs/page.tsx", "utf8"), /<RunDealChecksNow/);
+    assert.match(readFileSync("src/app/admin/jobs/page.tsx", "utf8"), /action={actionRunSweepNow}/);
     assert.match(readFileSync("src/app/admin/matching/page.tsx", "utf8"), /<AttributionSection/);
     assert.match(readFileSync("src/app/admin/contract-ledger/page.tsx", "utf8"), /name="financial_reports"/);
     assert.match(readFileSync("src/app/admin/plans/page.tsx", "utf8"), /name="collab_os_v1"/);

@@ -1,4 +1,4 @@
-import { actionQueueApplicationExpireSweep, actionSaveCollabRules } from "@/app/admin/collaboration-ops/actions";
+import { actionSaveCollabRules } from "@/app/admin/collaboration-ops/actions";
 import { canAccessModule, getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { getCollabControlPlane } from "@/lib/collab-control-plane";
 import { formatMoney } from "@/lib/money";
@@ -124,15 +124,3 @@ export async function CollabRulesForm({ part, saved = false }: { part: "dual" | 
   );
 }
 
-/** Jobs: close old applications now (also runs on its own when the mode is Auto). */
-export async function CloseApplicationsNow() {
-  const session = await getAdminSession();
-  if (!session || !hasPermission(session, "collab_finance.manage")) return null;
-  return (
-    <form action={actionQueueApplicationExpireSweep}>
-      <button type="submit" className="btn-secondary !py-1.5 text-xs">
-        Close old applications now
-      </button>
-    </form>
-  );
-}

@@ -16,7 +16,7 @@ describe("collaboration ops page is gone, its rules live where they are used", (
     assert.match(read("src/app/admin/plans/page.tsx"), /<CollabRulesForm part="mentorship"/);
     assert.match(read("src/app/admin/guests/page.tsx"), /<CollabRulesForm part="guest"/);
     assert.match(read("src/app/admin/marketplace-listings/page.tsx"), /<CollabRulesForm part="expire"/);
-    assert.match(read("src/app/admin/jobs/page.tsx"), /<CloseApplicationsNow/);
+    assert.match(read("src/app/admin/jobs/page.tsx"), /action={actionRunSweepNow}/);
   });
 
   it("sidebar no longer links to it and each save touches only its part", () => {

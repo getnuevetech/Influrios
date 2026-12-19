@@ -3,7 +3,6 @@
 import { requireAdminAction } from "@/app/admin/guard";
 import { requireCollabFinanceHighRisk } from "@/lib/admin-auth";
 import { getCollabControlPlane, saveCollabControlPlane } from "@/lib/collab-control-plane";
-import { enqueueMarketplaceApplicationExpireSweep } from "@/lib/jobs";
 import { setProductSwitch } from "@/lib/product-switches";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -77,9 +76,3 @@ export async function actionSaveCollabRules(formData: FormData) {
   redirect(`${back}?saved=collab_rules${anchor}`);
 }
 
-export async function actionQueueApplicationExpireSweep() {
-  await requireAdminAction("collab_finance.manage");
-  await enqueueMarketplaceApplicationExpireSweep();
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=application_expire");
-}

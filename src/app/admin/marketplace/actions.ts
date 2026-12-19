@@ -23,7 +23,7 @@ import {
 import { setProductSwitch } from "@/lib/product-switches";
 import { wiseRateCheckDraft } from "@/lib/fx-share";
 import { quoteWiseUserRate, saveWiseProvider } from "@/lib/wise-quote";
-import { enqueueAutoApprovalSweep, enqueueReviewDeadlineSweep, enqueueDisputeSlaSweep, enqueueProviderHoldWarnSweep, enqueueFailedPayoutRetrySweep, enqueueFundingReconciliationSweep, enqueueScheduledReleaseSweep, pushScheduledRelease, resetFailedReleaseCommand } from "@/lib/jobs";
+import { enqueueScheduledReleaseSweep, pushScheduledRelease, resetFailedReleaseCommand } from "@/lib/jobs";
 import { getLaunchGate, saveReleaseAutomation } from "@/lib/launch-gate";
 import { confirmManualDeposit, readManualDepositInstructions, saveManualDepositInstructions } from "@/lib/funding-checkout";
 
@@ -351,54 +351,6 @@ export async function actionResolveAttributionClaim(formData: FormData) {
   redirect("/admin/trust?tab=claims&mktSaved=attribution_resolved");
 }
 
-export async function actionEnqueueAutoApproval() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueAutoApprovalSweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=auto_approval");
-}
-
-export async function actionEnqueueReviewDeadlineSweep() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueReviewDeadlineSweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=review_deadlines");
-}
-
-export async function actionEnqueueDisputeSlaSweep() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueDisputeSlaSweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=dispute_sla");
-}
-
-export async function actionEnqueueProviderHoldWarnSweep() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueProviderHoldWarnSweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=hold_warnings");
-}
-
-export async function actionEnqueueFailedPayoutRetrySweep() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueFailedPayoutRetrySweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=payout_retry");
-}
-
-export async function actionEnqueueFundingReconciliationSweep() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueFundingReconciliationSweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=funding_recon");
-}
-
 export async function actionCancelUnfundedPrefund(formData: FormData) {
   const session = await requireAdminAction("marketplace.manage");
   const { cancelUnfundedPrefund } = await import("@/lib/funding-checkout");
@@ -487,14 +439,6 @@ export async function actionExecuteHeldCancellation(formData: FormData) {
       ? "/admin/marketplace?tab=exceptions&saved=payment_risk"
       : "/admin/marketplace?tab=exceptions&saved=cancellation_queued",
   );
-}
-
-export async function actionEnqueueScheduledReleaseSweep() {
-  await requireAdminAction("marketplace.manage");
-  await enqueueScheduledReleaseSweep();
-  revalidatePath("/admin/marketplace");
-  revalidatePath("/admin/jobs");
-  redirect("/admin/jobs?ran=scheduled_release");
 }
 
 export async function actionSaveReleaseAutomation(formData: FormData) {
