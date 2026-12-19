@@ -6,5 +6,5 @@ type Props = {
 };
 
 export default async function AdminFeesPage({ searchParams }: Props) {
-  redirect(paymentSettingsHref("fees", await searchParams));
+  redirect(paymentSettingsHref("tax", await searchParams));
 }

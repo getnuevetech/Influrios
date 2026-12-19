@@ -26,10 +26,10 @@ describe("process timing", () => {
 });
 
 describe("one default review window", () => {
-  it("is edited only on Process clocks; Marketplace settings keeps it and offers only the country override", async () => {
+  it("is edited only on Process clocks and is the same in every country", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("src/app/admin/marketplace/deal-settings.tsx", "utf8");
-    assert.equal(page.split('name="reviewWindowHours"').length - 1, 1, "only the per-country override field remains");
+    assert.equal(page.includes('name="reviewWindowHours"'), false, "no per-country override: Country deal rules are gone");
     assert.match(page, /Change it on Payment settings → Process clocks/);
     const actions = readFileSync("src/app/admin/marketplace/actions.ts", "utf8");
     const save = actions.slice(actions.indexOf("export async function actionSaveMarketplaceSettings"));

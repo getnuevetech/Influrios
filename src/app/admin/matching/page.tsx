@@ -1,3 +1,4 @@
+import { AttributionSection, DealSettingsNotice } from "@/app/admin/marketplace/deal-settings";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -36,6 +37,8 @@ type Props = {
     feeQuoted?: string;
     feeOpened?: string;
     error?: string;
+    mktSaved?: string;
+    mktError?: string;
   }>;
 };
 
@@ -502,6 +505,11 @@ export default async function AdminMatchingPage({ searchParams }: Props) {
           })}
         </div>
       </section>
+      {/* Attribution (moved from Deal rules): who brought a deal in, and how long that claim lasts. */}
+      <div className="space-y-3">
+        <DealSettingsNotice params={{ mktSaved: params.mktSaved, mktError: params.mktError }} />
+        <AttributionSection session={session} params={{ mktSaved: params.mktSaved, mktError: params.mktError }} />
+      </div>
     </div>
   );
 }

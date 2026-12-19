@@ -12,7 +12,7 @@ import {
   actionCheckWiseRate,
   actionSaveDisputeReasons,
   actionSaveFxRates,
-  actionSaveJurisdiction,
+  actionSetDealSwitch,
   actionSaveWise,
   actionSaveMarketplaceProvider,
   actionSaveMarketplaceSettings,
@@ -32,7 +32,6 @@ import {
 import { listAttributionClaims, listAttributionSources } from "@/lib/deal-attribution";
 import { listAllCatalogOptions } from "@/lib/catalog-options";
 import { listDisputeReasons } from "@/lib/milestone-disputes";
-import { fundingTerm } from "@/lib/ledger";
 import { listFxRates } from "@/lib/settlement";
 import { wiseFxConfig } from "@/lib/wise-quote";
 import { formatMoney } from "@/lib/money";
@@ -46,7 +45,6 @@ import {
 } from "@/app/admin/marketplace/provider-catalog";
 import { listProviders } from "@/lib/providers";
 import { liveCountryCodes } from "@/lib/launch-countries";
-import { actionRemoveCountryFromLive } from "@/app/admin/corridors/actions";
 
 export type DealSettingsParams = {
   mktSaved?: string;
@@ -282,7 +280,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
 }
 
 export async function ReviewLimitsSection({ session, params }: SectionProps) {
-  const { config, reportsOn, collabOsOn, canManage } = await dealSettings(session, params);
+  const { config, canManage } = await dealSettings(session, params);
   return (
     <section className="card-surface p-5">
       <h2 className="font-display text-lg font-bold text-indigo">Review and limits</h2>
@@ -291,7 +289,7 @@ export async function ReviewLimitsSection({ session, params }: SectionProps) {
         <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
           Change it on Payment settings → Process clocks
         </Link>
-        . A Live country can override it under Country deal rules below.
+        . It is the same for every country.
       </p>
       <details className="mt-1 text-xs text-muted">
         <summary className="cursor-pointer font-semibold text-indigo">How these limits work</summary>
@@ -370,14 +368,6 @@ export async function ReviewLimitsSection({ session, params }: SectionProps) {
             Limit new prefunds when a business has too many open disputes
           </label>
           <label className="flex items-center gap-2 text-sm text-indigo">
-            <input type="checkbox" name="financialReports" defaultChecked={reportsOn} className="accent-violet" />
-            Show the monthly ledger report
-          </label>
-          <label className="flex items-center gap-2 text-sm text-indigo">
-            <input type="checkbox" name="collabOsV1" defaultChecked={collabOsOn} className="accent-violet" />
-            Collaboration hubs and contract wizard
-          </label>
-          <label className="flex items-center gap-2 text-sm text-indigo">
             <input type="checkbox" name="cancelUnconfirmed" defaultChecked={config.cancelUnconfirmed} className="accent-violet" />
             Allow cancelling a prefund before the provider confirms it
           </label>
@@ -414,7 +404,7 @@ export async function ReviewLimitsSection({ session, params }: SectionProps) {
             />
           </label>
           <button type="submit" className="btn-primary !py-2 text-sm">
-            Save window
+            Save deal rules
           </button>
         </form>
       ) : (
@@ -423,55 +413,10 @@ export async function ReviewLimitsSection({ session, params }: SectionProps) {
           {config.maxGrossCents > 0 ? formatMoney(config.maxGrossCents) : "off"} · partial refunds{" "}
           {config.partialRefundsEnabled ? "on" : "off"} · change orders{" "}
           {config.changeOrdersEnabled ? config.maxChangeOrders : "off"} · open disputes{" "}
-          {config.riskControlsEnabled ? config.maxOpenDisputes : "off"} · monthly report {reportsOn ? "on" : "off"}
-          · collab OS {collabOsOn ? "on" : "off"} · auto-approval {config.autoApprovalEnabled ? "on" : "off"} · kill fee{" "}
+          {config.riskControlsEnabled ? config.maxOpenDisputes : "off"} · auto-approval {config.autoApprovalEnabled ? "on" : "off"} · kill fee{" "}
           {((config.killFeeBps ?? 0) / 100).toFixed(0)}% + {formatMoney(config.killFeeFixedCents ?? 0)}
         </p>
       )}
-      {canManage ? (
-        <details className="mt-3">
-        <summary className="cursor-pointer text-xs font-semibold text-indigo">
-          Run a scheduled check now (each one also runs every few minutes; results are on Jobs)
-        </summary>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <form action={actionEnqueueAutoApproval}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue auto-approval sweep now
-            </button>
-          </form>
-          <form action={actionEnqueueReviewDeadlineSweep}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue review-deadline notices now
-            </button>
-          </form>
-          <form action={actionEnqueueDisputeSlaSweep}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue dispute SLA reminders now
-            </button>
-          </form>
-          <form action={actionEnqueueProviderHoldWarnSweep}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue provider hold warnings now
-            </button>
-          </form>
-          <form action={actionEnqueueFailedPayoutRetrySweep}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue failed payout retries now
-            </button>
-          </form>
-          <form action={actionEnqueueFundingReconciliationSweep}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue funding reconciliation now
-            </button>
-          </form>
-          <form action={actionEnqueueScheduledReleaseSweep}>
-            <button type="submit" className="btn-secondary !py-1.5 text-xs">
-              Queue scheduled releases now
-            </button>
-          </form>
-        </div>
-        </details>
-      ) : null}
     </section>
   );
 }
@@ -545,138 +490,6 @@ export async function CampaignIntentSection({ session, params }: SectionProps) {
   );
 }
 
-export async function CountryDealRulesSection({ session, params }: SectionProps) {
-  const { config, liveJurisdictions, canRemoveCountry, canManage } = await dealSettings(session, params);
-  return (
-    <section className="card-surface space-y-4 p-5">
-      <h2 className="font-display text-lg font-bold text-indigo">Country deal rules</h2>
-      <p className="text-xs text-muted">
-        This is not a second country list. It shows the Live countries from{" "}
-        <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
-          Country routes
-        </Link>{" "}
-        and only holds optional deal rules for each one (managed services, the word escrow, review window, revisions).
-        A country gets default rules when it goes Live, so most need no change here. Its legal review lives on{" "}
-        <Link href="/admin/legal?tab=countries" className="font-semibold text-violet hover:underline">
-          Legal → Countries
-        </Link>
-        ; managed introduction and managed campaign stay off until that review is Approved and the matching toggle is on.
-      </p>
-      {liveJurisdictions.length === 0 ? (
-        <p className="text-sm text-muted">No Live countries yet. Give a country a gateway on Country routes first.</p>
-      ) : null}
-      {liveJurisdictions.map((row) => (
-        <AdminCollapse
-          key={row.code}
-          title={`${row.label} (${row.code})`}
-          subtitle={row.currency}
-          defaultOpen={params.code === row.code}
-        >
-        <form action={actionSaveJurisdiction} className="grid gap-3 sm:grid-cols-4">
-          <input type="hidden" name="code" value={row.code} />
-          <label className="text-xs font-semibold text-muted">
-            Code
-            <input value={row.code} readOnly className="mt-1 w-full rounded-lg border border-border bg-[#F7FAFF] px-3 py-2 text-sm" />
-          </label>
-          <label className="text-xs font-semibold text-muted sm:col-span-3">
-            Label
-            <input
-              name="label"
-              defaultValue={row.label}
-              disabled={!canManage}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-indigo">
-            <input
-              type="checkbox"
-              name="escrowTermAllowed"
-              defaultChecked={row.escrowTermAllowed}
-              disabled={!canManage}
-              className="accent-violet"
-            />
-            Allow the word escrow
-          </label>
-          <label className="flex items-center gap-2 text-sm text-indigo">
-            <input
-              type="checkbox"
-              name="managedIntroductionEnabled"
-              defaultChecked={row.managedIntroductionEnabled}
-              disabled={!canManage}
-              className="accent-violet"
-            />
-            Managed introduction
-          </label>
-          <label className="flex items-center gap-2 text-sm text-indigo">
-            <input
-              type="checkbox"
-              name="managedNegotiationEnabled"
-              defaultChecked={row.managedNegotiationEnabled}
-              disabled={!canManage}
-              className="accent-violet"
-            />
-            Managed negotiation / campaign
-          </label>
-          <label className="text-xs font-semibold text-muted">
-            Review window hours for this country (blank = default from Process clocks)
-            <input
-              name="reviewWindowHours"
-              type="number"
-              min={0}
-              max={8760}
-              defaultValue={row.reviewWindowHours ?? ""}
-              disabled={!canManage}
-              placeholder={String(config.reviewWindowHours)}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            />
-          </label>
-          <label className="text-xs font-semibold text-muted">
-            Max revisions (blank = marketplace default)
-            <input
-              name="maxRevisions"
-              type="number"
-              min={0}
-              max={20}
-              defaultValue={row.maxRevisions ?? ""}
-              disabled={!canManage}
-              placeholder={String(config.maxRevisions)}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            />
-          </label>
-          <input type="hidden" name="currency" value={row.currency} />
-          <input type="hidden" name="minorDigits" value={row.minorDigits} />
-          <input type="hidden" name="providerCode" value={row.providerCode} />
-          <p className="text-xs text-muted sm:col-span-4">
-            Currency {row.currency}, {row.minorDigits} minor digits. Deal money is held by the country&apos;s gateway.{" "}
-            <Link href="/admin/payment-settings" className="font-semibold text-violet hover:underline">
-              Edit the route on Payment settings
-            </Link>
-            .
-          </p>
-          <p className="text-sm text-muted sm:col-span-2">Shown as {fundingTerm(row.escrowTermAllowed)}.</p>
-          {canManage ? (
-            <button type="submit" className="btn-secondary !py-2 text-sm sm:col-span-4">
-              Save {row.code}
-            </button>
-          ) : null}
-        </form>
-        {canRemoveCountry ? (
-          <form action={actionRemoveCountryFromLive} className="mt-3 flex flex-wrap items-center gap-3 border-t border-border pt-3">
-            <input type="hidden" name="countryCode" value={row.code} />
-            <input type="hidden" name="returnTo" value="marketplace" />
-            <button type="submit" className="btn-secondary !py-2 text-sm text-red-700">
-              Remove {row.label}
-            </button>
-            <span className="text-xs text-muted">
-              Takes {row.label} off Live (same as Remove on Country routes): it goes back to Coming soon and drops off this list.
-            </span>
-          </form>
-        ) : null}
-        </AdminCollapse>
-      ))}
-    </section>
-  );
-}
 
 export async function ExchangeRatesSection({ session, params }: SectionProps) {
   const { rates, wise, canManage } = await dealSettings(session, params);
@@ -1046,5 +859,73 @@ export async function AttributionClaimsSection({ session, params }: SectionProps
         ))}
       </ul>
     </AdminCollapse>
+  );
+}
+
+/** Jobs: queue one of the deal sweeps now (each also runs every few minutes on its own). */
+export function RunDealChecksNow() {
+  return (
+    <section className="card-surface p-5">
+      <h2 className="font-display text-lg font-bold text-indigo">Run a deal check now</h2>
+      <p className="mt-1 text-sm text-muted">Each of these also runs on its own every few minutes; the result shows in the list below.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <form action={actionEnqueueAutoApproval}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue auto-approval sweep now
+          </button>
+        </form>
+        <form action={actionEnqueueReviewDeadlineSweep}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue review-deadline notices now
+          </button>
+        </form>
+        <form action={actionEnqueueDisputeSlaSweep}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue dispute SLA reminders now
+          </button>
+        </form>
+        <form action={actionEnqueueProviderHoldWarnSweep}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue provider hold warnings now
+          </button>
+        </form>
+        <form action={actionEnqueueFailedPayoutRetrySweep}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue failed payout retries now
+          </button>
+        </form>
+        <form action={actionEnqueueFundingReconciliationSweep}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue funding reconciliation now
+          </button>
+        </form>
+        <form action={actionEnqueueScheduledReleaseSweep}>
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Queue scheduled releases now
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+/** One on/off product switch that now sits on the page it controls (monthly report, collaboration hubs). */
+export async function DealSwitchForm({ name, label, help, back, canManage }: { name: "financial_reports" | "collab_os_v1"; label: string; help: string; back: string; canManage: boolean }) {
+  const on = await productSwitch(name);
+  return (
+    <form action={actionSetDealSwitch} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4 text-sm">
+      <input type="hidden" name="name" value={name} />
+      <input type="hidden" name="back" value={back} />
+      <label className="flex items-center gap-2 font-semibold text-indigo">
+        <input type="checkbox" name="on" defaultChecked={on} disabled={!canManage} className="accent-violet" />
+        {label}
+      </label>
+      <span className="text-xs text-muted">{help}</span>
+      {canManage ? (
+        <button type="submit" className="btn-secondary !py-1.5 text-xs">
+          Save
+        </button>
+      ) : null}
+    </form>
   );
 }

@@ -17,7 +17,7 @@ const MODULE_PATH: Record<AdminModule, string> = {
   taxonomy: "/admin/taxonomy",
   trust: "/admin/trust",
   agency: "/admin/agency",
-  commerce: "/admin/payment-settings?section=fees",
+  commerce: "/admin/payment-settings?section=tax",
   marketplace: "/admin/marketplace",
   access: "/admin/access",
   accounts: "/admin/accounts",

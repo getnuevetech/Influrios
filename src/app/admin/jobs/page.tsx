@@ -1,3 +1,4 @@
+import { RunDealChecksNow } from "@/app/admin/marketplace/deal-settings";
 import Link from "next/link";
 import { actionRetryJob } from "@/app/admin/jobs/actions";
 import { requireAdminPage } from "@/app/admin/guard";
@@ -9,7 +10,7 @@ import { isSweepJobKind } from "@/lib/sweep-clock";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Jobs · Admin" };
 
-type Props = { searchParams: Promise<{ retried?: string }> };
+type Props = { searchParams: Promise<{ retried?: string; ran?: string }> };
 
 export default async function AdminJobsPage({ searchParams }: Props) {
   const session = await requireAdminPage("jobs");
@@ -54,6 +55,12 @@ export default async function AdminJobsPage({ searchParams }: Props) {
         </ul>
       ) : null}
       {params.retried ? <p className="mt-4 text-sm font-semibold text-emerald-700">Retry queued.</p> : null}
+      {params.ran ? <p className="mt-4 text-sm font-semibold text-emerald-700">Check queued. It shows below once it runs.</p> : null}
+      {hasPermission(session, "marketplace.manage") ? (
+        <div className="mt-6">
+          <RunDealChecksNow />
+        </div>
+      ) : null}
       {!jobs ? <p className="mt-4 text-sm text-amber-800">The job list is unavailable.</p> : null}
       {jobs && jobs.length === 0 ? <p className="mt-4 text-sm text-muted">No jobs yet.</p> : null}
       <h2 className="mt-8 font-display text-lg font-bold text-indigo">Recent jobs</h2>

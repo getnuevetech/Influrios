@@ -1,3 +1,4 @@
+import { DealSwitchForm } from "@/app/admin/marketplace/deal-settings";
 import { PlansFeatures, type PlanFeatureEditor, type PricedPlanRow } from "@/app/admin/plans/plans-features";
 import { SubscriptionsShell } from "@/app/admin/subscriptions/shell";
 import { requireAdminPage } from "@/app/admin/guard";
@@ -131,6 +132,15 @@ export default async function AdminPlansPage({ searchParams }: Props) {
         plans={priced}
         copyFrom={plans.map((plan) => ({ code: plan.code, name: plan.name }))}
       />
+      <div className="mt-6">
+        <DealSwitchForm
+          name="collab_os_v1"
+          label="Collaboration hubs and contract wizard"
+          help="For every plan. Off hides the hubs and the wizard; existing deals keep working."
+          back="/admin/plans"
+          canManage={hasPermission(session, "marketplace.manage")}
+        />
+      </div>
     </SubscriptionsShell>
   );
 }

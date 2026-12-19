@@ -155,7 +155,7 @@ export async function actionSimulateFee(formData: FormData) {
     serviceLevel: String(formData.get("serviceLevel") ?? ""),
     grossUsd: String(formData.get("grossUsd") ?? ""),
   });
-  if (!draft.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(draft.error)}`);
+  if (!draft.ok) redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(draft.error)}`);
   const result = await resolveDualPlatformFees({
     jurisdiction: draft.jurisdiction,
     serviceLevel: draft.serviceLevel,
@@ -163,7 +163,7 @@ export async function actionSimulateFee(formData: FormData) {
     businessPlan: String(formData.get("businessPlan") ?? "").trim() || undefined,
     influencerPlan: String(formData.get("influencerPlan") ?? "").trim() || undefined,
   });
-  if (!result.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(result.error)}`);
+  if (!result.ok) redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(result.error)}`);
   const q = new URLSearchParams({
     simulated: "1",
     jurisdiction: draft.jurisdiction,
@@ -180,7 +180,7 @@ export async function actionSimulateFee(formData: FormData) {
     feeType: result.business.rule.feeType,
     explanation: result.explanation.slice(0, 400),
   });
-  redirect(`/admin/payment-settings?section=fees&${q.toString()}`);
+  redirect(`/admin/payment-settings?section=tax&${q.toString()}`);
 }
 
 export async function actionFreezeFeeSnapshot(formData: FormData) {
@@ -192,7 +192,7 @@ export async function actionFreezeFeeSnapshot(formData: FormData) {
     serviceLevel: String(formData.get("serviceLevel") ?? ""),
     grossUsd: String(formData.get("grossUsd") ?? ""),
   });
-  if (!draft.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(draft.error)}`);
+  if (!draft.ok) redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(draft.error)}`);
   const quote = await resolveDualPlatformFees({
     jurisdiction: draft.jurisdiction,
     serviceLevel: draft.serviceLevel,
@@ -200,7 +200,7 @@ export async function actionFreezeFeeSnapshot(formData: FormData) {
     businessPlan: String(formData.get("businessPlan") ?? "").trim() || undefined,
     influencerPlan: String(formData.get("influencerPlan") ?? "").trim() || undefined,
   });
-  if (!quote.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(quote.error)}`);
+  if (!quote.ok) redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(quote.error)}`);
   const business = await createFeeSnapshotForRule({
     rule: quote.business.rule,
     feeCents: quote.businessPlatformFeeCents,
@@ -216,7 +216,7 @@ export async function actionFreezeFeeSnapshot(formData: FormData) {
     serviceLevel: draft.serviceLevel,
   });
   revalidatePath("/admin/payment-settings");
-  redirect(`/admin/payment-settings?section=fees&frozen=${encodeURIComponent(`${business.id} and ${influencer.id}`)}`);
+  redirect(`/admin/payment-settings?section=tax&frozen=${encodeURIComponent(`${business.id} and ${influencer.id}`)}`);
 }
 
 export async function actionSaveFeeRule(formData: FormData) {
@@ -226,7 +226,7 @@ export async function actionSaveFeeRule(formData: FormData) {
     formData.getAll("tierUpToUsd").map((value) => String(value)),
     formData.getAll("tierPercentBps").map((value) => String(value)),
   );
-  if ("error" in tierBands) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(tierBands.error)}`);
+  if ("error" in tierBands) redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(tierBands.error)}`);
   try {
     const { feeRuleDraft, upsertFeeRule } = await import("@/lib/collaboration-fees");
     const draft = feeRuleDraft({
@@ -250,7 +250,7 @@ export async function actionSaveFeeRule(formData: FormData) {
       active: formData.get("active") === "on",
       tierBands,
     });
-    if (!draft.ok) redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(draft.error)}`);
+    if (!draft.ok) redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(draft.error)}`);
     if (draft.payerPlan !== "*") {
       // A business fee rule names a business plan; an influencer fee rule names an influencer plan.
       const { feeRuleSide } = await import("@/lib/collaboration-fees");
@@ -258,7 +258,7 @@ export async function actionSaveFeeRule(formData: FormData) {
       const plan = await prisma.entitlementPlan.findUnique({ where: { code: draft.payerPlan }, select: { audience: true } }).catch(() => null);
       const side = feeRuleSide({ payer: draft.payer, purpose: draft.purpose });
       if (!plan || (side === "business") !== (plan.audience === "business")) {
-        redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent("Choose a business plan for a business fee, or an influencer plan for an influencer fee. Nothing changed.")}`);
+        redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent("Choose a business plan for a business fee, or an influencer plan for an influencer fee. Nothing changed.")}`);
       }
     }
     await upsertFeeRule({
@@ -287,10 +287,10 @@ export async function actionSaveFeeRule(formData: FormData) {
     // A redirect from a check above is not a save error.
     unstable_rethrow(error);
     const message = error instanceof Error ? error.message : "Could not save the fee rule.";
-    redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(message)}`);
+    redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=fees&saved=rule");
+  redirect("/admin/payment-settings?section=tax&saved=rule");
 }
 
 export async function actionDeleteFeeRule(formData: FormData) {
@@ -300,10 +300,10 @@ export async function actionDeleteFeeRule(formData: FormData) {
     await deleteFeeRule(String(formData.get("id") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not remove the fee rule.";
-    redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(message)}`);
+    redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=fees&removed=rule");
+  redirect("/admin/payment-settings?section=tax&removed=rule");
 }
 
 export async function actionUploadExamplePortrait(formData: FormData) {
@@ -338,8 +338,8 @@ export async function actionDeleteFeeSnapshot(formData: FormData) {
     await deleteFeeSnapshot(String(formData.get("id") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not remove the snapshot.";
-    redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent(message)}`);
+    redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=fees&removed=snapshot");
+  redirect("/admin/payment-settings?section=tax&removed=snapshot");
 }

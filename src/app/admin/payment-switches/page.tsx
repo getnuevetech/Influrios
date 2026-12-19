@@ -6,5 +6,5 @@ export default async function PaymentSwitchesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  redirect(paymentSettingsHref("fees", await searchParams, "payment-switches"));
+  redirect(paymentSettingsHref("tax", await searchParams, "payment-switches"));
 }

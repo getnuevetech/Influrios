@@ -417,7 +417,7 @@ export async function actionSavePeerSettings(formData: FormData) {
   const before = await getPeerSettings();
   const minimum = Math.round(Number(formData.get("minimumValue") ?? 0) * 100);
   if (!Number.isFinite(minimum) || minimum < 0) {
-    redirect(`/admin/payment-settings?section=fees&error=${encodeURIComponent("Enter a minimum value of 0 or more. Nothing was saved.")}`);
+    redirect(`/admin/payment-settings?section=tax&error=${encodeURIComponent("Enter a minimum value of 0 or more. Nothing was saved.")}`);
   }
   const splitMethod = formData.get("splitMethod") === "equal" ? "equal" : "audience";
   const after = await savePeerSettings({ splitMethod, minimumValueCents: { ...before.minimumValueCents, [PEER_CURRENCY]: minimum } });
@@ -425,7 +425,7 @@ export async function actionSavePeerSettings(formData: FormData) {
     .create({ data: { actor: session.email, action: "peer_collaboration.settings_saved", objectType: "PlatformSetting", objectId: "peer.collaboration", before: before as never, after: after as never } })
     .catch(() => undefined);
   revalidatePath("/admin/payment-settings");
-  redirect("/admin/payment-settings?section=fees&saved=peer");
+  redirect("/admin/payment-settings?section=tax&saved=peer");
 }
 
 /** Clear every country's own gateway except the US. Runs only when an admin presses it with the confirm word. */
@@ -467,4 +467,19 @@ export async function actionMoveOwingOneOffFees() {
   revalidatePath("/admin/payment-settings");
   const note = failed ? `moved ${moved} fee${moved === 1 ? "" : "s"}; ${failed} could not move yet` : `moved ${moved} fee${moved === 1 ? "" : "s"} to Operations`;
   redirect(`/admin/payment-settings?section=providers&saved=${encodeURIComponent(note)}`);
+}
+
+/** Pricing & policies -> Deal types by country: the managed deal type switches for each Live country. */
+export async function actionSaveDealTypes(formData: FormData) {
+  const session = await requireAdminAction("marketplace.manage");
+  const { saveManagedDealTypes } = await import("@/lib/deal-types-by-country");
+  const values = new Map<string, { managedIntro: boolean; managedCampaign: boolean }>();
+  for (const raw of formData.getAll("country")) {
+    const code = String(raw).trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) continue;
+    values.set(code, { managedIntro: formData.get(`managed_intro:${code}`) === "on", managedCampaign: formData.get(`managed_campaign:${code}`) === "on" });
+  }
+  const changed = await saveManagedDealTypes({ values, actor: session.email });
+  revalidatePath("/admin/payment-settings");
+  redirect(`/admin/payment-settings?section=tax&dealTypesSaved=${encodeURIComponent(changed.join(", ") || "none")}#deal-types`);
 }

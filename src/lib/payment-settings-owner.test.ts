@@ -20,7 +20,8 @@ describe("payment settings owner", () => {
     const owner = readFileSync("src/app/admin/payment-settings/owner.ts", "utf8");
     assert.match(owner, /label: "Providers"/);
     assert.match(owner, /label: "Country routes"/);
-    assert.match(owner, /label: "Fees & policies"/);
+    assert.match(owner, /label: "Pricing & policies"/);
+    assert.equal(owner.includes('label: "Fees & policies"'), false, "one page for pricing rules and policies");
     const page = readFileSync("src/app/admin/payment-settings/page.tsx", "utf8");
     assert.match(page, /AdminGatewaysPanel/);
     assert.match(page, /CountryRoutesPanel/);
@@ -37,14 +38,15 @@ describe("payment settings owner", () => {
   it("keeps old payment admin paths on the matching section", () => {
     assert.equal(normalizePaymentSettingsSection("gateways"), "providers");
     assert.equal(normalizePaymentSettingsSection("corridors"), "routes");
-    assert.equal(normalizePaymentSettingsSection("switches"), "fees");
+    assert.equal(normalizePaymentSettingsSection("switches"), "tax");
+    assert.equal(normalizePaymentSettingsSection("fees"), "tax");
     assert.equal(normalizePaymentSettingsSection("billing"), undefined);
     assert.equal(
-      paymentSettingsHref("fees", { saved: "rule", section: "routes" }, "payment-switches"),
-      "/admin/payment-settings?section=fees&saved=rule#payment-switches",
+      paymentSettingsHref("tax", { saved: "rule", section: "routes" }, "payment-switches"),
+      "/admin/payment-settings?section=tax&saved=rule#payment-switches",
     );
     const commerceOnly = (module: AdminModule) => module === "commerce";
-    assert.deepEqual(visiblePaymentSettingsSections(commerceOnly), ["fees"]);
+    assert.deepEqual(visiblePaymentSettingsSections(commerceOnly), ["tax"]);
     assert.deepEqual(visiblePaymentSettingsSections((module) => module === "discounts"), ["discounts"]);
     assert.deepEqual(visiblePaymentSettingsSections((module) => module === "tax"), ["tax"]);
   });
