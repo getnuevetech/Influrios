@@ -9,7 +9,8 @@ import { IDEAS_PLATFORMS } from "@/lib/marketing/ideas";
 import { daysLeft } from "@/lib/marketing/lifecycle";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { specialtyLabel } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 import { fillCities } from "@/lib/marketing/content";
 import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import { PairingCard, PlanDetails, VisualIconSvg } from "@/components/marketing/pairing-card";
@@ -215,6 +216,7 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
 }
 
 async function Entry({ error, params, landing }: { landing: LandingView; error: string; params: Params }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   const content = landing.content;
   const phrases = content.examples.length ? content.examples.map((example) => example.title) : ["One dish, three cities"];
   return (
@@ -253,11 +255,11 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
               </div>
             </fieldset>
             <Label text="Specialty" htmlFor="gc-specialty">
-              <select id="gc-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={darkControl}>
+              <select id="gc-specialty" name="specialty" required defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={darkControl}>
                 <option value="" disabled>
                   Select specialty
                 </option>
-                {SPECIALTY_TAXONOMY.map((row) => (
+                {specialtyCatalog.map((row) => (
                   <option key={row.slug} value={row.slug}>
                     {row.name}
                   </option>

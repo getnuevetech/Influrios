@@ -18,13 +18,6 @@ import {
   actionSaveMarketplaceSettings,
   actionSaveDepositBands,
   actionSaveTemplates,
-  actionEnqueueAutoApproval,
-  actionEnqueueReviewDeadlineSweep,
-  actionEnqueueDisputeSlaSweep,
-  actionEnqueueProviderHoldWarnSweep,
-  actionEnqueueFailedPayoutRetrySweep,
-  actionEnqueueFundingReconciliationSweep,
-  actionEnqueueScheduledReleaseSweep,
   actionSaveCatalogOption,
   actionDeactivateCatalogOption,
   actionActivateCatalogOption,
@@ -859,53 +852,6 @@ export async function AttributionClaimsSection({ session, params }: SectionProps
         ))}
       </ul>
     </AdminCollapse>
-  );
-}
-
-/** Jobs: queue one of the deal sweeps now (each also runs every few minutes on its own). */
-export function RunDealChecksNow() {
-  return (
-    <section className="card-surface p-5">
-      <h2 className="font-display text-lg font-bold text-indigo">Run a deal check now</h2>
-      <p className="mt-1 text-sm text-muted">Each of these also runs on its own every few minutes; the result shows in the list below.</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <form action={actionEnqueueAutoApproval}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue auto-approval sweep now
-          </button>
-        </form>
-        <form action={actionEnqueueReviewDeadlineSweep}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue review-deadline notices now
-          </button>
-        </form>
-        <form action={actionEnqueueDisputeSlaSweep}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue dispute SLA reminders now
-          </button>
-        </form>
-        <form action={actionEnqueueProviderHoldWarnSweep}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue provider hold warnings now
-          </button>
-        </form>
-        <form action={actionEnqueueFailedPayoutRetrySweep}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue failed payout retries now
-          </button>
-        </form>
-        <form action={actionEnqueueFundingReconciliationSweep}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue funding reconciliation now
-          </button>
-        </form>
-        <form action={actionEnqueueScheduledReleaseSweep}>
-          <button type="submit" className="btn-secondary !py-1.5 text-xs">
-            Queue scheduled releases now
-          </button>
-        </form>
-      </div>
-    </section>
   );
 }
 

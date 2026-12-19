@@ -5,6 +5,7 @@ import { allocateByLargestRemainder } from "@/lib/largest-remainder";
 import {
   allocateRemainderToFinal,
   createUsageLedger,
+  discountCurrency,
   discountReport,
   ineligibilityReason,
   LAUNCH_APPLIES_TO,
@@ -472,5 +473,20 @@ describe("discount codes", () => {
     assert.equal(quoted.accessGranted, false);
     assert.equal(quoted.renewalPriceCents, 1_900);
     assert.equal(quoted.moneyMoved, false);
+  });
+
+  it("takes the code's currency from the price, not from a typed box", () => {
+    assert.deepEqual(discountCurrency({ productCharge: "subscription", kind: "fixed", countryCode: "NG", requested: "NGN" }), { ok: true, currency: "USD" });
+    assert.deepEqual(discountCurrency({ productCharge: "business_collaboration_fee", kind: "percentage", countryCode: "NG", requested: "EUR" }), { ok: true, currency: "USD" });
+    assert.deepEqual(discountCurrency({ productCharge: "business_collaboration_fee", kind: "fixed", countryCode: "NG", requested: "NGN" }), { ok: true, currency: "NGN" });
+    assert.deepEqual(discountCurrency({ productCharge: "influencer_collaboration_fee", kind: "fixed", countryCode: "NG", requested: "EUR" }), { ok: false, error: "Fixed amounts here are in USD or NGN." });
+    const typo = parseOfferDraft({ code: "plan5", productCharge: "subscription", kind: "fixed", value: "5", currency: "usx", countryCode: "us", planCode: "plus", planName: "Plus", billingInterval: "month", serviceLevel: "", startsAt: "2026-01-01", endsAt: "2026-03-31", totalUses: "10", usesPerCustomer: "1" });
+    assert.equal(typo.ok && typo.draft.currency, "USD");
+  });
+
+  it("a percentage code is not refused for the deal's currency", () => {
+    const context = { charge: "business_collaboration_fee" as const, countryCode: "US", currency: "NGN", serviceLevel: "contracted", accountId: "biz_9", now: "2026-02-01T00:00:00.000Z", priorUses: 0 };
+    assert.equal(ineligibilityReason(offer({ productCharge: "business_collaboration_fee", kind: "percentage", percentBps: 1000, fixedCents: null }), context), null);
+    assert.match(ineligibilityReason(offer({ productCharge: "business_collaboration_fee", kind: "fixed", percentBps: null, fixedCents: 500 }), context) ?? "", /valid for USD/);
   });
 });

@@ -37,7 +37,7 @@ function countryCode(value: unknown) {
  * Home country plus one or two distinct target countries. A target that repeats the home country or
  * the other target is refused with a plain message.
  */
-export function parseConceptInput(raw: Record<string, unknown>): { ok: true; value: ConceptInput } | { ok: false; message: string } {
+export function parseConceptInput(raw: Record<string, unknown>, knownSlugs?: readonly string[]): { ok: true; value: ConceptInput } | { ok: false; message: string } {
   const homeCountry = countryCode(raw.homeCountry);
   if (!homeCountry) return { ok: false, message: "Choose your home country." };
   const picked = [raw.target1, raw.target2].map((value) => String(value ?? "").trim()).filter(Boolean);
@@ -46,7 +46,7 @@ export function parseConceptInput(raw: Record<string, unknown>): { ok: true; val
   if (targets.includes(homeCountry)) return { ok: false, message: "Target countries must be different from your home country." };
   if (new Set(targets).size !== targets.length) return { ok: false, message: "Choose two different target countries." };
   const specialty = String(raw.specialty ?? "").trim();
-  if (!SPECIALTY_TAXONOMY.some((row) => row.slug === specialty)) return { ok: false, message: "Choose your specialty." };
+  if (!(knownSlugs ? knownSlugs.includes(specialty) : SPECIALTY_TAXONOMY.some((row) => row.slug === specialty))) return { ok: false, message: "Choose your specialty." };
   const language = String(raw.language ?? "").trim();
   if (!(CONCEPT_LANGUAGES as readonly string[]).includes(language)) return { ok: false, message: "Choose a working language." };
   const format = String(raw.format ?? "").trim();

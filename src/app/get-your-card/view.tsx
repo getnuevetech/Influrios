@@ -8,7 +8,8 @@ import { getIntakeSettings } from "@/lib/marketing/settings";
 import { currentMarketingAccount, guestKeyHash, returnEmail } from "@/lib/marketing/request";
 import { allocateCardName, cardLinkFor, getGuestDraft } from "@/lib/marketing/store";
 import { daysLeft } from "@/lib/marketing/lifecycle";
-import { categoryImageFor, SPECIALTY_TAXONOMY, specialtyLabel } from "@/lib/seed-data";
+import { categoryImageFor, specialtyLabel } from "@/lib/seed-data";
+import { getSpecialtyCatalog } from "@/lib/specialty-catalog";
 import { resolveCountry } from "@/lib/countries";
 import { possibleCollaborations, POSSIBLE_COLLABORATIONS_LINE, POSSIBLE_COLLABORATIONS_TITLE, type MarketingVisitor } from "@/lib/marketing/demo";
 import { activeDemoProfiles, cardIdeasReport } from "@/lib/marketing/demo-store";
@@ -213,6 +214,7 @@ function SaveDetails({ days, template }: { days: number; template: string }) {
 }
 
 export async function GetYourCardView({ searchParams, landing }: { searchParams: Promise<Params>; landing: LandingView }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
   const [settings, wording, countryOptions] = await Promise.all([getIntakeSettings(), getWording(), liveCountryOptions()]);
   const params = await searchParams;
   const step = one(params, "step");
@@ -442,10 +444,10 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
                   name="specialty"
                   required
                   className={`${darkInput} [&>option]:text-[#1B1464]`}
-                  defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
+                  defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
                 >
                   <option value="" disabled>Choose your specialty</option>
-                  {SPECIALTY_TAXONOMY.map((row) => (
+                  {specialtyCatalog.map((row) => (
                     <option key={row.slug} value={row.slug}>{row.name}</option>
                   ))}
                 </select>,

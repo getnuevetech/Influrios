@@ -32,7 +32,6 @@ import {
 } from "@/lib/marketing/request";
 import { readUnsubscribeToken } from "@/lib/marketing/unsubscribe";
 import { getIntakeSettings } from "@/lib/marketing/settings";
-import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 import { resolveCountry } from "@/lib/countries";
 
 function back(page: string, params: Record<string, string>): never {
@@ -59,7 +58,7 @@ export async function actionBuildCard(formData: FormData) {
   const parsed = claimDraftProfile(text(formData, "handle", 200), platform.toLowerCase());
   if (!parsed.ok) back(page, { error: parsed.error });
   const specialtyRaw = text(formData, "specialty", 60);
-  const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
+  const specialty = (await (await import("@/lib/specialty-catalog")).isLiveParentSpecialty(specialtyRaw)) ? specialtyRaw : "";
   if (!specialty) back(page, { error: "Choose your area of specialty.", handle: text(formData, "handle", 200), platform: platformHint });
   const countryRaw = text(formData, "country", 80);
   const country = countryRaw ? resolveCountry(countryRaw)?.name ?? "" : "";
@@ -218,7 +217,7 @@ export async function actionConnectSocial(network: string, formData: FormData) {
     host: headerStore.get("x-forwarded-host") ?? headerStore.get("host"),
   });
   const specialtyRaw = text(formData, "specialty", 60);
-  const specialty = SPECIALTY_TAXONOMY.some((row) => row.slug === specialtyRaw) ? specialtyRaw : "";
+  const specialty = (await (await import("@/lib/specialty-catalog")).isLiveParentSpecialty(specialtyRaw)) ? specialtyRaw : "";
   if (!specialty) back(page, { error: "Choose your area of specialty, then connect your account." });
   const notLive = await (await import("@/lib/launch-countries")).notLiveCountryError(text(formData, "country", 80));
   if (notLive) back(page, { error: notLive });

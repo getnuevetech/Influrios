@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { SWEEP_JOB_KINDS } from "@/lib/sweep-clock";
+import { isSweepJobKind, SWEEP_JOB_KINDS } from "@/lib/sweep-clock";
 import { getAppOrigin } from "@/lib/billing";
 import {
   COLLAB_NOTIFICATION_TEMPLATES,
@@ -488,8 +488,42 @@ export async function retryFailedJob(id: string) {
   return updated.count === 1;
 }
 
-export async function listJobs(limit = 50) {
-  return prisma.job.findMany({ orderBy: { createdAt: "desc" }, take: limit });
+export const JOBS_PAGE_SIZE = 25;
+
+/**
+ * Jobs page list. With no kind or status chosen, scheduled checks that ran fine are left out (their cards sum them up).
+ * status "all" shows everything, successful checks included.
+ */
+export async function listJobs(filter: { kind?: string; status?: string; page?: number } = {}) {
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const where: Prisma.JobWhereInput = {};
+  if (filter.kind) where.kind = filter.kind;
+  if (filter.status && filter.status !== "all") where.status = filter.status;
+  if (!filter.kind && !filter.status) where.NOT = { kind: { in: [...SWEEP_JOB_KINDS] }, status: "succeeded" };
+  const [rows, total] = await Promise.all([
+    prisma.job.findMany({ where, orderBy: { createdAt: "desc" }, take: JOBS_PAGE_SIZE, skip: (page - 1) * JOBS_PAGE_SIZE }),
+    prisma.job.count({ where }),
+  ]);
+  return { rows, total, page, pages: Math.max(1, Math.ceil(total / JOBS_PAGE_SIZE)) };
+}
+
+/** Job kinds seen so far, for the Jobs page filter. */
+export async function listJobKinds() {
+  const rows = await prisma.job.findMany({ distinct: ["kind"], select: { kind: true }, orderBy: { kind: "asc" } });
+  return rows.map((row) => row.kind);
+}
+
+/**
+ * Run one scheduled check now. If that check is already queued or running nothing new is added
+ * (one open row per kind), otherwise a row is queued and run straight away.
+ */
+export async function runSweepNow(kind: string) {
+  if (!isSweepJobKind(kind)) return { ok: false as const, error: "Unknown scheduled check." };
+  const open = await prisma.job.findFirst({ where: { kind, status: { in: ["queued", "running"] } }, select: { id: true } });
+  if (open) return { ok: true as const, already: true };
+  const job = await prisma.job.create({ data: { kind, status: "queued", payload: { enqueuedAt: new Date().toISOString(), manual: true } } });
+  await processJobNow(job.id);
+  return { ok: true as const, already: false };
 }
 
 export async function listFundingSweepResults() {

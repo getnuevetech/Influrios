@@ -46,7 +46,7 @@ export async function actionFindIdeas(formData: FormData) {
     specialty: formData.get("specialty"),
     country: formData.get("country"),
     city: formData.get("city"),
-  });
+  }, (await (await import("@/lib/specialty-catalog")).getSpecialtyCatalog()).map((row) => row.slug));
   if (!parsed.ok) back(page, { error: parsed.message });
   let id = "";
   try {

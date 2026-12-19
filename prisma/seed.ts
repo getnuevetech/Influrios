@@ -18,14 +18,15 @@ async function main() {
   for (const [index, parent] of SPECIALTY_TAXONOMY.entries()) {
     const created = await prisma.specialty.upsert({
       where: { slug: parent.slug },
-      update: { name: parent.name, sortOrder: index },
+      // Names and order are admin-editable on Taxonomy & search: the seed only creates missing rows.
+      update: {},
       create: { slug: parent.slug, name: parent.name, sortOrder: index },
     });
 
     for (const [childIndex, child] of (parent.children ?? []).entries()) {
       await prisma.specialty.upsert({
         where: { slug: child.slug },
-        update: { name: child.name, parentId: created.id, sortOrder: childIndex },
+        update: {},
         create: {
           slug: child.slug,
           name: child.name,
