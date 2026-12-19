@@ -236,7 +236,7 @@ export default async function EditLandingPage({ params, searchParams }: { params
               )}
               <PresetFields presets={page.presets} />
             </section>
-            <LandingContentFields type={page.type} content={page.content} path={path} aiFields={page.aiFields} pendingPhotos={pendingPhotos} />
+            <LandingContentFields type={page.type} content={page.content} path={path} aiFields={page.aiFields} pendingPhotos={pendingPhotos} ownPage />
             <button type="submit" className="rounded-lg bg-indigo px-4 py-2 text-sm font-semibold text-white">
               Save page
             </button>

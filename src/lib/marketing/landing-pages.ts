@@ -8,6 +8,7 @@ import { headers } from "next/headers";
 
 import { prisma } from "@/lib/db";
 import { getLandingContent, normalizeContent, type LandingContent, type LandingPageKey } from "@/lib/marketing/content";
+import { normalizeSections, type LandingSection, type ThemeKey, isThemeKey } from "@/lib/marketing/sections";
 import { landingType, normalizePresets, RESERVED_SLUGS, singleSegment, type LandingPresets, type LandingStatus, isLandingStatus } from "@/lib/marketing/landing-types";
 
 export type LandingView = {
@@ -33,6 +34,9 @@ export type LandingPageRow = {
   audience: string;
   /** Editor fields the AI wrote and nobody changed since. */
   aiFields: string[];
+  /** The page's own sections; empty for an older page still built on its type's page. */
+  sections: LandingSection[];
+  theme: ThemeKey;
   publishedAt: Date | null;
   updatedAt: Date;
   updatedBy: string;
@@ -55,6 +59,8 @@ export function rowFrom(row: NonNullable<DbRow>): LandingPageRow | null {
     seoDescription: row.seoDescription,
     audience: row.audience,
     aiFields: Array.isArray(row.aiFields) ? row.aiFields.filter((key): key is string => typeof key === "string").slice(0, 400) : [],
+    sections: normalizeSections(row.sections),
+    theme: isThemeKey(row.theme) ? row.theme : "midnight",
     publishedAt: row.publishedAt,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
@@ -139,6 +145,8 @@ export type LandingPageInput = {
   seoTitle?: string;
   seoDescription?: string;
   audience?: string;
+  sections?: LandingSection[];
+  theme?: ThemeKey;
 };
 
 function json(value: unknown) {
@@ -158,6 +166,8 @@ export async function createLandingPage(input: LandingPageInput, actor: string) 
       seoTitle: (input.seoTitle ?? "").slice(0, 70),
       seoDescription: (input.seoDescription ?? "").slice(0, 160),
       audience: (input.audience ?? "").slice(0, 600),
+      sections: json(normalizeSections(input.sections ?? [])),
+      theme: input.theme ?? "",
       createdBy: actor,
       updatedBy: actor,
     },
@@ -178,6 +188,8 @@ export async function updateLandingPage(id: string, input: Omit<LandingPageInput
       seoDescription: (input.seoDescription ?? "").slice(0, 160),
       ...(input.audience === undefined ? {} : { audience: input.audience.slice(0, 600) }),
       ...(input.aiFields === undefined ? {} : { aiFields: input.aiFields.slice(0, 400) }),
+      ...(input.sections === undefined ? {} : { sections: json(normalizeSections(input.sections)) }),
+      ...(input.theme === undefined ? {} : { theme: input.theme }),
       updatedBy: actor,
     },
   });

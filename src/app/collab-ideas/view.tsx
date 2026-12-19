@@ -199,7 +199,6 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
 }
 
 async function Entry({ error, params, landing }: { landing: LandingView; error: string; params: Params }) {
-  const specialtyCatalog = await getSpecialtyCatalog();
   const content = landing.content;
   const tickets: Ticket[] = content.examples.length
     ? content.examples.map((example, index) => ({ key: `admin-${index}`, label: content.examplesTitle, title: example.title, line: example.line, image: example.image || "/demo/categories/cat-lifestyle.jpg" }))
@@ -224,56 +223,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             {content.headlineAccent ? <span className="block text-[#D7F53A]">{content.headlineAccent}</span> : null}
           </h1>
           <p className="text-2xl text-white/90">{content.subheading}</p>
-          <form action={actionFindIdeas} className="max-w-lg space-y-3 rounded-3xl bg-[#E9D5FF]/80 p-6 text-[#2A1240] shadow-2xl shadow-black/30 ring-1 ring-white/60 backdrop-blur-md [&_label]:text-[#3D1A5B]">
-            {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
-              <input key={key} type="hidden" name={key} value={one(params, key)} />
-            ))}
-            <ErrorNote message={error} />
-            <Field label="Social platform" icon="platform" htmlFor="ci-platform">
-              <select id="ci-platform" name="platform" required defaultValue={IDEAS_PLATFORMS.some(([value]) => value === startValue(params, landing, "platform")) ? startValue(params, landing, "platform") : ""} className={control}>
-                <option value="" disabled>
-                  Choose a platform
-                </option>
-                {IDEAS_PLATFORMS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Social handle" icon="at" htmlFor="ci-handle">
-              <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" defaultValue={one(params, "handle")} className={control} />
-            </Field>
-            <Field label="Specialty" icon="spark" htmlFor="ci-specialty">
-              <select id="ci-specialty" name="specialty" required defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
-                <option value="" disabled>
-                  Choose your specialty
-                </option>
-                {specialtyCatalog.map((row) => (
-                  <option key={row.slug} value={row.slug}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Country" icon="pin" htmlFor="ci-country">
-                <CountrySelect id="ci-country" name="country" valueKind="code" required defaultValue={startValue(params, landing, "country")} className={control} />
-              </Field>
-              <Field label="City (optional)" icon="pin" htmlFor="ci-city">
-                <input id="ci-city" name="city" placeholder="Your city" defaultValue={startValue(params, landing, "city")} className={control} />
-              </Field>
-            </div>
-            <button type="submit" className={`w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
-              {content.ctaLabel}
-            </button>
-          </form>
-          <p className="text-sm text-white/75">
-            Saved ideas before?{" "}
-            <Link href={`${landing.path}?step=return`} className="font-semibold text-white underline">
-              Open them
-            </Link>
-          </p>
+          <IdeasEntryForm landing={landing} params={params} error={error} ctaLabel={content.ctaLabel} />
         </div>
         <div className="relative space-y-6 pb-6 lg:flex lg:flex-col lg:items-end">
           <SlideSwitch items={tickets.map((ticket) => <ExampleTicket key={ticket.key} ticket={ticket} />)} className="w-full max-w-xl lg:justify-items-end" />
@@ -553,5 +503,67 @@ export async function CollabIdeasView({ searchParams, landing }: { searchParams:
         </Link>
       </div>
     </section>
+  );
+}
+
+/**
+ * The page's sign-up form and its "open a saved one" link. Used by this page's form step and by the sign-up
+ * form section of landing pages made in Marketing > Landing pages.
+ */
+export async function IdeasEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
+  return (
+    <>
+      <form action={actionFindIdeas} className="max-w-lg space-y-3 rounded-3xl bg-[#E9D5FF]/80 p-6 text-[#2A1240] shadow-2xl shadow-black/30 ring-1 ring-white/60 backdrop-blur-md [&_label]:text-[#3D1A5B]">
+        {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
+          <input key={key} type="hidden" name={key} value={one(params, key)} />
+        ))}
+        <ErrorNote message={error} />
+        <Field label="Social platform" icon="platform" htmlFor="ci-platform">
+          <select id="ci-platform" name="platform" required defaultValue={IDEAS_PLATFORMS.some(([value]) => value === startValue(params, landing, "platform")) ? startValue(params, landing, "platform") : ""} className={control}>
+            <option value="" disabled>
+              Choose a platform
+            </option>
+            {IDEAS_PLATFORMS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Social handle" icon="at" htmlFor="ci-handle">
+          <input id="ci-handle" name="handle" required placeholder="@yourname" autoComplete="off" defaultValue={one(params, "handle")} className={control} />
+        </Field>
+        <Field label="Specialty" icon="spark" htmlFor="ci-specialty">
+          <select id="ci-specialty" name="specialty" required defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={control}>
+            <option value="" disabled>
+              Choose your specialty
+            </option>
+            {specialtyCatalog.map((row) => (
+              <option key={row.slug} value={row.slug}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Country" icon="pin" htmlFor="ci-country">
+            <CountrySelect id="ci-country" name="country" valueKind="code" required defaultValue={startValue(params, landing, "country")} className={control} />
+          </Field>
+          <Field label="City (optional)" icon="pin" htmlFor="ci-city">
+            <input id="ci-city" name="city" placeholder="Your city" defaultValue={startValue(params, landing, "city")} className={control} />
+          </Field>
+        </div>
+        <button type="submit" className={`w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
+          {ctaLabel}
+        </button>
+      </form>
+      <p className="text-sm text-white/75">
+        Saved ideas before?{" "}
+        <Link href={`${landing.path}?step=return`} className="font-semibold text-white underline">
+          Open them
+        </Link>
+      </p>
+    </>
   );
 }

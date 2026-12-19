@@ -17,7 +17,7 @@ import { photoPicker } from "@/lib/marketing/result-photos";
 import { whyBadges } from "@/lib/marketing/pairing-visual";
 import { VisualIconSvg } from "@/components/marketing/pairing-card";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
-import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, type BriefExample } from "@/lib/marketing/examples";
+import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, ownBriefHeroSlides, type BriefExample } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import {
@@ -174,14 +174,26 @@ const INTRO_ICONS: { icon: React.ReactNode }[] = [
   },
 ];
 
+/**
+ * The hero photos and, index for index, the example brief beside each. The built-in page pairs each brief with
+ * a photo of its own field (or an admin photo tagged with that field). A page made in Marketing > Landing pages
+ * shows its own photos, every one in the admin's order, each with a brief of its tagged field or the next one.
+ */
+function heroPairs(landing: LandingView, briefs: BriefExample[], photoFor?: (specialty: string) => string) {
+  if (landing.pageId) {
+    const own = ownBriefHeroSlides(briefs, landing.content.slides);
+    if (own.slides.length) return { heroSlides: own.slides, examples: own.briefs };
+  }
+  return { heroSlides: briefHeroSlides(briefs, landing.content.slides, photoFor), examples: briefs };
+}
+
 /** The intro before the form (approved design): an auto-playing photo hero with a matching example campaign, then the three steps. */
 async function Intro({ params, landing }: { landing: LandingView; params: Params }) {
   const content = landing.content;
   const intro = content.intro;
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
-  const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
   // Each photo shows an influencer of its own example campaign's field, so the two always slide together and match.
-  const heroSlides = briefHeroSlides(examples, content.slides, influencerPhotoFor);
+  const { heroSlides, examples } = heroPairs(landing, briefs.length ? briefs : [FALLBACK_BRIEF], influencerPhotoFor);
   return (
     <>
       <SliderGroup count={heroSlides.length} intervalSeconds={content.intervalSeconds} className="relative overflow-hidden bg-[#062F34] text-white">
@@ -229,10 +241,10 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
           <div className="relative hidden items-end justify-end pb-10 lg:flex">
             <div className="w-full max-w-md rounded-2xl bg-[#FFF8EA] px-6 py-4 text-[#0B2E33] shadow-2xl shadow-black/30">
               <SlideSwitch
-                items={examples.map((brief) => {
+                items={examples.map((brief, index) => {
                   const card = campaignCard(brief);
                   return (
-                    <div key={brief.key}>
+                    <div key={`${brief.key}-${index}`}>
                       <p className="flex items-center gap-2 font-bold">
                         <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8C146]">
                           <VisualIconSvg name="spark" size={14} />
@@ -251,10 +263,10 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
         <div className="relative mx-auto max-w-[90rem] px-4 pb-8 sm:px-6 lg:hidden">
           <div className="rounded-2xl bg-[#FFF8EA] px-5 py-4 text-[#0B2E33] shadow-2xl shadow-black/30">
             <SlideSwitch
-              items={examples.map((brief) => {
+              items={examples.map((brief, index) => {
                 const card = campaignCard(brief);
                 return (
-                  <div key={brief.key}>
+                  <div key={`${brief.key}-${index}`}>
                     <p className="font-bold">{intro.exampleLabel}</p>
                     <p className="mt-1 font-display text-xl font-extrabold leading-tight">{card.campaign}</p>
                     <p className="mt-1 text-sm text-[#2B4A4E]">{card.tags.join(" · ")}</p>
@@ -291,12 +303,10 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
 }
 
 async function Entry({ error, params, landing }: { landing: LandingView; error: string; params: Params }) {
-  const specialtyCatalog = await getSpecialtyCatalog();
   const content = landing.content;
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
-  const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
   // Each photo is paired with its own example brief, so the two always slide together and match.
-  const heroSlides = briefHeroSlides(examples, content.slides);
+  const { heroSlides, examples } = heroPairs(landing, briefs.length ? briefs : [FALLBACK_BRIEF]);
   return (
     <SliderGroup count={heroSlides.length} intervalSeconds={content.intervalSeconds} className={`relative overflow-hidden text-white ${BAND}`}>
       <AmberSweep className="top-[30%]" />
@@ -306,90 +316,10 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             <span aria-hidden>←</span> Back
           </Link>
           <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow sm:text-6xl">
-            <Headline headline="Build your influencer" accent="campaign" />
+            {landing.pageId ? <Headline headline={content.headline} accent={content.headlineAccent} /> : <Headline headline="Build your influencer" accent="campaign" />}
           </h1>
-          <p className="text-xl text-white/90 sm:text-2xl">Turn your goals into a brief you can review and share.</p>
-          <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
-            {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
-              <input key={key} type="hidden" name={key} value={one(params, key)} />
-            ))}
-            <ErrorNote message={error} />
-            <label className={label}>
-              Website or social handle
-              <span className="relative block">
-                <svg className="absolute left-3.5 top-1/2 mt-[3px] -translate-y-1/2 text-[#4B6B69]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-                  <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
-                </svg>
-                <input name="website" required placeholder="e.g. yourbrand.com or @yourbrand" className={`${field} pl-11`} />
-              </span>
-            </label>
-            <label className={label}>
-              Industry
-              <select name="specialty" required defaultValue={startValue(params, landing, "specialty")} className={field}>
-                <option value="" disabled>
-                  Select your industry
-                </option>
-                {specialtyCatalog.map((row) => (
-                  <option key={row.slug} value={row.slug}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={label}>
-                Business location
-                <CountrySelect name="country" valueKind="code" required placeholder="Select location" defaultValue={startValue(params, landing, "country")} className={field} />
-              </label>
-              <label className={label}>
-                City (optional)
-                <input name="city" placeholder="e.g. Mombasa" defaultValue={startValue(params, landing, "city")} className={field} />
-              </label>
-            </div>
-            <label className={label}>
-              Campaign goal
-              <select name="goal" required defaultValue="" className={field}>
-                <option value="" disabled>
-                  Select a campaign goal
-                </option>
-                {CAMPAIGN_GOALS.map(([value, text]) => (
-                  <option key={value} value={value}>
-                    {text}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={label}>
-                Budget range (optional)
-                <select name="budget" defaultValue="" className={field}>
-                  {BUDGET_RANGES.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {value ? `${text} per influencer` : "Select budget range"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={label}>
-                Timing (optional)
-                <select name="timing" defaultValue="" className={field}>
-                  {TIMINGS.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {value ? text : "Select timing"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <button type="submit" className={`w-full text-xl ${AMBER} !py-4`}>
-              {content.ctaLabel}
-            </button>
-          </form>
-          <p className="text-center">
-            <Link href={`${landing.path}?step=return`} className="font-semibold text-white underline underline-offset-4">
-              Open a saved brief
-            </Link>
-          </p>
+          <p className="text-xl text-white/90 sm:text-2xl">{landing.pageId ? content.subheading : "Turn your goals into a brief you can review and share."}</p>
+          <BriefEntryForm landing={landing} params={params} error={error} ctaLabel={content.ctaLabel} />
         </div>
         <div className="relative space-y-4">
           <div className="relative aspect-[712/420] w-full overflow-hidden rounded-3xl shadow-2xl shadow-black/30">
@@ -399,8 +329,8 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
           </div>
           <div className="rounded-3xl bg-white p-6 text-[#0B2E33] shadow-2xl shadow-black/25">
             <SlideSwitch
-              items={examples.map((brief) => (
-                <div key={brief.key} className="space-y-3">
+              items={examples.map((brief, index) => (
+                <div key={`${brief.key}-${index}`} className="space-y-3">
                   <span className="inline-block rounded-lg bg-[#CDEFE7] px-3 py-1 text-base font-bold text-[#0B2E33]">Example brief</span>
                   <h2 className="font-display text-3xl font-bold leading-tight">{brief.title}</h2>
                   <dl className="divide-y divide-[#DCE7E5] border-t border-[#DCE7E5]">
@@ -957,3 +887,95 @@ export async function CampaignBriefView({ searchParams, landing }: { searchParam
   return <FitView landing={landing} draft={draft} params={params} />;
 }
 
+/**
+ * The page's sign-up form and its "open a saved one" link. Used by this page's form step and by the sign-up
+ * form section of landing pages made in Marketing > Landing pages.
+ */
+export async function BriefEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  const specialtyCatalog = await getSpecialtyCatalog();
+  return (
+    <>
+      <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
+        {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
+          <input key={key} type="hidden" name={key} value={one(params, key)} />
+        ))}
+        <ErrorNote message={error} />
+        <label className={label}>
+          Website or social handle
+          <span className="relative block">
+            <svg className="absolute left-3.5 top-1/2 mt-[3px] -translate-y-1/2 text-[#4B6B69]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+            </svg>
+            <input name="website" required placeholder="e.g. yourbrand.com or @yourbrand" className={`${field} pl-11`} />
+          </span>
+        </label>
+        <label className={label}>
+          Industry
+          <select name="specialty" required defaultValue={startValue(params, landing, "specialty")} className={field}>
+            <option value="" disabled>
+              Select your industry
+            </option>
+            {specialtyCatalog.map((row) => (
+              <option key={row.slug} value={row.slug}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={label}>
+            Business location
+            <CountrySelect name="country" valueKind="code" required placeholder="Select location" defaultValue={startValue(params, landing, "country")} className={field} />
+          </label>
+          <label className={label}>
+            City (optional)
+            <input name="city" placeholder="e.g. Mombasa" defaultValue={startValue(params, landing, "city")} className={field} />
+          </label>
+        </div>
+        <label className={label}>
+          Campaign goal
+          <select name="goal" required defaultValue="" className={field}>
+            <option value="" disabled>
+              Select a campaign goal
+            </option>
+            {CAMPAIGN_GOALS.map(([value, text]) => (
+              <option key={value} value={value}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={label}>
+            Budget range (optional)
+            <select name="budget" defaultValue="" className={field}>
+              {BUDGET_RANGES.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {value ? `${text} per influencer` : "Select budget range"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Timing (optional)
+            <select name="timing" defaultValue="" className={field}>
+              {TIMINGS.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {value ? text : "Select timing"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button type="submit" className={`w-full text-xl ${AMBER} !py-4`}>
+          {ctaLabel}
+        </button>
+      </form>
+      <p className="text-center">
+        <Link href={`${landing.path}?step=return`} className="font-semibold text-white underline underline-offset-4">
+          Open a saved brief
+        </Link>
+      </p>
+    </>
+  );
+}

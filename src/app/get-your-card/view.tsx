@@ -214,8 +214,7 @@ function SaveDetails({ days, template }: { days: number; template: string }) {
 }
 
 export async function GetYourCardView({ searchParams, landing }: { searchParams: Promise<Params>; landing: LandingView }) {
-  const specialtyCatalog = await getSpecialtyCatalog();
-  const [settings, wording, countryOptions] = await Promise.all([getIntakeSettings(), getWording(), liveCountryOptions()]);
+  const [settings, wording] = await Promise.all([getIntakeSettings(), getWording()]);
   const params = await searchParams;
   const step = one(params, "step");
   // Unsubscribe links keep working even while the page is switched off.
@@ -387,11 +386,8 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
   if (showIntro(params, ["member"])) return <Intro landing={landing} params={params} shortHost={shortHost} />;
 
   const ideasOn = settings.influencerIntakeEnabled;
-  const { marketingSocialNetworks } = await import("@/lib/social-connect");
-  const networks = settings.socialConnectEnabled ? await marketingSocialNetworks().catch(() => []) : [];
   const content = landing.content;
   const examples = await landingExamples(content);
-  const showLocation = Boolean(startValue(params, landing, "city") || startValue(params, landing, "country"));
   const slides = content.slides;
   return (
     <div className="text-white" style={{ background: PLUM }}>
@@ -417,81 +413,7 @@ export async function GetYourCardView({ searchParams, landing }: { searchParams:
               {content.headlineAccent ? <span className="block text-[#D7F53A]">{content.headlineAccent}</span> : null}
             </h1>
             <p className="text-2xl text-white/90">{content.subheading}</p>
-            <ErrorNote message={error} />
-            <form action={actionBuildCard} className="space-y-4">
-              {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
-                <input key={key} type="hidden" name={key} value={one(params, key)} />
-              ))}
-              {field("Display name", <input name="displayName" placeholder="Amara Cole" className={darkInput} />)}
-              <div className="grid gap-4 sm:grid-cols-2">
-                {field(
-                  "Social platform",
-                  <select
-                    name="platform"
-                    className={`${darkInput} [&>option]:text-[#1B1464]`}
-                    defaultValue={PLATFORMS.some(([value]) => value === startValue(params, landing, "platform")) ? startValue(params, landing, "platform") : "INSTAGRAM"}
-                  >
-                    {PLATFORMS.map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>,
-                )}
-                {field("Social handle", <input name="handle" required placeholder="@yourname" defaultValue={one(params, "handle")} className={darkInput} />)}
-              </div>
-              {field(
-                "Area of specialty",
-                <select
-                  name="specialty"
-                  required
-                  className={`${darkInput} [&>option]:text-[#1B1464]`}
-                  defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
-                >
-                  <option value="" disabled>Choose your specialty</option>
-                  {specialtyCatalog.map((row) => (
-                    <option key={row.slug} value={row.slug}>{row.name}</option>
-                  ))}
-                </select>,
-                "We use it to show collaborations that fit what you do.",
-              )}
-              <details className="group rounded-xl border border-white/15 px-4 py-2" open={showLocation}>
-                <summary className="cursor-pointer list-none text-sm font-semibold text-white/80 marker:hidden">
-                  <span className="group-open:hidden">+ Add location</span>
-                  <span className="hidden group-open:inline">Location (optional)</span>
-                </summary>
-                <div className="mt-3 grid gap-3 pb-2 sm:grid-cols-2">
-                  {field("City", <input name="city" placeholder="Optional" defaultValue={startValue(params, landing, "city")} className={darkInput} />)}
-                  <label className="block text-base font-semibold text-white">
-                    Country
-                    <div className="mt-1.5 [&_input]:rounded-xl [&_input]:py-3 [&_select]:rounded-xl [&_select]:py-3">
-                      <CountrySelect name="country" placeholder="Optional" options={countryOptions} defaultValue={resolveCountry(startValue(params, landing, "country"))?.name ?? ""} />
-                    </div>
-                  </label>
-                </div>
-              </details>
-              <button type="submit" className={`${limeButton} py-4 text-xl`}>{content.ctaLabel}</button>
-              {networks.length ? (
-                <div className="space-y-2">
-                  <p className="text-center text-sm text-white/70">or choose your specialty and connect your account</p>
-                  <div className="flex flex-wrap gap-2">
-                    {networks.map((network) => (
-                      <button
-                        key={network.code}
-                        type="submit"
-                        formAction={actionConnectSocial.bind(null, network.code)}
-                        formNoValidate
-                        className="flex-1 rounded-xl border-2 border-white/40 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#D7F53A] hover:text-[#D7F53A]"
-                      >
-                        Connect {network.name}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-white/60">We read only your public handle and follower count. We never post or keep access to your account.</p>
-                </div>
-              ) : null}
-            </form>
-            <p className="text-sm text-white/70">
-              Saved a Card before? <Link href={`${landing.path}?step=return`} className="font-semibold text-[#D7F53A] underline">Open it</Link>
-            </p>
+            <CardEntryForm landing={landing} params={params} error={error} ctaLabel={content.ctaLabel} />
           </div>
           <div className="relative -mx-4 h-80 overflow-hidden sm:-mx-8 lg:hidden">
             <SlideImages slides={slides} className="absolute inset-0" imgClassName="object-[75%_20%]" />
@@ -698,4 +620,95 @@ async function landingExamples(content: LandingContent) {
     }));
   }
   return demoExamples(await activeDemoProfiles().catch(() => []), 4);
+}
+
+/**
+ * The page's sign-up form and its "open a saved one" link. Used by this page's form step and by the sign-up
+ * form section of landing pages made in Marketing > Landing pages.
+ */
+export async function CardEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  const [settings, countryOptions] = await Promise.all([getIntakeSettings(), liveCountryOptions()]);
+  const { marketingSocialNetworks } = await import("@/lib/social-connect");
+  const networks = settings.socialConnectEnabled ? await marketingSocialNetworks().catch(() => []) : [];
+  const showLocation = Boolean(startValue(params, landing, "city") || startValue(params, landing, "country"));
+  const specialtyCatalog = await getSpecialtyCatalog();
+  return (
+    <>
+      <ErrorNote message={error} />
+      <form action={actionBuildCard} className="space-y-4">
+        {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
+          <input key={key} type="hidden" name={key} value={one(params, key)} />
+        ))}
+        {field("Display name", <input name="displayName" placeholder="Amara Cole" className={darkInput} />)}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {field(
+            "Social platform",
+            <select
+              name="platform"
+              className={`${darkInput} [&>option]:text-[#1B1464]`}
+              defaultValue={PLATFORMS.some(([value]) => value === startValue(params, landing, "platform")) ? startValue(params, landing, "platform") : "INSTAGRAM"}
+            >
+              {PLATFORMS.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>,
+          )}
+          {field("Social handle", <input name="handle" required placeholder="@yourname" defaultValue={one(params, "handle")} className={darkInput} />)}
+        </div>
+        {field(
+          "Area of specialty",
+          <select
+            name="specialty"
+            required
+            className={`${darkInput} [&>option]:text-[#1B1464]`}
+            defaultValue={specialtyCatalog.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""}
+          >
+            <option value="" disabled>Choose your specialty</option>
+            {specialtyCatalog.map((row) => (
+              <option key={row.slug} value={row.slug}>{row.name}</option>
+            ))}
+          </select>,
+          "We use it to show collaborations that fit what you do.",
+        )}
+        <details className="group rounded-xl border border-white/15 px-4 py-2" open={showLocation}>
+          <summary className="cursor-pointer list-none text-sm font-semibold text-white/80 marker:hidden">
+            <span className="group-open:hidden">+ Add location</span>
+            <span className="hidden group-open:inline">Location (optional)</span>
+          </summary>
+          <div className="mt-3 grid gap-3 pb-2 sm:grid-cols-2">
+            {field("City", <input name="city" placeholder="Optional" defaultValue={startValue(params, landing, "city")} className={darkInput} />)}
+            <label className="block text-base font-semibold text-white">
+              Country
+              <div className="mt-1.5 [&_input]:rounded-xl [&_input]:py-3 [&_select]:rounded-xl [&_select]:py-3">
+                <CountrySelect name="country" placeholder="Optional" options={countryOptions} defaultValue={resolveCountry(startValue(params, landing, "country"))?.name ?? ""} />
+              </div>
+            </label>
+          </div>
+        </details>
+        <button type="submit" className={`${limeButton} py-4 text-xl`}>{ctaLabel}</button>
+        {networks.length ? (
+          <div className="space-y-2">
+            <p className="text-center text-sm text-white/70">or choose your specialty and connect your account</p>
+            <div className="flex flex-wrap gap-2">
+              {networks.map((network) => (
+                <button
+                  key={network.code}
+                  type="submit"
+                  formAction={actionConnectSocial.bind(null, network.code)}
+                  formNoValidate
+                  className="flex-1 rounded-xl border-2 border-white/40 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#D7F53A] hover:text-[#D7F53A]"
+                >
+                  Connect {network.name}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-white/60">We read only your public handle and follower count. We never post or keep access to your account.</p>
+          </div>
+        ) : null}
+      </form>
+      <p className="text-sm text-white/70">
+        Saved a Card before? <Link href={`${landing.path}?step=return`} className="font-semibold text-[#D7F53A] underline">Open it</Link>
+      </p>
+    </>
+  );
 }
