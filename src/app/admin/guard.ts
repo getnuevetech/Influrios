@@ -37,7 +37,7 @@ const MODULE_PATH: Record<AdminModule, string> = {
   landing: "/admin/collaboration-landing",
   faq: "/admin/faq",
   site_stats: "/admin/stats",
-  search: "/admin/search",
+  search: "/admin/taxonomy?tab=search",
   referrals: "/admin/referrals",
   listings: "/admin/marketplace-listings",
   kyc: "/admin/kyc",

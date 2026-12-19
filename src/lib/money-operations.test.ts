@@ -98,3 +98,13 @@ describe("One Email page", () => {
     assert.equal(read("src/app/admin/mail/templates/page.tsx").includes("79 messages"), false);
   });
 });
+
+describe("Taxonomy & search", () => {
+  it("tabs Specialties, Synonyms, Discover filters, Search index; Search URL forwards; env host warning", () => {
+    const page = read("src/app/admin/taxonomy/page.tsx");
+    for (const label of ["Specialties", "Synonyms", "Discover filters", "Search index"]) assert.match(page, new RegExp(`label: "${label}"`));
+    assert.match(read("src/app/admin/search/page.tsx"), /redirect\(`\/admin\/taxonomy\?/);
+    assert.match(read("src/app/admin/search/search-panel.tsx"), /MEILI_HOST is set/);
+    assert.equal(read("src/app/admin/layout.tsx").includes('href: "/admin/search"'), false);
+  });
+});

@@ -6,7 +6,8 @@ import {
   actionToggleDiscoveryFacet,
   actionToggleSpecialty,
 } from "@/app/admin/taxonomy/actions";
-import { requireAdminPage } from "@/app/admin/guard";
+import { requireAnyAdminModule } from "@/app/admin/guard";
+import { SearchIndexPanel } from "@/app/admin/search/search-panel";
 import { DealSettingsNotice, CampaignIntentSection } from "@/app/admin/marketplace/deal-settings";
 
 import { canAccessModule, hasPermission } from "@/lib/admin-auth";
@@ -17,11 +18,25 @@ import { prisma } from "@/lib/db";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Taxonomy · Admin" };
 
-type Props = { searchParams: Promise<{ saved?: string; error?: string; mktSaved?: string; mktError?: string }> };
+type Props = { searchParams: Promise<{ saved?: string; error?: string; mktSaved?: string; mktError?: string; tab?: string }> };
 
 export default async function AdminTaxonomyPage({ searchParams }: Props) {
-  const session = await requireAdminPage("taxonomy");
+  const session = await requireAnyAdminModule(["taxonomy", "search"]);
   const query = await searchParams;
+  const canTaxonomy = canAccessModule(session, "taxonomy");
+  const canSearch = canAccessModule(session, "search");
+  const tabs = [
+    ...(canTaxonomy
+      ? [
+          { id: "specialties", label: "Specialties" },
+          { id: "synonyms", label: "Synonyms" },
+          { id: "filters", label: "Discover filters" },
+        ]
+      : []),
+    ...(canSearch ? [{ id: "search", label: "Search index" }] : []),
+  ];
+  const wanted = query.tab ?? (query.mktSaved || query.mktError ? "filters" : "specialties");
+  const tab = tabs.some((t) => t.id === wanted) ? wanted : tabs[0]?.id ?? "specialties";
   const dealParams = { mktSaved: query.mktSaved, mktError: query.mktError };
   const canEdit = hasPermission(session, "taxonomy.edit");
   const directory = await getDirectory();
@@ -45,7 +60,7 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <h1 className="font-display text-2xl font-bold text-indigo">Taxonomy</h1>
+      <h1 className="font-display text-2xl font-bold text-indigo">Taxonomy &amp; search</h1>
       <p className="mt-2 text-sm text-muted">
         Inactive specialties drop out of Discover and Categories. New catalog specialties appear here
         and stay hidden after you turn them off. Synonyms such as woodwork resolve to the canonical
@@ -61,13 +76,27 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
         </Link>
         .
       </p>
-      {query.saved ? (
+      {query.saved && tab !== "search" ? (
         <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">Saved.</p>
       ) : null}
-      {query.error ? (
+      {query.error && tab !== "search" ? (
         <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{query.error}</p>
       ) : null}
 
+      <nav className="mt-4 flex flex-wrap gap-2" aria-label="Taxonomy tabs">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={`/admin/taxonomy?tab=${t.id}`}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-indigo text-white" : "border border-[#E4EBFF] bg-white text-indigo"}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "specialties" ? (
       <div className="mt-6 overflow-hidden rounded-2xl border border-[#E4EBFF] bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-[#E4EBFF] text-xs uppercase tracking-wide text-muted">
@@ -97,7 +126,10 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
           </tbody>
         </table>
       </div>
+      ) : null}
 
+      {tab === "synonyms" ? (
+        <>
       <h2 className="mt-8 font-display text-xl font-bold text-indigo">Search synonyms</h2>
       <form action={actionAddSynonym} className="mt-3 flex flex-wrap items-end gap-2">
         <label className="text-sm">
@@ -138,7 +170,11 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
           </li>
         ))}
       </ul>
+        </>
+      ) : null}
 
+      {tab === "filters" ? (
+        <>
       <h2 className="mt-8 font-display text-xl font-bold text-indigo">Content style and commercial mode</h2>
       <p className="mt-2 text-sm text-muted">
         Discover filters use these terms only when a creator chooses them. A hidden term stays in the catalog
@@ -171,6 +207,10 @@ export default async function AdminTaxonomyPage({ searchParams }: Props) {
           <CampaignIntentSection session={session} params={dealParams} />
         </div>
       ) : null}
+        </>
+      ) : null}
+
+      {tab === "search" && canSearch ? <SearchIndexPanel session={session} params={{ saved: query.saved, error: query.error }} /> : null}
     </div>
   );
 }

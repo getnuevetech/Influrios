@@ -594,15 +594,15 @@ export async function actionSaveCatalogOption(formData: FormData) {
   const kind = String(formData.get("kind") ?? "").trim();
   const label = String(formData.get("label") ?? "").trim();
   if (!isCatalogKind(kind)) {
-    redirect(`/admin/taxonomy?mktError=${encodeURIComponent("Unknown catalog kind.")}#catalog`);
+    redirect(`/admin/taxonomy?tab=filters&mktError=${encodeURIComponent("Unknown catalog kind.")}#catalog`);
   }
   const result = await saveCatalogOption({ kind, label });
   if (!result.ok) {
-    redirect(`/admin/taxonomy?mktError=${encodeURIComponent(result.error)}#catalog`);
+    redirect(`/admin/taxonomy?tab=filters&mktError=${encodeURIComponent(result.error)}#catalog`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/collaboration/business");
-  redirect("/admin/taxonomy?mktSaved=catalog_option#catalog");
+  redirect("/admin/taxonomy?tab=filters&mktSaved=catalog_option#catalog");
 }
 
 export async function actionDeactivateCatalogOption(formData: FormData) {
@@ -610,11 +610,11 @@ export async function actionDeactivateCatalogOption(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const result = await deactivateCatalogOption(id);
   if (!result.ok) {
-    redirect(`/admin/taxonomy?mktError=${encodeURIComponent(result.error)}#catalog`);
+    redirect(`/admin/taxonomy?tab=filters&mktError=${encodeURIComponent(result.error)}#catalog`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/collaboration/business");
-  redirect("/admin/taxonomy?mktSaved=catalog_option_removed#catalog");
+  redirect("/admin/taxonomy?tab=filters&mktSaved=catalog_option_removed#catalog");
 }
 
 export async function actionActivateCatalogOption(formData: FormData) {
@@ -622,11 +622,11 @@ export async function actionActivateCatalogOption(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const result = await activateCatalogOption(id);
   if (!result.ok) {
-    redirect(`/admin/taxonomy?mktError=${encodeURIComponent(result.error)}#catalog`);
+    redirect(`/admin/taxonomy?tab=filters&mktError=${encodeURIComponent(result.error)}#catalog`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/collaboration/business");
-  redirect("/admin/taxonomy?mktSaved=catalog_option_restored#catalog");
+  redirect("/admin/taxonomy?tab=filters&mktSaved=catalog_option_restored#catalog");
 }
 
 
