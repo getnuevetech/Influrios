@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { brandNameFrom, brandPairings, draftBrief, parseBriefEdits, parseBriefInput, type BriefInput } from "./marketing/brief";
 import { CHALLENGE_PURPOSES } from "./marketing/codes";
 import { demoSeedSet, possibleCollaborations, type DemoProfile } from "./marketing/demo";
-import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor } from "./marketing/examples";
+import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, ownBriefHeroSlides } from "./marketing/examples";
 import { categoryImageFor } from "./seed-data";
 
 const demos: DemoProfile[] = demoSeedSet().map((row, index) => ({ ...row, id: `d${index}`, status: "active" }));
@@ -103,6 +103,34 @@ describe("business page hero photos", () => {
     );
     assert.equal(slides[0].image, "/uploads/phone.jpg");
     assert.equal(slides[1].image, categoryImageFor("food"));
+  });
+});
+
+describe("admin-made business page hero photos", () => {
+  const briefs = [
+    { specialty: "tech", title: "A: new tech launch" },
+    { specialty: "food", title: "B: new food launch" },
+  ];
+  it("shows every one of the page's own photos, in order, untagged ones included", () => {
+    const own = ownBriefHeroSlides(briefs, [
+      { image: "/uploads/1.png", alt: "One", tags: [] },
+      { image: "/uploads/2.png", alt: "Two", tags: [] },
+      { image: "/uploads/3.png", alt: "Three", tags: [] },
+    ]);
+    assert.deepEqual(own.slides.map((slide) => slide.image), ["/uploads/1.png", "/uploads/2.png", "/uploads/3.png"]);
+    assert.deepEqual(own.briefs.map((brief) => brief.specialty), ["tech", "food", "tech"]);
+  });
+  it("slides a tagged photo with a brief of its field", () => {
+    const own = ownBriefHeroSlides(briefs, [
+      { image: "/uploads/food.png", alt: "Market", tags: ["food"] },
+      { image: "/uploads/other.png", alt: "Other", tags: [] },
+    ]);
+    assert.deepEqual(own.briefs.map((brief) => brief.specialty), ["food", "tech"]);
+  });
+  it("the page uses its own photos and form heading only for admin-made pages", () => {
+    const view = readFileSync("src/app/campaign-brief/view.tsx", "utf8");
+    assert.match(view, /if \(landing\.pageId\) \{\s*const own = ownBriefHeroSlides/);
+    assert.match(view, /landing\.pageId \? <Headline headline=\{content\.headline\}/);
   });
 });
 

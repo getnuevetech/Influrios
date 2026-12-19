@@ -16,7 +16,7 @@ import { photoPicker } from "@/lib/marketing/result-photos";
 import { whyBadges } from "@/lib/marketing/pairing-visual";
 import { VisualIconSvg } from "@/components/marketing/pairing-card";
 import { activeDemoProfiles } from "@/lib/marketing/demo-store";
-import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, type BriefExample } from "@/lib/marketing/examples";
+import { briefHeroSlides, campaignCard, demoBriefExamples, influencerPhotoFor, ownBriefHeroSlides, type BriefExample } from "@/lib/marketing/examples";
 import { SlideImages, SlideSwitch, SliderControls, SliderGroup } from "@/components/marketing/hero-slider";
 import { introFormHref, introHref, showIntro } from "@/lib/marketing/intro";
 import {
@@ -173,14 +173,26 @@ const INTRO_ICONS: { icon: React.ReactNode }[] = [
   },
 ];
 
+/**
+ * The hero photos and, index for index, the example brief beside each. The built-in page pairs each brief with
+ * a photo of its own field (or an admin photo tagged with that field). A page made in Marketing > Landing pages
+ * shows its own photos, every one in the admin's order, each with a brief of its tagged field or the next one.
+ */
+function heroPairs(landing: LandingView, briefs: BriefExample[], photoFor?: (specialty: string) => string) {
+  if (landing.pageId) {
+    const own = ownBriefHeroSlides(briefs, landing.content.slides);
+    if (own.slides.length) return { heroSlides: own.slides, examples: own.briefs };
+  }
+  return { heroSlides: briefHeroSlides(briefs, landing.content.slides, photoFor), examples: briefs };
+}
+
 /** The intro before the form (approved design): an auto-playing photo hero with a matching example campaign, then the three steps. */
 async function Intro({ params, landing }: { landing: LandingView; params: Params }) {
   const content = landing.content;
   const intro = content.intro;
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
-  const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
   // Each photo shows an influencer of its own example campaign's field, so the two always slide together and match.
-  const heroSlides = briefHeroSlides(examples, content.slides, influencerPhotoFor);
+  const { heroSlides, examples } = heroPairs(landing, briefs.length ? briefs : [FALLBACK_BRIEF], influencerPhotoFor);
   return (
     <>
       <SliderGroup count={heroSlides.length} intervalSeconds={content.intervalSeconds} className="relative overflow-hidden bg-[#062F34] text-white">
@@ -228,10 +240,10 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
           <div className="relative hidden items-end justify-end pb-10 lg:flex">
             <div className="w-full max-w-md rounded-2xl bg-[#FFF8EA] px-6 py-4 text-[#0B2E33] shadow-2xl shadow-black/30">
               <SlideSwitch
-                items={examples.map((brief) => {
+                items={examples.map((brief, index) => {
                   const card = campaignCard(brief);
                   return (
-                    <div key={brief.key}>
+                    <div key={`${brief.key}-${index}`}>
                       <p className="flex items-center gap-2 font-bold">
                         <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8C146]">
                           <VisualIconSvg name="spark" size={14} />
@@ -250,10 +262,10 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
         <div className="relative mx-auto max-w-[90rem] px-4 pb-8 sm:px-6 lg:hidden">
           <div className="rounded-2xl bg-[#FFF8EA] px-5 py-4 text-[#0B2E33] shadow-2xl shadow-black/30">
             <SlideSwitch
-              items={examples.map((brief) => {
+              items={examples.map((brief, index) => {
                 const card = campaignCard(brief);
                 return (
-                  <div key={brief.key}>
+                  <div key={`${brief.key}-${index}`}>
                     <p className="font-bold">{intro.exampleLabel}</p>
                     <p className="mt-1 font-display text-xl font-extrabold leading-tight">{card.campaign}</p>
                     <p className="mt-1 text-sm text-[#2B4A4E]">{card.tags.join(" · ")}</p>
@@ -292,9 +304,8 @@ async function Intro({ params, landing }: { landing: LandingView; params: Params
 async function Entry({ error, params, landing }: { landing: LandingView; error: string; params: Params }) {
   const content = landing.content;
   const briefs = demoBriefExamples(await activeDemoProfiles().catch(() => []), 4);
-  const examples = briefs.length ? briefs : [FALLBACK_BRIEF];
   // Each photo is paired with its own example brief, so the two always slide together and match.
-  const heroSlides = briefHeroSlides(examples, content.slides);
+  const { heroSlides, examples } = heroPairs(landing, briefs.length ? briefs : [FALLBACK_BRIEF]);
   return (
     <SliderGroup count={heroSlides.length} intervalSeconds={content.intervalSeconds} className={`relative overflow-hidden text-white ${BAND}`}>
       <AmberSweep className="top-[30%]" />
@@ -304,9 +315,9 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             <span aria-hidden>←</span> Back
           </Link>
           <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow sm:text-6xl">
-            <Headline headline="Build your influencer" accent="campaign" />
+            {landing.pageId ? <Headline headline={content.headline} accent={content.headlineAccent} /> : <Headline headline="Build your influencer" accent="campaign" />}
           </h1>
-          <p className="text-xl text-white/90 sm:text-2xl">Turn your goals into a brief you can review and share.</p>
+          <p className="text-xl text-white/90 sm:text-2xl">{landing.pageId ? content.subheading : "Turn your goals into a brief you can review and share."}</p>
           <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
             {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
               <input key={key} type="hidden" name={key} value={one(params, key)} />
@@ -397,8 +408,8 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
           </div>
           <div className="rounded-3xl bg-white p-6 text-[#0B2E33] shadow-2xl shadow-black/25">
             <SlideSwitch
-              items={examples.map((brief) => (
-                <div key={brief.key} className="space-y-3">
+              items={examples.map((brief, index) => (
+                <div key={`${brief.key}-${index}`} className="space-y-3">
                   <span className="inline-block rounded-lg bg-[#CDEFE7] px-3 py-1 text-base font-bold text-[#0B2E33]">Example brief</span>
                   <h2 className="font-display text-3xl font-bold leading-tight">{brief.title}</h2>
                   <dl className="divide-y divide-[#DCE7E5] border-t border-[#DCE7E5]">

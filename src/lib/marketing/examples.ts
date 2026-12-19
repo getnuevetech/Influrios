@@ -190,6 +190,35 @@ export function briefHeroSlides(
   });
 }
 
+/**
+ * An admin-made Business page shows every one of its own hero photos, in the admin's order. Each photo is
+ * paired with an example brief: one of the photo's tagged field when there is one, else the next brief in turn.
+ * Returns the photos and, index for index, the brief that slides with each.
+ */
+export function ownBriefHeroSlides<B extends Pick<BriefExample, "specialty" | "title">>(
+  briefs: readonly B[],
+  adminSlides: readonly { image: string; alt: string; tags: string[] }[],
+): { slides: { image: string; alt: string; tags: string[] }[]; briefs: B[] } {
+  if (!briefs.length || !adminSlides.length) return { slides: [], briefs: [] };
+  const used = new Set<B>();
+  let next = 0;
+  const paired = adminSlides.map((slide) => {
+    const names = slide.tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean);
+    const tagged = names.length
+      ? briefs.find((brief) => !used.has(brief) && [brief.specialty, specialtyLabel(brief.specialty)].some((name) => names.includes(name.trim().toLowerCase())))
+      : undefined;
+    let brief = tagged;
+    if (!brief) {
+      // The next brief not yet shown; once all are shown, they repeat in order.
+      const unused = briefs.filter((row) => !used.has(row));
+      brief = unused.length ? unused[0] : briefs[next++ % briefs.length];
+    }
+    used.add(brief);
+    return { slide: { image: slide.image, alt: slide.alt || brief.title, tags: [] as string[] }, brief };
+  });
+  return { slides: paired.map((row) => row.slide), briefs: paired.map((row) => row.brief) };
+}
+
 /** Influencer photos for the intro hero, by field (men and women); other fields use their category photo. */
 const FIELD_INFLUENCERS: Record<string, string> = {
   tech: "/demo/creators/creator-jordan.jpg",
