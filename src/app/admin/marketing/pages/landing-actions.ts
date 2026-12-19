@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdminAction } from "@/app/admin/guard";
-import { DEFAULT_CONTENT, getLandingContent, isLandingPageKey } from "@/lib/marketing/content";
+import { getLandingContent, isLandingPageKey, type LandingPageKey } from "@/lib/marketing/content";
+import { GUIDE_THEME, type Guide } from "@/lib/marketing/sections";
+import { sectionsFromGuide } from "@/lib/marketing/sections-guide";
 import { draftLandingPage, fieldValues, isLandingSection, keepAiMarks, keepNewPhotos, LANDING_SECTIONS, photoTargets, queueLandingPhotos, type LandingSection } from "@/lib/marketing/landing-ai";
 import { contentFromForm } from "@/lib/marketing/landing-form";
 import {
@@ -14,6 +16,7 @@ import {
   setLandingPageStatus,
   slugTaken,
   updateLandingPage,
+  startOwnSections,
 } from "@/lib/marketing/landing-pages";
 import { cleanSlug, isLandingStatus, normalizePresets, slugProblem } from "@/lib/marketing/landing-types";
 
@@ -50,23 +53,32 @@ async function checkSlug(slug: string, exceptId = "") {
  */
 export async function actionCreateLandingPage(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
+  // "guide": the starting layout (blank or a built-in page); "type": the sign-up form the page carries.
+  const guide = text(formData, "guide", 20);
   const type = text(formData, "type", 20);
   const name = text(formData, "name", 80);
   const slug = cleanSlug(formData.get("slug"));
-  const keep = { type, name, slug, audience: text(formData, "audience", 600) };
-  if (!isLandingPageKey(type)) go(`${LIST}/new`, { ...keep, error: "Pick the kind of page." });
+  const keep = { guide, type, name, slug, audience: text(formData, "audience", 600) };
+  if (!isLandingPageKey(type)) go(`${LIST}/new`, { ...keep, error: "Pick the sign-up form for the page." });
+  if (guide !== "blank" && !isLandingPageKey(guide)) go(`${LIST}/new`, { ...keep, error: "Pick where the page starts from." });
   if (!name) go(`${LIST}/new`, { ...keep, error: "Give the page a name." });
   const problem = await checkSlug(slug);
   if (problem) go(`${LIST}/new`, { ...keep, error: problem });
-  const content = formData.get("start") === "defaults" ? DEFAULT_CONTENT[type] : await getLandingContent(type);
-  const id = await createLandingPage({ type, name, slug, content, presets: presetsFrom(formData), audience: keep.audience }, session.email);
+  const content = await getLandingContent(type);
+  const sections = sectionsFromGuide(guide as Guide, guide === "blank" ? undefined : await getLandingContent(guide as LandingPageKey));
+  const id = await createLandingPage(
+    { type, name, slug, content, presets: presetsFrom(formData), audience: keep.audience, sections, theme: GUIDE_THEME[guide as Guide] },
+    session.email,
+  );
   revalidatePath(LIST);
-  if (formData.get("ai") !== "on") go(`${LIST}/${id}`, { created: "1" });
-  // "Draft words and photos with AI": the words now (the admin waits for one answer), the photos in the background.
+  // "Draft the words with AI" (a page that starts like its own form's built-in page): the words are drafted
+  // and laid into the page's sections.
+  if (formData.get("ai") !== "on" || guide !== type) go(`${LIST}/${id}`, { created: "1" });
   const page = await landingPageById(id);
-  const drafted = page ? await draftLandingPage(page, { sections: [...LANDING_SECTIONS], photos: true }, session.email) : null;
-  if (drafted?.ok) runPhotoJobs();
-  go(`${LIST}/${id}`, drafted?.ok ? { created: "1", ai: "1", photos: String(drafted.photos) } : { created: "1", error: drafted?.message ?? "Could not draft the page." });
+  const drafted = page ? await draftLandingPage(page, { sections: [...LANDING_SECTIONS], photos: false }, session.email) : null;
+  const after = drafted?.ok ? await landingPageById(id) : null;
+  if (after) await startOwnSections(id, sectionsFromGuide(type, after.content), GUIDE_THEME[type], session.email);
+  go(`${LIST}/${id}`, drafted?.ok ? { created: "1", ai: "1" } : { created: "1", error: drafted?.message ?? "Could not draft the page." });
 }
 
 /** Makes queued AI photos right after the response, as Campaign Pages does; the sweep picks up any left. */

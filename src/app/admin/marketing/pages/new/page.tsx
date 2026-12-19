@@ -12,14 +12,16 @@ export const metadata = { title: "Admin · New landing page" };
 
 const input = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal text-indigo";
 const label = "block text-sm font-semibold text-indigo";
+const tile = "group cursor-pointer overflow-hidden rounded-2xl border-2 border-border bg-white has-[:checked]:border-violet has-[:checked]:ring-4 has-[:checked]:ring-[#EDE9FE]";
 
-type Params = { type?: string; name?: string; slug?: string; audience?: string; error?: string };
+type Params = { guide?: string; type?: string; name?: string; slug?: string; audience?: string; error?: string };
 
 export default async function NewLandingPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requireAdminPage("marketing");
   const canEdit = hasPermission(session, "marketing.edit");
   const params = await searchParams;
   const picked = params.type && isLandingPageType(params.type) ? params.type : "collab";
+  const guide = params.guide === "blank" || (params.guide && isLandingPageType(params.guide)) ? params.guide : picked;
   const thumbs = await Promise.all(LANDING_TYPES.map(async (type) => (await getLandingContent(type.key)).slides[0]?.image ?? ""));
   const host = appOrigin().replace(/^https?:\/\//, "");
   return (
@@ -30,17 +32,25 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
         </Link>
         <h1 className="font-display text-2xl font-bold text-indigo">New landing page</h1>
         <p className="mt-1 text-sm text-muted">
-          Pick the kind of page. It works exactly like the built-in one: intro, form steps, results, temporary account and signup. It starts as a
-          draft that only admins can open; nothing is public until you publish it.
+          Pick a starting point. It only fills in a first layout: every section, design and word stays yours to change, and nothing links the page back
+          to it. The page starts as a draft that only admins can open; nothing is public until you publish it.
         </p>
       </div>
       {params.error ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{params.error}</p> : null}
       <form action={actionCreateLandingPage} className="space-y-5">
         <fieldset disabled={!canEdit} className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className={tile}>
+              <input type="radio" name="guide" value="blank" defaultChecked={guide === "blank"} className="sr-only" />
+              <span className="flex h-32 items-center justify-center bg-[#F4F1FB] font-display text-4xl text-[#C9C3E6]">+</span>
+              <span className="block p-3">
+                <span className="block font-semibold text-indigo">Blank page</span>
+                <span className="block text-xs text-muted">A hero and the sign-up form; add the rest.</span>
+              </span>
+            </label>
             {LANDING_TYPES.map((type, index) => (
-              <label key={type.key} className="group cursor-pointer overflow-hidden rounded-2xl border-2 border-border bg-white has-[:checked]:border-violet has-[:checked]:ring-4 has-[:checked]:ring-[#EDE9FE]">
-                <input type="radio" name="type" value={type.key} defaultChecked={type.key === picked} className="sr-only" />
+              <label key={type.key} className={tile}>
+                <input type="radio" name="guide" value={type.key} defaultChecked={type.key === guide} className="sr-only" />
                 {thumbs[index] ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={thumbs[index]} alt="" className="h-32 w-full object-cover" />
@@ -48,9 +58,9 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
                   <span className="block h-32 bg-[#F4F1FB]" />
                 )}
                 <span className="block p-3">
-                  <span className="block font-semibold text-indigo">{type.label}</span>
+                  <span className="block font-semibold text-indigo">Start like {type.path}</span>
                   <span className="block text-xs text-muted">{type.line}</span>
-                  <span className="mt-1 block text-xs text-muted">Like {type.path}</span>
+                  <span className="mt-1 inline-block rounded-full bg-[#EDE9FE] px-2 py-0.5 text-[11px] font-bold text-[#6D28D9]">Guide only</span>
                 </span>
               </label>
             ))}
@@ -81,28 +91,30 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
               <span className="mt-1 block text-xs font-normal text-muted">The AI writes for these people; kept with the page as your note for later edits.</span>
             </label>
             <PresetFields presets={{}} />
-            <fieldset className="md:col-span-2">
-              <legend className={label}>Start from</legend>
-              <label className="mt-2 flex items-center gap-2 text-sm text-indigo">
-                <input type="radio" name="start" value="current" defaultChecked /> The built-in page&apos;s current words and photos
-              </label>
-              <label className="mt-1 flex items-center gap-2 text-sm text-indigo">
-                <input type="radio" name="start" value="defaults" /> The original built-in words and photos
-              </label>
-            </fieldset>
+            <label className={label}>
+              Sign-up form on this page
+              <select name="type" defaultValue={picked} className={input}>
+                {LANDING_TYPES.map((type) => (
+                  <option key={type.key} value={type.key}>
+                    {type.label}: {type.line.toLowerCase()}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs font-normal text-muted">After sending it, visitors get that form&apos;s results. You can change it later.</span>
+            </label>
             <label className="flex items-start gap-2 rounded-xl bg-[#F3E8FF] px-3 py-2 text-sm text-indigo md:col-span-2">
               <input type="checkbox" name="ai" defaultChecked className="mt-1" />
               <span>
-                <span className="font-semibold">Draft the words and photos with AI</span>
+                <span className="font-semibold">Draft the words with AI</span>
                 <span className="block text-xs text-muted">
-                  The AI writes every section for the people above and makes new photos (women and men taking turns) in the background. Each line keeps an
-                  AI mark until you edit it. Untick to start from the words above only.
+                  When the page starts like its own form&apos;s built-in page, the AI writes its words for the people above. Each section stays yours to
+                  change.
                 </span>
               </span>
             </label>
           </div>
           <button type="submit" className="btn-primary">
-            Create draft
+            Create draft and open the builder
           </button>
         </fieldset>
       </form>

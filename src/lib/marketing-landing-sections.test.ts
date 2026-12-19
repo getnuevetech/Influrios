@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { LANDING_PAGES } from "./marketing/content";
-import { hasForm, newSection, normalizeSections, safeLink, SECTION_KINDS, SECTION_META, sectionsFromGuide, themeFor, videoEmbed } from "./marketing/sections";
+import { hasForm, newSection, normalizeSections, safeLink, SECTION_KINDS, SECTION_META, themeFor, videoEmbed } from "./marketing/sections";
+import { sectionsFromGuide } from "./marketing/sections-guide";
 
 describe("landing page sections", () => {
   it("every kind has designs and a starting section that survives normalizing", () => {
@@ -84,5 +85,38 @@ describe("landing page sections", () => {
       assert.match(view, new RegExp(`<${name} landing=\\{landing\\} params=\\{params\\} error=\\{error\\}`), name);
     }
     assert.match(readFileSync("src/components/marketing/landing-sections.tsx", "utf8"), /<ConceptEntryForm \{\.\.\.props\} \/>/);
+  });
+});
+
+describe("landing page builder", () => {
+  it("the sections module is safe for the builder in the browser (no database or server imports)", () => {
+    const source = readFileSync("src/lib/marketing/sections.ts", "utf8");
+    const imports = source.split("\n").filter((line) => line.startsWith("import "));
+    assert.deepEqual(imports, ['import type { LandingPageKey } from "@/lib/marketing/content";']);
+  });
+
+  it("every builder action needs marketing.edit", () => {
+    const actions = readFileSync("src/app/admin/marketing/pages/section-actions.ts", "utf8");
+    const exported = actions.match(/export async function \w+/g) ?? [];
+    const guarded = actions.match(/requireAdminAction\("marketing\.edit"\)/g) ?? [];
+    assert.ok(exported.length >= 6);
+    assert.equal(guarded.length, exported.length);
+  });
+
+  it("a live page's edits wait as a draft that only admins preview", () => {
+    const pages = readFileSync("src/lib/marketing/landing-pages.ts", "utf8");
+    assert.match(pages, /if \(page\.status === "live"\) \{\s*await prisma\.marketingLandingPage\.update\(\{ where: \{ id \}, data: \{ draftSections: sections/);
+    const route = readFileSync("src/app/lp/[slug]/page.tsx", "utf8");
+    assert.match(route, /one\(query, "draft"\) === "1" && page\.draftSections \? await canPreview\(\) : false/);
+    assert.match(route, /preview \|\| framed \|\| draft \? null : <TrafficBeacon/);
+  });
+
+  it("new pages start from a guide and carry the chosen sign-up form", () => {
+    const actions = readFileSync("src/app/admin/marketing/pages/landing-actions.ts", "utf8");
+    assert.match(actions, /const sections = sectionsFromGuide\(guide as Guide/);
+    assert.match(actions, /theme: GUIDE_THEME\[guide as Guide\]/);
+    const form = readFileSync("src/app/admin/marketing/pages/new/page.tsx", "utf8");
+    assert.match(form, /name="guide" value="blank"/);
+    assert.match(form, /<select name="type"/);
   });
 });
