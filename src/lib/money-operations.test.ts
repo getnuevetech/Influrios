@@ -46,3 +46,20 @@ describe("Billing settings dialog removed", () => {
     assert.equal(read("src/app/admin/billing/actions.ts").includes('"paid_mentoring"'), false);
   });
 });
+
+describe("KYC page tabs", () => {
+  it("has Review queue, Businesses, Country setup (with Smile ID) and Sanctions", () => {
+    const page = read("src/app/admin/kyc/page.tsx");
+    for (const label of ["Review queue", "Businesses", "Country setup", "Sanctions"]) assert.match(page, new RegExp(`label: "${label}"`));
+    const countries = page.slice(page.indexOf('{tab === "countries"'), page.indexOf('{tab === "sanctions"'));
+    assert.match(countries, /<KycVendorsPanel/);
+    assert.match(page, /influencerPayoutReady/);
+  });
+
+  it("each KYC action returns to its own tab", () => {
+    const actions = read("src/app/admin/kyc/actions.ts");
+    assert.equal(/\/admin\/kyc\?(?!tab=)/.test(actions), false);
+    assert.match(actions, /\/admin\/kyc\?tab=countries&saved=smile-id/);
+    assert.match(actions, /\/admin\/kyc\?tab=businesses&saved=business-/);
+  });
+});

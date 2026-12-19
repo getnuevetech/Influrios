@@ -50,10 +50,10 @@ export async function actionAddKycRequirement(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not add that requirement.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=countries&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=requirement");
+  redirect("/admin/kyc?tab=countries&saved=requirement");
 }
 
 export async function actionRemoveKycRequirement(formData: FormData) {
@@ -62,17 +62,17 @@ export async function actionRemoveKycRequirement(formData: FormData) {
     await removeKycRequirement(String(formData.get("id") ?? ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not remove that requirement.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=countries&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=removed");
+  redirect("/admin/kyc?tab=countries&saved=removed");
 }
 
 export async function actionReviewDocumentKyc(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const decision = String(formData.get("decision") ?? "");
   if (decision !== "verified" && decision !== "rejected") {
-    redirect("/admin/kyc?error=Choose%20verified%20or%20rejected.");
+    redirect("/admin/kyc?tab=queue&error=Choose%20verified%20or%20rejected.");
   }
   try {
     await reviewDocumentKyc({
@@ -85,10 +85,10 @@ export async function actionReviewDocumentKyc(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not review that KYC submission.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect(`/admin/kyc?saved=${decision}`);
+  redirect(`/admin/kyc?tab=queue&saved=${decision}`);
 }
 
 /**
@@ -99,7 +99,7 @@ export async function actionAdminSetCreatorKyc(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const decision = String(formData.get("decision") ?? "");
   if (decision !== "verified" && decision !== "rejected") {
-    redirect("/admin/kyc?error=Choose%20verified%20or%20rejected.");
+    redirect("/admin/kyc?tab=queue&error=Choose%20verified%20or%20rejected.");
   }
   try {
     const stepUp = await verifyAdminStepUp(session, String(formData.get("stepUpPassword") ?? ""));
@@ -114,17 +114,17 @@ export async function actionAdminSetCreatorKyc(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update creator KYC.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect(`/admin/kyc?saved=account-${decision}`);
+  redirect(`/admin/kyc?tab=queue&saved=account-${decision}`);
 }
 
 export async function actionReviewCountryChange(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const decision = String(formData.get("decision") ?? "");
   if (decision !== "approved" && decision !== "rejected") {
-    redirect("/admin/kyc?error=Choose%20approved%20or%20rejected.");
+    redirect("/admin/kyc?tab=queue&error=Choose%20approved%20or%20rejected.");
   }
   try {
     await decideCountryReview({
@@ -134,10 +134,10 @@ export async function actionReviewCountryChange(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not review that country change.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect(`/admin/kyc?saved=country-${decision}`);
+  redirect(`/admin/kyc?tab=queue&saved=country-${decision}`);
 }
 
 /** Override the bank-name or document-expiry check for one influencer. Needs a written reason and the admin password. */
@@ -159,10 +159,10 @@ export async function actionKycOverride(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the override.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=override");
+  redirect("/admin/kyc?tab=queue&saved=override");
 }
 
 export async function actionRevokeKycOverride(formData: FormData) {
@@ -177,10 +177,10 @@ export async function actionRevokeKycOverride(formData: FormData) {
     await revokeKycOverride({ id: String(formData.get("id") ?? ""), actor: session.email });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not revoke the override.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=override-revoked");
+  redirect("/admin/kyc?tab=queue&saved=override-revoked");
 }
 
 /** Download the sanctions lists now instead of waiting for the daily refresh. */
@@ -193,21 +193,21 @@ export async function actionRefreshSanctionsLists() {
     .catch(() => undefined);
   revalidateKycSurfaces();
   const failed = results.filter((row) => !row.ok).map((row) => row.source.toUpperCase());
-  redirect(failed.length ? `/admin/kyc?error=${encodeURIComponent(`Could not refresh: ${failed.join(", ")}. The previous copy was kept.`)}` : "/admin/kyc?saved=sanctions-lists");
+  redirect(failed.length ? `/admin/kyc?tab=sanctions&error=${encodeURIComponent(`Could not refresh: ${failed.join(", ")}. The previous copy was kept.`)}` : "/admin/kyc?tab=sanctions&saved=sanctions-lists");
 }
 
 export async function actionRescreenKyc(formData: FormData) {
   await requireAdminAction("kyc.review");
   await screenKycSubmission(String(formData.get("submissionId") ?? "")).catch(() => null);
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=rescreened");
+  redirect("/admin/kyc?tab=queue&saved=rescreened");
 }
 
 export async function actionSaveKycRetention(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const days = Number(formData.get("days"));
   if (!Number.isInteger(days) || days < 7 || days > 3650) {
-    redirect("/admin/kyc?error=Keep%20documents%20between%207%20and%203650%20days.");
+    redirect("/admin/kyc?tab=sanctions&error=Keep%20documents%20between%207%20and%203650%20days.");
   }
   await prisma.marketplaceSettings.upsert({
     where: { id: "default" },
@@ -218,7 +218,7 @@ export async function actionSaveKycRetention(formData: FormData) {
     .create({ data: { actor: session.email, action: "kyc.retention", objectType: "MarketplaceSettings", objectId: "default", after: { days } } })
     .catch(() => undefined);
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=retention");
+  redirect("/admin/kyc?tab=sanctions&saved=retention");
 }
 
 async function sanctionsAdmin(formData: FormData) {
@@ -254,10 +254,10 @@ export async function actionSubmitSanctionsReview(formData: FormData) {
   } catch (error) {
     if (isRedirect(error)) throw error;
     const message = error instanceof Error ? error.message : "Could not save the sanctions review.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=sanctions-review");
+  redirect("/admin/kyc?tab=queue&saved=sanctions-review");
 }
 
 export async function actionDecideSanctionsReview(formData: FormData) {
@@ -268,10 +268,10 @@ export async function actionDecideSanctionsReview(formData: FormData) {
   } catch (error) {
     if (isRedirect(error)) throw error;
     const message = error instanceof Error ? error.message : "Could not decide the sanctions review.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=sanctions-decision");
+  redirect("/admin/kyc?tab=queue&saved=sanctions-decision");
 }
 
 export async function actionRevokeSanctionsReview(formData: FormData) {
@@ -281,10 +281,10 @@ export async function actionRevokeSanctionsReview(formData: FormData) {
   } catch (error) {
     if (isRedirect(error)) throw error;
     const message = error instanceof Error ? error.message : "Could not revoke the sanctions review.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=queue&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=sanctions-revoked");
+  redirect("/admin/kyc?tab=queue&saved=sanctions-revoked");
 }
 
 /** Turn the second-admin approval for sanctions clearances on or off. */
@@ -304,10 +304,10 @@ export async function actionSaveSanctionsApproval(formData: FormData) {
   } catch (error) {
     if (isRedirect(error)) throw error;
     const message = error instanceof Error ? error.message : "Could not save the setting.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/kyc?tab=sanctions&error=${encodeURIComponent(message)}`);
   }
   revalidateKycSurfaces();
-  redirect(`/admin/kyc?saved=second-approval-${enabled ? "on" : "off"}`);
+  redirect(`/admin/kyc?tab=sanctions&saved=second-approval-${enabled ? "on" : "off"}`);
 }
 
 function isRedirect(error: unknown) {
@@ -338,7 +338,7 @@ export async function actionRejectBusiness(formData: FormData) {
 export async function actionReviewBusinessVerification(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   const decision = String(formData.get("decision") ?? "");
-  if (decision !== "verify" && decision !== "needs_info" && decision !== "reject") redirect("/admin/kyc?error=Choose%20a%20decision.#business-verification");
+  if (decision !== "verify" && decision !== "needs_info" && decision !== "reject") redirect("/admin/kyc?tab=businesses&error=Choose%20a%20decision.#business-verification");
   const { hasPermission } = await import("@/lib/admin-auth");
   const { reviewBusinessVerification } = await import("@/lib/business-verification");
   const result = await reviewBusinessVerification({
@@ -348,9 +348,9 @@ export async function actionReviewBusinessVerification(formData: FormData) {
     actor: session.email,
     canClearSanctions: hasPermission(session, "kyc.sanctions_override"),
   });
-  if (!result.ok) redirect(`/admin/kyc?error=${encodeURIComponent(result.error)}#business-verification`);
+  if (!result.ok) redirect(`/admin/kyc?tab=businesses&error=${encodeURIComponent(result.error)}#business-verification`);
   revalidateKycSurfaces();
-  redirect(`/admin/kyc?saved=business-${result.status}#business-verification`);
+  redirect(`/admin/kyc?tab=businesses&saved=business-${result.status}#business-verification`);
 }
 
 /** Whether brands must be verified before funding (on by default). */
@@ -366,7 +366,7 @@ export async function actionSetBusinessVerificationRequired(formData: FormData) 
     .create({ data: { actor: session.email, action: "business_verification.required", objectType: "MarketplaceSettings", objectId: "default", after: { required } } })
     .catch(() => undefined);
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=business-requirement#business-verification");
+  redirect("/admin/kyc?tab=businesses&saved=business-requirement#business-verification");
 }
 
 /** Screen one business again (after the lists were refreshed). */
@@ -375,14 +375,14 @@ export async function actionRescreenBusinessVerification(formData: FormData) {
   const { screenBusinessVerification } = await import("@/lib/business-verification");
   await screenBusinessVerification(String(formData.get("id") ?? ""));
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=business-rescreened#business-verification");
+  redirect("/admin/kyc?tab=businesses&saved=business-rescreened#business-verification");
 }
 
 /** Smile ID keys and options. Keys are gateway secrets, so this needs the gateways permission too. */
 export async function actionSaveSmileIdConfig(formData: FormData) {
   const session = await requireAdminAction("kyc.review");
   if (!hasPermission(session, "gateways.edit")) {
-    redirect("/admin/kyc?error=Saving%20Smile%20ID%20keys%20needs%20the%20payment%20gateways%20permission.#kyc-vendors");
+    redirect("/admin/kyc?tab=countries&error=Saving%20Smile%20ID%20keys%20needs%20the%20payment%20gateways%20permission.#kyc-vendors");
   }
   const input = {
     enabled: formData.get("enabled") === "on",
@@ -397,7 +397,7 @@ export async function actionSaveSmileIdConfig(formData: FormData) {
     await saveSmileIdConfig(input);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save Smile ID.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}#kyc-vendors`);
+    redirect(`/admin/kyc?tab=countries&error=${encodeURIComponent(message)}#kyc-vendors`);
   }
   await prisma.auditLog
     .create({
@@ -417,7 +417,7 @@ export async function actionSaveSmileIdConfig(formData: FormData) {
     })
     .catch(() => undefined);
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=smile-id#kyc-vendors");
+  redirect("/admin/kyc?tab=countries&saved=smile-id#kyc-vendors");
 }
 
 /** Set or clear the fallback ID-check vendor for one country. */
@@ -430,7 +430,7 @@ export async function actionSetKycVendorCountry(formData: FormData) {
     await setKycVendorCountry({ countryCode, vendor, product, actor: session.email });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the country.";
-    redirect(`/admin/kyc?error=${encodeURIComponent(message)}#kyc-vendors`);
+    redirect(`/admin/kyc?tab=countries&error=${encodeURIComponent(message)}#kyc-vendors`);
   }
   await prisma.auditLog
     .create({
@@ -444,5 +444,5 @@ export async function actionSetKycVendorCountry(formData: FormData) {
     })
     .catch(() => undefined);
   revalidateKycSurfaces();
-  redirect("/admin/kyc?saved=vendor-country#kyc-vendors");
+  redirect("/admin/kyc?tab=countries&saved=vendor-country#kyc-vendors");
 }

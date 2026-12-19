@@ -34,7 +34,15 @@ export const metadata = { title: "KYC · Admin" };
 
 const selectClass = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo";
 
-type Props = { searchParams: Promise<{ saved?: string; error?: string }> };
+type Props = { searchParams: Promise<{ saved?: string; error?: string; tab?: string }> };
+
+const KYC_TABS = [
+  { id: "queue", label: "Review queue" },
+  { id: "businesses", label: "Businesses" },
+  { id: "countries", label: "Country setup" },
+  { id: "sanctions", label: "Sanctions" },
+] as const;
+type KycTab = (typeof KYC_TABS)[number]["id"];
 
 export default async function AdminKycPage({ searchParams }: Props) {
   const session = await requireAdminPage("kyc");
@@ -42,6 +50,7 @@ export default async function AdminKycPage({ searchParams }: Props) {
   const canOverrideSanctions = hasPermission(session, "kyc.sanctions_override");
   const canOpenDocuments = hasPermission(session, "kyc.documents");
   const params = await searchParams;
+  const tab: KycTab = KYC_TABS.some((t) => t.id === params.tab) ? (params.tab as KycTab) : "queue";
   const [routes, requirements, submissions, creators, countryReviews] = await Promise.all([
     kycRoutesByCountry().catch(() => new Map()),
     listKycRequirements().catch(() => []),
@@ -67,6 +76,22 @@ export default async function AdminKycPage({ searchParams }: Props) {
     prisma.sanctionsReview.findMany({ orderBy: { reviewedAt: "desc" }, take: 500 }).catch(() => []),
   ]);
   const secondApproval = settings?.sanctionsSecondApproval ?? true;
+  // Good standing = ID pass AND bank pass (the same check payouts use), shown on each submission.
+  const { influencerPayoutReady } = await import("@/lib/influencer-payout-ready");
+  const standingBySlug = new Map(
+    tab === "queue"
+      ? await Promise.all(
+          [...new Set(submissions.map((row) => row.creatorSlug))].map(
+            async (slug) => [slug, await influencerPayoutReady(slug).catch(() => null)] as const,
+          ),
+        )
+      : [],
+  );
+  const standingLabel = (slug: string) => {
+    const standing = standingBySlug.get(slug);
+    if (!standing) return "";
+    return standing.ready ? " · good standing" : ` · not in good standing${standing.blockedBy ? "" : " (no verified payout account)"}`;
+  };
   const sanctionsBySubmission = new Map(
     await Promise.all(
       submissions
@@ -121,266 +146,21 @@ export default async function AdminKycPage({ searchParams }: Props) {
       {params.saved ? <p className="text-sm font-semibold text-emerald-700">Saved ({params.saved}).</p> : null}
       {params.error ? <p className="text-sm font-semibold text-amber-800">{params.error}</p> : null}
 
-      <BusinessVerificationPanel canReview={canManage} canOverrideSanctions={canOverrideSanctions} canOpenDocuments={canOpenDocuments} />
+      <nav className="flex flex-wrap gap-2" aria-label="KYC tabs">
+        {KYC_TABS.map((t) => (
+          <Link
+            key={t.id}
+            href={`/admin/kyc?tab=${t.id}`}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-indigo text-white" : "border border-[#E4EBFF] bg-white text-indigo"}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
 
-      <AdminCollapse
-        title="KYC by country"
-        subtitle={`${gatewayCountries} by gateway · ${vendorCountries} by ID-check vendor · ${routeRows.length - gatewayCountries - vendorCountries} by document upload`}
-        defaultOpen
-      >
-        {routeRows.length === 0 ? (
-          <p className="text-sm text-muted">No country has a payment gateway yet, so every country uses document upload.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="text-xs text-muted">
-                <tr>
-                  <th className="py-2 pr-4">Country</th>
-                  <th className="py-2 pr-4">Payment gateway</th>
-                  <th className="py-2 pr-4">KYC</th>
-                  <th className="py-2">Why</th>
-                </tr>
-              </thead>
-              <tbody>
-                {routeRows.map(([code, route]) => (
-                  <tr key={code} className="border-t border-[#f0f3fa] align-top">
-                    <td className="py-2 pr-4 font-semibold text-indigo">{corridorCountryByCode(code)?.name ?? code}</td>
-                    <td className="py-2 pr-4">{route.countryGateway ?? "None"}</td>
-                    <td className="py-2 pr-4">{route.type === "gateway" ? `By ${route.gatewayName}` : route.type === "vendor" ? `By ${route.vendor?.vendorName ?? "ID-check vendor"}` : "Document upload"}</td>
-                    <td className="py-2 text-muted">{route.reason}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </AdminCollapse>
-
-      <KycVendorsPanel canManage={canManage} canEditKeys={hasPermission(session, "gateways.edit")} countryOptions={countryOptions} />
-
-      <AdminCollapse
-        title="KYC by Document Upload"
-        subtitle={`${requirements.length} requirement${requirements.length === 1 ? "" : "s"}`}
-      >
-        <p className="max-w-3xl text-sm text-muted">
-          Every document-upload country asks for the full legal name and date of birth, then the details and documents
-          below. A country with requirements of its own uses only those; every other country uses the default list
-          (requirements without countries).
-        </p>
-        {requirements.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">No details or documents have been added.</p>
-        ) : (
-          <ul className="mt-3 space-y-2">
-            {requirements.map((requirement) => (
-              <li key={requirement.id} className="flex flex-wrap items-center justify-between gap-3 text-sm text-indigo">
-                <span>
-                  {requirement.kind === "document" ? "Document" : "Detail"} · {requirement.label}
-                  {requirement.required ? "" : " · optional"}
-                  {requirement.requiresExpiry ? " · expiry date asked" : ""}
-                  <span className="text-muted">
-                    {" · "}
-                    {requirement.countryCodes.length ? requirement.countryCodes.map(countryName).join(", ") : "Default list"}
-                  </span>
-                </span>
-                {canManage ? (
-                  <form action={actionRemoveKycRequirement}>
-                    <input type="hidden" name="id" value={requirement.id} />
-                    <button type="submit" className="text-xs font-semibold text-amber-800 hover:underline">
-                      Remove
-                    </button>
-                  </form>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        {canManage ? (
-          <form action={actionAddKycRequirement} className="mt-4 grid gap-3 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-muted">
-              Kind
-              <select name="kind" required defaultValue="detail" className={selectClass}>
-                <option value="detail">Detail</option>
-                <option value="document">Document</option>
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Name
-              <input
-                name="label"
-                required
-                placeholder="National ID number"
-                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-              />
-            </label>
-            <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
-              <input type="checkbox" name="required" value="1" defaultChecked />
-              Required
-            </label>
-            <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
-              <input type="checkbox" name="requiresExpiry" value="1" />
-              Ask for the document&apos;s expiry date (documents only)
-            </label>
-            <label className="text-xs font-semibold text-muted sm:col-span-2">
-              Countries (leave empty for the default list)
-              <select name="countryCodes" multiple size={6} className={selectClass} aria-label="Countries">
-                {countryOptions.map((code) => (
-                  <option key={code} value={code}>
-                    {countryName(code)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div>
-              <button type="submit" className="btn-primary !px-4 !py-2 text-xs">
-                Add requirement
-              </button>
-            </div>
-          </form>
-        ) : null}
-      </AdminCollapse>
-
-      <AdminCollapse
-        title="Sanctions screening"
-        subtitle={listsLoaded ? listHealth.map((row) => `${row.source.toUpperCase()} ${row.status === "ok" ? "ok" : row.status}`).join(" · ") : "Lists not downloaded yet"}
-        defaultOpen={!listsLoaded || listHealth.some((row) => row.stale)}
-      >
-        <p className="max-w-3xl text-sm text-muted">
-          Document-upload KYC names and dates of birth are screened against these public lists when submitted, and again
-          before payouts whenever the lists or the last check are more than a day old. A possible match stops payouts until
-          an admin with the sanctions permission clears or confirms it. Lists refresh daily; a failed download keeps the
-          previous copy.
-        </p>
-        {!listsLoaded ? (
-          <p className="mt-2 text-sm font-semibold text-amber-800">
-            No list has been downloaded yet, so nobody can be screened. Use Refresh now, or wait for the daily refresh.
-          </p>
-        ) : null}
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[560px] text-left text-sm">
-            <thead className="text-xs text-muted">
-              <tr>
-                <th className="py-2 pr-4">List</th>
-                <th className="py-2 pr-4">People</th>
-                <th className="py-2 pr-4">Last good download</th>
-                <th className="py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listHealth.map((row) => (
-                <tr key={row.source} className="border-t border-[#f0f3fa] align-top">
-                  <td className="py-2 pr-4 font-semibold text-indigo">{row.label}</td>
-                  <td className="py-2 pr-4">{row.entryCount.toLocaleString("en-US")}</td>
-                  <td className="py-2 pr-4">{row.lastOkAt ? row.lastOkAt.toISOString().slice(0, 16).replace("T", " ") : "Never"}</td>
-                  <td className={`py-2 ${row.status === "ok" && !row.stale ? "" : "text-amber-800"}`}>
-                    {row.status === "ok" ? (row.stale ? "More than a week old" : "OK") : row.status === "never" ? "Not downloaded" : `Failed: ${row.error}`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {canManage ? (
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <form action={actionRefreshSanctionsLists}>
-              <button type="submit" className="btn-secondary !px-4 !py-2 text-xs">
-                Refresh now
-              </button>
-            </form>
-            <form action={actionSaveKycRetention} className="flex flex-wrap items-end gap-2">
-              <label className="text-xs font-semibold text-muted">
-                Delete uploaded documents this many days after the decision
-                <input name="days" type="number" min={7} max={3650} defaultValue={retentionDays} className="mt-1 w-28 rounded-lg border border-border px-3 py-2 text-sm text-indigo" />
-              </label>
-              <button type="submit" className="btn-secondary !px-4 !py-2 text-xs">
-                Save
-              </button>
-            </form>
-          </div>
-        ) : (
-          <p className="mt-3 text-xs text-muted">Uploaded documents are deleted {retentionDays} days after the decision.</p>
-        )}
-        <div className="mt-4 rounded-xl border border-border p-3 text-sm">
-          <p className="font-semibold text-indigo">How a possible match is reviewed</p>
-          <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs text-muted">
-            <li>An admin with the Override sanctions matches permission opens every uploaded document (each opening is recorded).</li>
-            <li>For each possible match they compare the documents with the listing and record &quot;different person&quot; with what differs and a note, or &quot;cannot rule out&quot;.</li>
-            <li>All different: a clearance{secondApproval ? ", which a second admin with the same permission approves before payouts resume" : " that takes effect at once"}. Any &quot;cannot rule out&quot;: the match is confirmed and payouts stay stopped.</li>
-            <li>Cleared listings stay cleared for that person; a new listing starts a new review. Every step needs the admin password and is kept in the history.</li>
-          </ol>
-          {canOverrideSanctions ? (
-            <form action={actionSaveSanctionsApproval} className="mt-2 flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
-                <input type="checkbox" name="secondApproval" value="1" defaultChecked={secondApproval} />
-                Require a second admin to approve a clearance
-              </label>
-              <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
-              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
-                Save
-              </button>
-            </form>
-          ) : (
-            <p className="mt-2 text-xs text-muted">Second approval is {secondApproval ? "on" : "off"}.</p>
-          )}
-        </div>
-      </AdminCollapse>
-
-      <AdminCollapse
-        title="Manual account KYC"
-        subtitle="Only for countries where the payment gateway can't check identity"
-      >
-        <p className="max-w-3xl text-sm text-muted">
-          Where the country&apos;s payment gateway verifies identity, KYC is done there and can&apos;t be marked by hand.
-          Elsewhere, after checking the influencer&apos;s ID yourself, enter the legal name and date of birth on it and
-          why. The name is screened against the sanctions lists first: a possible match has to be settled in the
-          sanctions review. Every decision is kept in Admin activity with your reason.
-        </p>
-        {canManage ? (
-          <form action={actionAdminSetCreatorKyc} className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-muted">
-              Influencer
-              <select name="creatorSlug" required defaultValue="" className={selectClass}>
-                <option value="" disabled>
-                  Choose an influencer
-                </option>
-                {creators.map((creator) => (
-                  <option key={creator.slug} value={creator.slug}>
-                    {creator.displayName || creator.slug} · {creator.identityVerified}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Decision
-              <select name="decision" required defaultValue="verified" className={selectClass}>
-                <option value="verified">Verified: I checked their ID</option>
-                <option value="rejected">Rejected</option>
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Legal name on the ID (needed to verify)
-              <input name="legalName" autoComplete="off" className={selectClass} />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Date of birth on the ID (needed to verify)
-              <input name="dateOfBirth" type="date" className={selectClass} />
-            </label>
-            <label className="text-xs font-semibold text-muted sm:col-span-2">
-              Reason
-              <input name="reason" required minLength={8} maxLength={500} className={selectClass} />
-            </label>
-            <label className="text-xs font-semibold text-muted">
-              Your admin password
-              <input name="stepUpPassword" type="password" required autoComplete="current-password" className={selectClass} />
-            </label>
-            <button type="submit" className="btn-primary w-fit self-end !px-4 !py-2 text-xs">
-              Save KYC decision
-            </button>
-          </form>
-        ) : (
-          <p className="mt-3 text-sm text-muted">You can view KYC but not change account verification.</p>
-        )}
-      </AdminCollapse>
-
+      {tab === "queue" ? (
+        <>
       <AdminCollapse title="Submissions" subtitle={`${submissions.length} recent`} defaultOpen>
         {submissions.length === 0 ? (
           <p className="text-sm text-muted">No KYC submissions yet.</p>
@@ -399,8 +179,13 @@ export default async function AdminKycPage({ searchParams }: Props) {
                 <li key={submission.id}>
                   <AdminCollapse
                     title={nameOf(submission.creatorSlug)}
-                    subtitle={`${kycLog(submission)}${submission.sanctionsStatus === "possible_match" ? " · possible sanctions match" : ""}${expired.length ? " · document expired" : ""}`}
+                    subtitle={`${kycLog(submission)}${standingLabel(submission.creatorSlug)}${submission.sanctionsStatus === "possible_match" ? " · possible sanctions match" : ""}${expired.length ? " · document expired" : ""}`}
                   >
+                    {standingBySlug.get(submission.creatorSlug)?.blockedBy ? (
+                      <p className="mb-2 text-xs font-semibold text-amber-800">
+                        Not paid yet: {standingBySlug.get(submission.creatorSlug)?.blockedBy}
+                      </p>
+                    ) : null}
                     {submission.kycModel === "government_id" ? (
                       <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[10rem_1fr]">
                         <dt className="text-muted">Legal name</dt>
@@ -623,6 +408,276 @@ export default async function AdminKycPage({ searchParams }: Props) {
           </ul>
         )}
       </AdminCollapse>
+
+      <AdminCollapse
+        title="Manual account KYC"
+        subtitle="Only for countries where the payment gateway can't check identity"
+      >
+        <p className="max-w-3xl text-sm text-muted">
+          Where the country&apos;s payment gateway verifies identity, KYC is done there and can&apos;t be marked by hand.
+          Elsewhere, after checking the influencer&apos;s ID yourself, enter the legal name and date of birth on it and
+          why. The name is screened against the sanctions lists first: a possible match has to be settled in the
+          sanctions review. Every decision is kept in Admin activity with your reason.
+        </p>
+        {canManage ? (
+          <form action={actionAdminSetCreatorKyc} className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-muted">
+              Influencer
+              <select name="creatorSlug" required defaultValue="" className={selectClass}>
+                <option value="" disabled>
+                  Choose an influencer
+                </option>
+                {creators.map((creator) => (
+                  <option key={creator.slug} value={creator.slug}>
+                    {creator.displayName || creator.slug} · {creator.identityVerified}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Decision
+              <select name="decision" required defaultValue="verified" className={selectClass}>
+                <option value="verified">Verified: I checked their ID</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Legal name on the ID (needed to verify)
+              <input name="legalName" autoComplete="off" className={selectClass} />
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Date of birth on the ID (needed to verify)
+              <input name="dateOfBirth" type="date" className={selectClass} />
+            </label>
+            <label className="text-xs font-semibold text-muted sm:col-span-2">
+              Reason
+              <input name="reason" required minLength={8} maxLength={500} className={selectClass} />
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Your admin password
+              <input name="stepUpPassword" type="password" required autoComplete="current-password" className={selectClass} />
+            </label>
+            <button type="submit" className="btn-primary w-fit self-end !px-4 !py-2 text-xs">
+              Save KYC decision
+            </button>
+          </form>
+        ) : (
+          <p className="mt-3 text-sm text-muted">You can view KYC but not change account verification.</p>
+        )}
+      </AdminCollapse>
+        </>
+      ) : null}
+
+      {tab === "businesses" ? (
+      <BusinessVerificationPanel canReview={canManage} canOverrideSanctions={canOverrideSanctions} canOpenDocuments={canOpenDocuments} />
+      ) : null}
+
+      {tab === "countries" ? (
+        <>
+      <AdminCollapse
+        title="KYC by country"
+        subtitle={`${gatewayCountries} by gateway · ${vendorCountries} by ID-check vendor · ${routeRows.length - gatewayCountries - vendorCountries} by document upload`}
+        defaultOpen
+      >
+        {routeRows.length === 0 ? (
+          <p className="text-sm text-muted">No country has a payment gateway yet, so every country uses document upload.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="py-2 pr-4">Country</th>
+                  <th className="py-2 pr-4">Payment gateway</th>
+                  <th className="py-2 pr-4">KYC</th>
+                  <th className="py-2">Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                {routeRows.map(([code, route]) => (
+                  <tr key={code} className="border-t border-[#f0f3fa] align-top">
+                    <td className="py-2 pr-4 font-semibold text-indigo">{corridorCountryByCode(code)?.name ?? code}</td>
+                    <td className="py-2 pr-4">{route.countryGateway ?? "None"}</td>
+                    <td className="py-2 pr-4">{route.type === "gateway" ? `By ${route.gatewayName}` : route.type === "vendor" ? `By ${route.vendor?.vendorName ?? "ID-check vendor"}` : "Document upload"}</td>
+                    <td className="py-2 text-muted">{route.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </AdminCollapse>
+
+      <KycVendorsPanel canManage={canManage} canEditKeys={hasPermission(session, "gateways.edit")} countryOptions={countryOptions} />
+
+      <AdminCollapse
+        title="KYC by Document Upload"
+        subtitle={`${requirements.length} requirement${requirements.length === 1 ? "" : "s"}`}
+      >
+        <p className="max-w-3xl text-sm text-muted">
+          Every document-upload country asks for the full legal name and date of birth, then the details and documents
+          below. A country with requirements of its own uses only those; every other country uses the default list
+          (requirements without countries).
+        </p>
+        {requirements.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No details or documents have been added.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {requirements.map((requirement) => (
+              <li key={requirement.id} className="flex flex-wrap items-center justify-between gap-3 text-sm text-indigo">
+                <span>
+                  {requirement.kind === "document" ? "Document" : "Detail"} · {requirement.label}
+                  {requirement.required ? "" : " · optional"}
+                  {requirement.requiresExpiry ? " · expiry date asked" : ""}
+                  <span className="text-muted">
+                    {" · "}
+                    {requirement.countryCodes.length ? requirement.countryCodes.map(countryName).join(", ") : "Default list"}
+                  </span>
+                </span>
+                {canManage ? (
+                  <form action={actionRemoveKycRequirement}>
+                    <input type="hidden" name="id" value={requirement.id} />
+                    <button type="submit" className="text-xs font-semibold text-amber-800 hover:underline">
+                      Remove
+                    </button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManage ? (
+          <form action={actionAddKycRequirement} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-muted">
+              Kind
+              <select name="kind" required defaultValue="detail" className={selectClass}>
+                <option value="detail">Detail</option>
+                <option value="document">Document</option>
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Name
+              <input
+                name="label"
+                required
+                placeholder="National ID number"
+                className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
+              <input type="checkbox" name="required" value="1" defaultChecked />
+              Required
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
+              <input type="checkbox" name="requiresExpiry" value="1" />
+              Ask for the document&apos;s expiry date (documents only)
+            </label>
+            <label className="text-xs font-semibold text-muted sm:col-span-2">
+              Countries (leave empty for the default list)
+              <select name="countryCodes" multiple size={6} className={selectClass} aria-label="Countries">
+                {countryOptions.map((code) => (
+                  <option key={code} value={code}>
+                    {countryName(code)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <button type="submit" className="btn-primary !px-4 !py-2 text-xs">
+                Add requirement
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </AdminCollapse>
+        </>
+      ) : null}
+
+      {tab === "sanctions" ? (
+      <AdminCollapse
+        title="Sanctions screening"
+        subtitle={listsLoaded ? listHealth.map((row) => `${row.source.toUpperCase()} ${row.status === "ok" ? "ok" : row.status}`).join(" · ") : "Lists not downloaded yet"}
+        defaultOpen={!listsLoaded || listHealth.some((row) => row.stale)}
+      >
+        <p className="max-w-3xl text-sm text-muted">
+          Document-upload KYC names and dates of birth are screened against these public lists when submitted, and again
+          before payouts whenever the lists or the last check are more than a day old. A possible match stops payouts until
+          an admin with the sanctions permission clears or confirms it. Lists refresh daily; a failed download keeps the
+          previous copy.
+        </p>
+        {!listsLoaded ? (
+          <p className="mt-2 text-sm font-semibold text-amber-800">
+            No list has been downloaded yet, so nobody can be screened. Use Refresh now, or wait for the daily refresh.
+          </p>
+        ) : null}
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className="py-2 pr-4">List</th>
+                <th className="py-2 pr-4">People</th>
+                <th className="py-2 pr-4">Last good download</th>
+                <th className="py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listHealth.map((row) => (
+                <tr key={row.source} className="border-t border-[#f0f3fa] align-top">
+                  <td className="py-2 pr-4 font-semibold text-indigo">{row.label}</td>
+                  <td className="py-2 pr-4">{row.entryCount.toLocaleString("en-US")}</td>
+                  <td className="py-2 pr-4">{row.lastOkAt ? row.lastOkAt.toISOString().slice(0, 16).replace("T", " ") : "Never"}</td>
+                  <td className={`py-2 ${row.status === "ok" && !row.stale ? "" : "text-amber-800"}`}>
+                    {row.status === "ok" ? (row.stale ? "More than a week old" : "OK") : row.status === "never" ? "Not downloaded" : `Failed: ${row.error}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {canManage ? (
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <form action={actionRefreshSanctionsLists}>
+              <button type="submit" className="btn-secondary !px-4 !py-2 text-xs">
+                Refresh now
+              </button>
+            </form>
+            <form action={actionSaveKycRetention} className="flex flex-wrap items-end gap-2">
+              <label className="text-xs font-semibold text-muted">
+                Delete uploaded documents this many days after the decision
+                <input name="days" type="number" min={7} max={3650} defaultValue={retentionDays} className="mt-1 w-28 rounded-lg border border-border px-3 py-2 text-sm text-indigo" />
+              </label>
+              <button type="submit" className="btn-secondary !px-4 !py-2 text-xs">
+                Save
+              </button>
+            </form>
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-muted">Uploaded documents are deleted {retentionDays} days after the decision.</p>
+        )}
+        <div className="mt-4 rounded-xl border border-border p-3 text-sm">
+          <p className="font-semibold text-indigo">How a possible match is reviewed</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs text-muted">
+            <li>An admin with the Override sanctions matches permission opens every uploaded document (each opening is recorded).</li>
+            <li>For each possible match they compare the documents with the listing and record &quot;different person&quot; with what differs and a note, or &quot;cannot rule out&quot;.</li>
+            <li>All different: a clearance{secondApproval ? ", which a second admin with the same permission approves before payouts resume" : " that takes effect at once"}. Any &quot;cannot rule out&quot;: the match is confirmed and payouts stay stopped.</li>
+            <li>Cleared listings stay cleared for that person; a new listing starts a new review. Every step needs the admin password and is kept in the history.</li>
+          </ol>
+          {canOverrideSanctions ? (
+            <form action={actionSaveSanctionsApproval} className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-indigo">
+                <input type="checkbox" name="secondApproval" value="1" defaultChecked={secondApproval} />
+                Require a second admin to approve a clearance
+              </label>
+              <input name="stepUpPassword" type="password" required placeholder="Your admin password" aria-label="Admin password" className="rounded-lg border border-border px-2 py-1 text-xs" />
+              <button type="submit" className="btn-secondary !px-3 !py-1.5 text-xs">
+                Save
+              </button>
+            </form>
+          ) : (
+            <p className="mt-2 text-xs text-muted">Second approval is {secondApproval ? "on" : "off"}.</p>
+          )}
+        </div>
+      </AdminCollapse>
+      ) : null}
     </div>
   );
 }
