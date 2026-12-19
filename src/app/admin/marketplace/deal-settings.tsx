@@ -44,7 +44,6 @@ import {
   buildMarketplaceProviderOptions,
   marketplaceProviderCatalogLabel,
 } from "@/app/admin/marketplace/provider-catalog";
-import { capabilityDateInputValue } from "@/lib/jurisdiction-capabilities";
 import { listProviders } from "@/lib/providers";
 import { liveCountryCodes } from "@/lib/launch-countries";
 import { actionRemoveCountryFromLive } from "@/app/admin/corridors/actions";
@@ -557,8 +556,11 @@ export async function CountryDealRulesSection({ session, params }: SectionProps)
           Country routes
         </Link>{" "}
         and only holds optional deal rules for each one (managed services, the word escrow, review window, revisions).
-        A country gets default rules when it goes Live, so most need no change here. Managed introduction and managed
-        campaign stay off until legal review is APPROVED and the matching toggle is on.
+        A country gets default rules when it goes Live, so most need no change here. Its legal review lives on{" "}
+        <Link href="/admin/legal?tab=countries" className="font-semibold text-violet hover:underline">
+          Legal → Countries
+        </Link>
+        ; managed introduction and managed campaign stay off until that review is Approved and the matching toggle is on.
       </p>
       {liveJurisdictions.length === 0 ? (
         <p className="text-sm text-muted">No Live countries yet. Give a country a gateway on Country routes first.</p>
@@ -567,7 +569,7 @@ export async function CountryDealRulesSection({ session, params }: SectionProps)
         <AdminCollapse
           key={row.code}
           title={`${row.label} (${row.code})`}
-          subtitle={`${row.currency} · legal ${row.legalReviewStatus}`}
+          subtitle={row.currency}
           defaultOpen={params.code === row.code}
         >
         <form action={actionSaveJurisdiction} className="grid gap-3 sm:grid-cols-4">
@@ -614,48 +616,6 @@ export async function CountryDealRulesSection({ session, params }: SectionProps)
               className="accent-violet"
             />
             Managed negotiation / campaign
-          </label>
-          <label className="text-xs font-semibold text-muted">
-            Legal review
-            <select
-              name="legalReviewStatus"
-              defaultValue={row.legalReviewStatus}
-              disabled={!canManage}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            >
-              <option value="APPROVED">APPROVED</option>
-              <option value="PENDING">PENDING</option>
-              <option value="BLOCKED">BLOCKED</option>
-            </select>
-          </label>
-          <label className="text-xs font-semibold text-muted">
-            Effective from
-            <input
-              name="capabilitiesEffectiveFrom"
-              type="date"
-              defaultValue={capabilityDateInputValue(row.capabilitiesEffectiveFrom)}
-              disabled={!canManage}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            />
-          </label>
-          <label className="text-xs font-semibold text-muted">
-            Effective to
-            <input
-              name="capabilitiesEffectiveTo"
-              type="date"
-              defaultValue={capabilityDateInputValue(row.capabilitiesEffectiveTo)}
-              disabled={!canManage}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            />
-          </label>
-          <label className="text-xs font-semibold text-muted sm:col-span-2">
-            Capability notes
-            <input
-              name="capabilityNotes"
-              defaultValue={row.capabilityNotes}
-              disabled={!canManage}
-              className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm text-indigo"
-            />
           </label>
           <label className="text-xs font-semibold text-muted">
             Review window hours for this country (blank = default from Process clocks)

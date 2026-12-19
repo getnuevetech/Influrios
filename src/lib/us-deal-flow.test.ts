@@ -70,9 +70,11 @@ describe("US signed deal: fund, hold, release to influencer and Operations", () 
     const priorProvider = await prisma.integrationProvider.findUnique({ where: { kind_code: { kind: "marketplace", code: "primary" } } });
     await prisma.collaborationJurisdiction.upsert({
       where: { code: "US" },
-      update: { protectedPaymentsEnabled: true, legalReviewStatus: "APPROVED", currency: "USD", providerCode: "primary" },
-      create: { code: "US", label: "United States", protectedPaymentsEnabled: true, legalReviewStatus: "APPROVED", currency: "USD", providerCode: "primary" },
+      update: { protectedPaymentsEnabled: true, currency: "USD", providerCode: "primary" },
+      create: { code: "US", label: "United States", protectedPaymentsEnabled: true, currency: "USD", providerCode: "primary" },
     });
+    // The US legal review is Approved on Legal -> Countries, as on live.
+    await prisma.countryLegalReview.upsert({ where: { countryCode: "US" }, update: { status: "APPROVED" }, create: { countryCode: "US", status: "APPROVED" } });
     await prisma.integrationProvider.upsert({
       where: { kind_code: { kind: "marketplace", code: "primary" } },
       update: { enabled: true, webhookCipher: encryptSecret("whsec_local_test") },

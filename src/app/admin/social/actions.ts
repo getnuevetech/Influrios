@@ -3,25 +3,10 @@
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { saveMetaWebhookConfig } from "@/lib/meta-webhook";
-import { saveSocialNetwork, saveSocialPolicy } from "@/lib/social-connect";
+import { saveSocialNetwork } from "@/lib/social-connect";
 
 function clean(value: FormDataEntryValue | null) {
   return String(value ?? "");
-}
-
-export async function actionSaveSocialPolicy(formData: FormData) {
-  await requireAdminAction("social.edit");
-  try {
-    await saveSocialPolicy({
-      version: clean(formData.get("version")),
-      termsText: clean(formData.get("termsText")),
-      policyText: clean(formData.get("policyText")),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save the social terms.";
-    redirect(`/admin/social?error=${encodeURIComponent(message)}`);
-  }
-  redirect("/admin/social?saved=terms");
 }
 
 export async function actionSaveMetaWebhook(formData: FormData) {

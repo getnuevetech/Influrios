@@ -1,10 +1,18 @@
 "use client";
 
 import { CountrySelect } from "@/components/country-select";
+import { resolveCountry } from "@/lib/countries";
 
 import { useState, type ReactNode } from "react";
 
 type Editor = "details" | "email" | "country";
+
+/** Live countries, plus the one already on the profile so the form never drops it. */
+function countryChoices(options: { code: string; name: string }[] | undefined, current: string) {
+  if (!options) return undefined;
+  const have = resolveCountry(current);
+  return have && !options.some((row) => row.code === have.code) ? [have, ...options] : options;
+}
 
 export function SettingsEditors({
   name,
@@ -16,6 +24,7 @@ export function SettingsEditors({
   pendingCountry,
   saveDetails,
   saveCountry,
+  countryOptions,
 }: {
   name: string;
   displayName: string;
@@ -26,6 +35,7 @@ export function SettingsEditors({
   pendingCountry: string | null;
   saveDetails: (formData: FormData) => Promise<void>;
   saveCountry: (formData: FormData) => Promise<void>;
+  countryOptions?: { code: string; name: string }[];
 }) {
   const [open, setOpen] = useState<Editor | null>(null);
   return (
@@ -133,7 +143,7 @@ export function SettingsEditors({
                 </p>
                 <label className="block text-sm font-semibold text-indigo">
                   Country
-                  <CountrySelect name="country" defaultValue={country} required className="mt-1 w-full rounded-xl border border-border px-3 py-2 font-normal" />
+                  <CountrySelect name="country" defaultValue={country} required options={countryChoices(countryOptions, country)} className="mt-1 w-full rounded-xl border border-border px-3 py-2 font-normal" />
                 </label>
                 <div className="flex justify-end gap-2 pt-2">
                   <button type="button" onClick={() => setOpen(null)} className="btn-secondary !py-2 text-sm">

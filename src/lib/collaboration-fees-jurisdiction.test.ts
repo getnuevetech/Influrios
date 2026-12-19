@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { prisma } from "./db";
 import { saveJurisdiction } from "./marketplace-ledger";
 
-const base = { label: "Test Zulu", currency: "USD", minorDigits: 2, providerCode: "primary", legalReviewStatus: "PENDING", fullPrefundingEnabled: true };
+const base = { label: "Test Zulu", currency: "USD", minorDigits: 2, providerCode: "primary" };
 
 describe("jurisdiction editor (Marketplace settings is the only one)", () => {
   it("rejects a blank or invalid code before touching the database", async () => {
