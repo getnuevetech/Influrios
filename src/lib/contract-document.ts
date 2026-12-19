@@ -1089,7 +1089,7 @@ export async function resolveContractSigningChannel(input?: {
     return {
       ok: false,
       error:
-        "DocuSign was requested but no signing provider is enabled. Enable DocuSign in Admin → Document signing, or send with Influrios in-app signing. Nothing was sent.",
+        "DocuSign was requested but no signing provider is enabled. Enable DocuSign in Admin → Contracts → Signing, or send with Influrios in-app signing. Nothing was sent.",
     };
   }
   const secret = (provider.secretCipher ? decryptSecret(provider.secretCipher) : "") || "";
@@ -1104,14 +1104,14 @@ export async function resolveContractSigningChannel(input?: {
     return {
       ok: false,
       error:
-        "DocuSign was requested but Influrios in-app signing is the enabled channel. Enable DocuSign in Admin → Document signing to opt in, or send with in-app signing. Nothing was sent.",
+        "DocuSign was requested but Influrios in-app signing is the enabled channel. Enable DocuSign in Admin → Contracts → Signing to opt in, or send with in-app signing. Nothing was sent.",
     };
   }
   if (mode !== "docusign") {
     return {
       ok: false,
       error:
-        "DocuSign was requested but credentials are incomplete. Save the integration key, user id, account id, private key, and API base URL in Admin → Document signing, or send with Influrios in-app signing. Nothing was sent.",
+        "DocuSign was requested but credentials are incomplete. Save the integration key, user id, account id, private key, and API base URL in Admin → Contracts → Signing, or send with Influrios in-app signing. Nothing was sent.",
     };
   }
   const assembled = assembleDocuSignCredentials({

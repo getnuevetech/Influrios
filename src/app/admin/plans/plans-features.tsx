@@ -352,7 +352,7 @@ function PlanPriceFields({
   return (
     <>
       <p className="text-sm font-normal text-muted sm:col-span-2">
-        Enter dollars. A stored value of 2500 cents opens here as 25.00. An annual amount can be saved before the annual Stripe price id. Public pricing can show that amount, and checkout stays unpublished until the annual Stripe price id is saved. Leave both blank to keep annual unpublished. The annual Stripe price id has to differ from the monthly Stripe price id. Existing subscribers stay on the price they already use.
+        Enter dollars. These are the plan&apos;s own prices. When Payment settings → Pricing &amp; policies has a price for this plan (for one country or the default row), that price is charged instead. Leave the annual price blank for no yearly plan. Existing subscribers stay on the price they already use.
       </p>
       <label className="text-sm font-semibold text-indigo">
         Monthly price (USD)
@@ -385,11 +385,11 @@ function PlanPriceFields({
       <label className="text-sm font-semibold text-indigo">
         Price label
         <input name="priceLabel" defaultValue={priceLabel} placeholder="$49/mo" className={fieldClass} />
-        <span className="mt-1 block text-xs font-normal text-muted">Admin label only. Checkout uses the dollar amounts.</span>
+        <span className="mt-1 block text-xs font-normal text-muted">Admin label only. Checkout never reads it.</span>
       </label>
       <p className="text-xs text-muted sm:col-span-2">
-        Stripe prices are created automatically from these amounts when you save. A new amount creates a new Stripe price;
-        current subscribers keep their price until they change plan.
+        For countries paid through Stripe, Stripe prices are created automatically when you save. A new amount creates a new
+        Stripe price; current subscribers keep their price until they change plan.
         {stripePriceId || annualStripePriceId ? (
           <span className="mt-1 block font-mono text-[11px]">
             {stripePriceId ? `Monthly: ${stripePriceId}` : ""}

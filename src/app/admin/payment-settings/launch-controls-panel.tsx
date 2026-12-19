@@ -89,7 +89,7 @@ export async function LaunchControlsPanel() {
       </AdminCollapse>
       <AdminCollapse title="Process clocks" subtitle="Review windows, quote life, retries and reminders">
           <p className="mt-1 text-sm text-muted">
-            These clocks start at the previous fixed values. A review window is copied onto a milestone when it is funded, and a quote expiry is copied when the deal is signed. The other clocks are read each time the job runs. The review window here is the default for every country; a country can override it under Deal rules → Country deal rules. Attribution days are on Deal rules. Login lockout, webhook signature age, and mail timeouts stay fixed.
+            These clocks start at the previous fixed values. A review window is copied onto a milestone when it is funded, and a quote expiry is copied when the deal is signed. The other clocks are read each time the job runs. The review window here is the same for every country. Attribution days are on Deal rules. Login lockout, webhook signature age, and mail timeouts stay fixed.
           </p>
           {canApprove && timing ? (
             <form action={actionSaveProcessTimings} className="mt-3 grid gap-2 text-sm sm:grid-cols-2">

@@ -153,7 +153,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
           used for a gateway Influrios has no direct connection to.
           The Provider list comes from{" "}
           <Link href="/admin/payment-settings?section=providers" className="font-semibold text-violet hover:underline">
-            Payment gateways
+            the Providers tab
           </Link>{" "}
           (plus Primary).
           Platform default (
@@ -226,7 +226,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
             <span className="mt-1 block text-[11px] font-normal text-muted">
               From the provider dashboard for <code className="text-indigo">/api/marketplace/webhook</code>
               {" "}(for example Stripe <code className="text-indigo">whsec_…</code>, or the Airwallex webhook
-              secret). Not the API key from Payment gateways.
+              secret). Not the API key saved on the Providers tab.
             </span>
           </label>
           <button type="submit" className="btn-primary sm:col-span-2 !py-2 text-sm">
@@ -257,7 +257,7 @@ export async function ProviderSection({ session, params }: SectionProps) {
         </ul>
         {paymentGateways.length === 0 ? (
           <p className="mt-3 text-xs text-amber-800">
-            No Payment gateways found yet. Add Stripe, Airwallex, or another gateway on Payment gateways, then
+            No payment gateway is set up yet. Add one on the Providers tab, then
             return here to save its marketplace webhook.
           </p>
         ) : null}

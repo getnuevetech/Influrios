@@ -86,7 +86,7 @@ export function BillingActivity({
 
       <section className="card-surface mt-6 p-5">
         <h2 className="font-display text-lg font-bold text-indigo">Plan payments</h2>
-        <p className="mt-1 text-sm text-muted">Every gateway: Stripe checkouts and Airwallex first periods, renewals and plan changes.</p>
+        <p className="mt-1 text-sm text-muted">Plan payments on every gateway (Stripe, Airwallex and Kora): first payments, renewals and plan changes.</p>
         <div className="mt-4 flex flex-wrap gap-3">
           <div className="relative min-w-[16rem] flex-1">
             <IconSearch size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />

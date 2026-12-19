@@ -158,8 +158,8 @@ export default async function AdminHomepagePage({ searchParams }: Props) {
       <section className="space-y-3">
         <h2 className="font-display text-xl font-bold text-indigo">Section order &amp; publish</h2>
         <p className="text-sm text-muted">
-          Order and enabled/draft state reshape the public homepage on the next request. Statistics
-          stay off until numbers are audited.
+          Order and enabled/draft state reshape the public homepage on the next request. The Statistics
+          section shows only counters marked visible and verified on Site stats.
         </p>
         <div className="space-y-3">
           {sections.map((section) => (

@@ -197,7 +197,7 @@ export const ADMIN_PERMISSION_GROUPS: {
     label: "Intelligence",
     description: "Audience snapshots, trends, and relationship signals",
     permissions: [
-      { id: "intelligence.view", label: "View intelligence", hint: "Open intelligence console" },
+      { id: "intelligence.view", label: "View intelligence", hint: "Open the Insights tab on Managed matching" },
       { id: "intelligence.export", label: "Export intelligence", hint: "Download the JSON/CSV export" },
       { id: "intelligence.edit", label: "Edit intelligence notes", hint: "Team notes and watched specialties" },
     ],
@@ -205,9 +205,9 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "billing",
     label: "Billing",
-    description: "Plan catalog and checkout session history",
+    description: "Plan payments on every gateway (Billing activity) and the Stripe billing settings on Providers",
     permissions: [
-      { id: "billing.view", label: "View billing", hint: "Open billing ops console" },
+      { id: "billing.view", label: "View billing", hint: "Open Billing activity" },
       { id: "billing.edit", label: "Edit billing settings", hint: "Billing switches, Stripe checks, the price list and marking a bought campaign page refunded" },
       { id: "billing.confirm_charges", label: "Confirm plan payments", hint: "Confirm a plan payment by hand or check it with the gateway, which turns the paid plan on" },
     ],
@@ -215,9 +215,9 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "plans",
     label: "Plan entitlements",
-    description: "Database-backed card limits. These values drive the live card.",
+    description: "Plans, their features and limits, feature overrides and the member wording with plan numbers",
     permissions: [
-      { id: "plans.view", label: "View plan limits", hint: "Open the entitlement matrix" },
+      { id: "plans.view", label: "View plan limits", hint: "Open Plans & features" },
       { id: "plans.edit", label: "Edit plan limits", hint: "Change feature limits and record an audit entry" },
     ],
   },
@@ -251,16 +251,16 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "commerce",
     label: "Collaboration fees",
-    description: "Fee matrix, simulator, and immutable commercial snapshots",
+    description: "Deal fee rules, the fee simulator and frozen fee snapshots, on Payment settings → Pricing & policies",
     permissions: [
-      { id: "commerce.view", label: "View fee rules", hint: "Open commission / fee console" },
+      { id: "commerce.view", label: "View fee rules", hint: "See the deal fee rules" },
       { id: "commerce.manage", label: "Manage fee rules", hint: "Edit rules, run simulator, freeze snapshots" },
     ],
   },
   {
     module: "marketplace",
     label: "Deal money (marketplace)",
-    description: "Money operations, contract ledger, deal rules and the provider-held ledger. Prefunding, milestone templates, and the provider-held ledger",
+    description: "Money operations, Contract ledger, Deal rules, funded deals and milestone templates",
     permissions: [
       { id: "marketplace.view", label: "View deal money", hint: "Open payouts, prefund and milestone records" },
       { id: "marketplace.manage", label: "Manage deal money", hint: "Edit deal rules, templates, and the provider" },
@@ -269,22 +269,22 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "collab_finance",
     label: "Collab finance",
-    description: "Corridors, control plane, held cancel / chargeback — high-risk money ops",
+    description: "Country routes, money exceptions and refunds, held cancellations and chargebacks",
     permissions: [
       {
         id: "collab_finance.view",
         label: "View collab finance",
-        hint: "Open collaboration ops and corridors",
+        hint: "Open Country routes and the Exceptions and Refunds tabs on Money operations",
       },
       {
         id: "collab_finance.manage",
         label: "Manage collab finance",
-        hint: "Edit corridors and non-threshold control-plane settings",
+        hint: "Edit country routes and the collaboration rules, except the dual-approval amount",
       },
       {
         id: "collab_finance.high_risk",
         label: "High-risk collab finance",
-        hint: "Held cancel, chargeback disposition, dual-approval threshold — requires password step-up",
+        hint: "Hold a cancellation, decide a chargeback and change the dual-approval amount. Asks for the admin's password each time",
       },
     ],
   },
@@ -304,7 +304,7 @@ export const ADMIN_PERMISSION_GROUPS: {
         hint: "Suspend, change role or plan, and update account policy",
       },
       { id: "accounts.export", label: "Export accounts", hint: "Download the accounts CSV with members' personal details" },
-      { id: "accounts.cleanup", label: "Test data clean-up", hint: "Open Test data clean-up and bulk delete test accounts" },
+      { id: "accounts.cleanup", label: "Test data clean-up", hint: "Open Test data clean-up and close, suspend or remove the ticked test records" },
     ],
   },
   {
@@ -319,10 +319,10 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "collaborations",
     label: "Collaborations",
-    description: "Proposal records, the rate-limit window, and commercial options",
+    description: "The Proposals tab on Deals and the proposal rules on Plans & features",
     permissions: [
       { id: "collaborations.view", label: "View collaborations", hint: "Open proposal records" },
-      { id: "collaborations.edit", label: "Edit collaborations", hint: "Change status, window, and commercial options" },
+      { id: "collaborations.edit", label: "Edit collaborations", hint: "Change a proposal's status and the proposal rules" },
     ],
   },
   {
@@ -337,18 +337,18 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "gateways",
     label: "Payment gateways",
-    description: "Gateway credentials and the country each one serves",
+    description: "Gateway credentials and transaction fees on the Providers tab, and the default gateway",
     permissions: [
-      { id: "gateways.view", label: "View gateways", hint: "Open country routes and credentials" },
-      { id: "gateways.edit", label: "Edit gateways", hint: "Save secrets and assign countries" },
+      { id: "gateways.view", label: "View gateways", hint: "Open the Providers tab and Country routes" },
+      { id: "gateways.edit", label: "Edit gateways", hint: "Save gateway credentials and fees, set the default gateway and the ID-check vendor keys" },
     ],
   },
   {
     module: "signing",
     label: "Document signing",
-    description: "Signing API used after a collaboration is accepted",
+    description: "How agreements are signed (in-app or DocuSign), on the Signing tab of Contracts",
     permissions: [
-      { id: "signing.view", label: "View signing", hint: "Open the signing API and requests" },
+      { id: "signing.view", label: "View signing", hint: "Open the Signing tab on Contracts" },
       { id: "signing.edit", label: "Edit signing", hint: "Save API details" },
     ],
   },
@@ -403,19 +403,19 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "mail",
     label: "Email",
-    description: "SMTP host, from address, and the claim invitation test send",
+    description: "The mail connection, test sends, message templates and delivery health",
     permissions: [
-      { id: "mail.view", label: "View email", hint: "Open SMTP settings" },
+      { id: "mail.view", label: "View email", hint: "Open Email" },
       { id: "mail.edit", label: "Edit email", hint: "Save SMTP and send a test" },
     ],
   },
   {
     module: "jobs",
     label: "Jobs",
-    description: "Queued mail and provider jobs, including retry",
+    description: "Background jobs and scheduled checks",
     permissions: [
       { id: "jobs.view", label: "View jobs", hint: "Open the job list" },
-      { id: "jobs.retry", label: "Retry jobs", hint: "Queue a failed job again" },
+      { id: "jobs.retry", label: "Retry jobs", hint: "Send a failed job again and run a scheduled check now" },
     ],
   },
   {
@@ -441,7 +441,7 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "landing",
     label: "Landing pages",
-    description: "Collaboration and business landing pages, influencer identity labels",
+    description: "Collaboration and business landing pages, and the identity labels on Taxonomy & search",
     permissions: [
       { id: "landing.view", label: "View landing pages", hint: "Open the landing page editors" },
       { id: "landing.edit", label: "Edit landing pages", hint: "Change landing copy and images" },
@@ -468,7 +468,7 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "search",
     label: "Search",
-    description: "Meilisearch host and index",
+    description: "The search index on Taxonomy & search",
     permissions: [
       { id: "search.view", label: "View search settings", hint: "Open search settings" },
       { id: "search.edit", label: "Edit search", hint: "Change the host and rebuild the index" },
@@ -477,16 +477,16 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "referrals",
     label: "Referrals",
-    description: "Referral reward and registrations",
+    description: "Referral sign-up tracking on Marketing → Tracked links (no rewards)",
     permissions: [
       { id: "referrals.view", label: "View referrals", hint: "See referral registrations" },
-      { id: "referrals.edit", label: "Edit referral reward", hint: "Change the reward" },
+      { id: "referrals.edit", label: "Edit referral tracking", hint: "Turn referral sign-up tracking on or off" },
     ],
   },
   {
     module: "listings",
     label: "Opportunity board",
-    description: "Business requests and influencer opportunities published by admins",
+    description: "Publish, hide or close member listings, and Influrios's own listings",
     permissions: [
       { id: "listings.view", label: "View listings", hint: "Open the opportunity board" },
       { id: "listings.edit", label: "Edit listings", hint: "Publish and change listings" },
@@ -510,10 +510,10 @@ export const ADMIN_PERMISSION_GROUPS: {
   {
     module: "tax",
     label: "Tax",
-    description: "Tax rules, registrations and previews",
+    description: "Country prices and tax rules on Pricing & policies, and the tax collected export",
     permissions: [
-      { id: "tax.view", label: "View tax", hint: "Open tax settings" },
-      { id: "tax.edit", label: "Edit tax", hint: "Change tax rules and registrations" },
+      { id: "tax.view", label: "View tax", hint: "See country prices and tax rules" },
+      { id: "tax.edit", label: "Edit tax", hint: "Change country prices and tax rules" },
     ],
   },
   {
