@@ -42,7 +42,7 @@ export function DiscountCodesClient({
 }: {
   offers: DiscountOffer[];
   plans: { code: string; name: string; amountCents: number }[];
-  countries: { code: string; name: string }[];
+  countries: { code: string; name: string; currency: string }[];
   canIssue: boolean;
   canViewRedemptions: boolean;
   audits: Record<string, AuditRow[]>;
@@ -188,7 +188,7 @@ function DiscountDialog({
 }: {
   offer: DiscountOffer | null;
   plans: { code: string; name: string; amountCents: number }[];
-  countries: { code: string; name: string }[];
+  countries: { code: string; name: string; currency: string }[];
   serviceLevels: { id: string; label: string }[];
   canIssue: boolean;
   canViewRedemptions: boolean;
@@ -202,7 +202,12 @@ function DiscountDialog({
 }) {
   const [charge, setCharge] = useState(offer?.productCharge ?? "subscription");
   const [planCode, setPlanCode] = useState(offer?.planCode || plans[0]?.code || "");
+  const [kind, setKind] = useState<DiscountOffer["kind"]>(offer?.kind ?? "percentage");
+  const [countryCode, setCountryCode] = useState(offer?.countryCode || "US");
   const [pending, setPending] = useState(false);
+  const localCurrency = countries.find((country) => country.code === countryCode)?.currency || "USD";
+  // Plans are priced in USD on the Pricing table; only a fixed collaboration-fee code can be in the country's currency.
+  const currencyChoices = charge === "subscription" || kind === "percentage" ? ["USD"] : [...new Set(["USD", localCurrency])];
   const plan = plans.find((item) => item.code === planCode);
 
   async function submit(formData: FormData) {
@@ -233,7 +238,7 @@ function DiscountDialog({
           </select>
         </label>
         <label className="text-sm font-semibold text-indigo">Discount type
-          <select name="kind" defaultValue={offer?.kind ?? "percentage"} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal">
+          <select name="kind" value={kind} onChange={(event) => setKind(event.target.value as DiscountOffer["kind"])} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal">
             <option value="percentage">Percentage</option>
             <option value="fixed">Fixed amount</option>
           </select>
@@ -266,12 +271,23 @@ function DiscountDialog({
           </label>
         )}
         <label className="text-sm font-semibold text-indigo">Country
-          <select name="countryCode" defaultValue={offer?.countryCode || "US"} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal">
+          <select name="countryCode" value={countryCode} onChange={(event) => setCountryCode(event.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal">
             {countries.map((country) => <option key={country.code} value={country.code}>{country.name}</option>)}
           </select>
         </label>
         <label className="text-sm font-semibold text-indigo">Currency
-          <input name="currency" defaultValue={offer?.currency || "USD"} maxLength={3} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal uppercase" />
+          {currencyChoices.length > 1 ? (
+            <select key={localCurrency} name="currency" defaultValue={currencyChoices.includes(offer?.currency ?? "") ? offer?.currency : "USD"} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal">
+              {currencyChoices.map((code) => <option key={code} value={code}>{code}</option>)}
+            </select>
+          ) : (
+            <>
+              <input type="hidden" name="currency" value="USD" />
+              <span className="mt-1 block rounded-xl border bg-[#F7FAFF] px-3 py-2 text-sm font-normal text-muted">
+                {kind === "percentage" ? "Any currency (a percentage)" : "USD, the Pricing table currency"}
+              </span>
+            </>
+          )}
         </label>
         <label className="text-sm font-semibold text-indigo">Starts
           <input type="date" name="startsAt" required defaultValue={offer?.startsAt.slice(0, 10) ?? ""} className="mt-1 w-full rounded-xl border px-3 py-2 font-normal" />
