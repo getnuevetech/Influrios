@@ -235,69 +235,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             ) : null}
           </h1>
           <p className="text-2xl leading-snug text-white/90">{content.subheading}</p>
-          <form action={actionExploreGlobal} className="space-y-3 rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/15 backdrop-blur">
-            {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
-              <input key={key} type="hidden" name={key} value={one(params, key)} />
-            ))}
-            <ErrorNote message={error} />
-            <Label text="Home country" htmlFor="gc-home">
-              <CountrySelect id="gc-home" name="homeCountry" valueKind="code" required placeholder="Select country" defaultValue={(one(params, "homeCountry") || landing.presets.country || "")} className={darkControl} />
-            </Label>
-            <fieldset>
-              <legend className="text-base font-semibold text-white">Target countries</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label htmlFor="gc-target1" className="sr-only">First target country</label>
-                <CountrySelect id="gc-target1" name="target1" valueKind="code" required placeholder="First country" defaultValue={one(params, "target1")} className={darkControl} />
-                <label htmlFor="gc-target2" className="sr-only">Second target country (optional)</label>
-                <CountrySelect id="gc-target2" name="target2" valueKind="code" placeholder="Second (optional)" defaultValue={one(params, "target2")} className={darkControl} />
-              </div>
-            </fieldset>
-            <Label text="Specialty" htmlFor="gc-specialty">
-              <select id="gc-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={darkControl}>
-                <option value="" disabled>
-                  Select specialty
-                </option>
-                {SPECIALTY_TAXONOMY.map((row) => (
-                  <option key={row.slug} value={row.slug}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </Label>
-            <Label text="Working language" htmlFor="gc-language">
-              <select id="gc-language" name="language" required defaultValue="" className={darkControl}>
-                <option value="" disabled>
-                  Select language
-                </option>
-                {CONCEPT_LANGUAGES.map((language) => (
-                  <option key={language} value={language}>
-                    {language}
-                  </option>
-                ))}
-              </select>
-            </Label>
-            <Label text="Content format" htmlFor="gc-format">
-              <select id="gc-format" name="format" required defaultValue="" className={darkControl}>
-                <option value="" disabled>
-                  Select content format
-                </option>
-                {CONTENT_FORMATS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Label>
-            <button type="submit" className={`mt-2 w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
-              {content.ctaLabel}
-            </button>
-          </form>
-          <p className="text-sm text-white/70">
-            Saved a concept before?{" "}
-            <Link href={`${landing.path}?step=return`} className="font-semibold text-[#D7F53A] underline">
-              Open it
-            </Link>
-          </p>
+          <ConceptEntryForm landing={landing} params={params} error={error} ctaLabel={content.ctaLabel} />
         </div>
         <div className="relative flex flex-col justify-center">
           <div className="relative aspect-[1852/1060] w-full">
@@ -673,5 +611,79 @@ export async function GlobalCollabView({ searchParams, landing }: { searchParams
         </Link>
       </div>
     </section>
+  );
+}
+
+/**
+ * The page's sign-up form and its "open a saved one" link. Used by this page's form step and by the sign-up
+ * form section of landing pages made in Marketing > Landing pages.
+ */
+export async function ConceptEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  return (
+    <>
+      <form action={actionExploreGlobal} className="space-y-3 rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/15 backdrop-blur">
+        {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
+          <input key={key} type="hidden" name={key} value={one(params, key)} />
+        ))}
+        <ErrorNote message={error} />
+        <Label text="Home country" htmlFor="gc-home">
+          <CountrySelect id="gc-home" name="homeCountry" valueKind="code" required placeholder="Select country" defaultValue={(one(params, "homeCountry") || landing.presets.country || "")} className={darkControl} />
+        </Label>
+        <fieldset>
+          <legend className="text-base font-semibold text-white">Target countries</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label htmlFor="gc-target1" className="sr-only">First target country</label>
+            <CountrySelect id="gc-target1" name="target1" valueKind="code" required placeholder="First country" defaultValue={one(params, "target1")} className={darkControl} />
+            <label htmlFor="gc-target2" className="sr-only">Second target country (optional)</label>
+            <CountrySelect id="gc-target2" name="target2" valueKind="code" placeholder="Second (optional)" defaultValue={one(params, "target2")} className={darkControl} />
+          </div>
+        </fieldset>
+        <Label text="Specialty" htmlFor="gc-specialty">
+          <select id="gc-specialty" name="specialty" required defaultValue={SPECIALTY_TAXONOMY.some((row) => row.slug === startValue(params, landing, "specialty")) ? startValue(params, landing, "specialty") : ""} className={darkControl}>
+            <option value="" disabled>
+              Select specialty
+            </option>
+            {SPECIALTY_TAXONOMY.map((row) => (
+              <option key={row.slug} value={row.slug}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+        </Label>
+        <Label text="Working language" htmlFor="gc-language">
+          <select id="gc-language" name="language" required defaultValue="" className={darkControl}>
+            <option value="" disabled>
+              Select language
+            </option>
+            {CONCEPT_LANGUAGES.map((language) => (
+              <option key={language} value={language}>
+                {language}
+              </option>
+            ))}
+          </select>
+        </Label>
+        <Label text="Content format" htmlFor="gc-format">
+          <select id="gc-format" name="format" required defaultValue="" className={darkControl}>
+            <option value="" disabled>
+              Select content format
+            </option>
+            {CONTENT_FORMATS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Label>
+        <button type="submit" className={`mt-2 w-full rounded-2xl px-6 py-4 text-lg font-bold transition ${LIME}`}>
+          {ctaLabel}
+        </button>
+      </form>
+      <p className="text-sm text-white/70">
+        Saved a concept before?{" "}
+        <Link href={`${landing.path}?step=return`} className="font-semibold text-[#D7F53A] underline">
+          Open it
+        </Link>
+      </p>
+    </>
   );
 }

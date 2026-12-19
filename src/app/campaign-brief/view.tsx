@@ -318,87 +318,7 @@ async function Entry({ error, params, landing }: { landing: LandingView; error: 
             {landing.pageId ? <Headline headline={content.headline} accent={content.headlineAccent} /> : <Headline headline="Build your influencer" accent="campaign" />}
           </h1>
           <p className="text-xl text-white/90 sm:text-2xl">{landing.pageId ? content.subheading : "Turn your goals into a brief you can review and share."}</p>
-          <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
-            {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
-              <input key={key} type="hidden" name={key} value={one(params, key)} />
-            ))}
-            <ErrorNote message={error} />
-            <label className={label}>
-              Website or social handle
-              <span className="relative block">
-                <svg className="absolute left-3.5 top-1/2 mt-[3px] -translate-y-1/2 text-[#4B6B69]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-                  <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
-                </svg>
-                <input name="website" required placeholder="e.g. yourbrand.com or @yourbrand" className={`${field} pl-11`} />
-              </span>
-            </label>
-            <label className={label}>
-              Industry
-              <select name="specialty" required defaultValue={startValue(params, landing, "specialty")} className={field}>
-                <option value="" disabled>
-                  Select your industry
-                </option>
-                {SPECIALTY_TAXONOMY.map((row) => (
-                  <option key={row.slug} value={row.slug}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={label}>
-                Business location
-                <CountrySelect name="country" valueKind="code" required placeholder="Select location" defaultValue={startValue(params, landing, "country")} className={field} />
-              </label>
-              <label className={label}>
-                City (optional)
-                <input name="city" placeholder="e.g. Mombasa" defaultValue={startValue(params, landing, "city")} className={field} />
-              </label>
-            </div>
-            <label className={label}>
-              Campaign goal
-              <select name="goal" required defaultValue="" className={field}>
-                <option value="" disabled>
-                  Select a campaign goal
-                </option>
-                {CAMPAIGN_GOALS.map(([value, text]) => (
-                  <option key={value} value={value}>
-                    {text}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={label}>
-                Budget range (optional)
-                <select name="budget" defaultValue="" className={field}>
-                  {BUDGET_RANGES.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {value ? `${text} per influencer` : "Select budget range"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={label}>
-                Timing (optional)
-                <select name="timing" defaultValue="" className={field}>
-                  {TIMINGS.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {value ? text : "Select timing"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <button type="submit" className={`w-full text-xl ${AMBER} !py-4`}>
-              {content.ctaLabel}
-            </button>
-          </form>
-          <p className="text-center">
-            <Link href={`${landing.path}?step=return`} className="font-semibold text-white underline underline-offset-4">
-              Open a saved brief
-            </Link>
-          </p>
+          <BriefEntryForm landing={landing} params={params} error={error} ctaLabel={content.ctaLabel} />
         </div>
         <div className="relative space-y-4">
           <div className="relative aspect-[712/420] w-full overflow-hidden rounded-3xl shadow-2xl shadow-black/30">
@@ -965,3 +885,94 @@ export async function CampaignBriefView({ searchParams, landing }: { searchParam
   return <FitView landing={landing} draft={draft} params={params} />;
 }
 
+/**
+ * The page's sign-up form and its "open a saved one" link. Used by this page's form step and by the sign-up
+ * form section of landing pages made in Marketing > Landing pages.
+ */
+export async function BriefEntryForm({ landing, params, error, ctaLabel }: { landing: LandingView; params: Params; error: string; ctaLabel: string }) {
+  return (
+    <>
+      <form action={actionBuildBrief} className="space-y-4 rounded-3xl bg-[#E3F5F1] p-6 shadow-2xl shadow-black/25">
+        {["utm_source", "utm_campaign", "utm_medium"].map((key) => (
+          <input key={key} type="hidden" name={key} value={one(params, key)} />
+        ))}
+        <ErrorNote message={error} />
+        <label className={label}>
+          Website or social handle
+          <span className="relative block">
+            <svg className="absolute left-3.5 top-1/2 mt-[3px] -translate-y-1/2 text-[#4B6B69]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+            </svg>
+            <input name="website" required placeholder="e.g. yourbrand.com or @yourbrand" className={`${field} pl-11`} />
+          </span>
+        </label>
+        <label className={label}>
+          Industry
+          <select name="specialty" required defaultValue={startValue(params, landing, "specialty")} className={field}>
+            <option value="" disabled>
+              Select your industry
+            </option>
+            {SPECIALTY_TAXONOMY.map((row) => (
+              <option key={row.slug} value={row.slug}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={label}>
+            Business location
+            <CountrySelect name="country" valueKind="code" required placeholder="Select location" defaultValue={startValue(params, landing, "country")} className={field} />
+          </label>
+          <label className={label}>
+            City (optional)
+            <input name="city" placeholder="e.g. Mombasa" defaultValue={startValue(params, landing, "city")} className={field} />
+          </label>
+        </div>
+        <label className={label}>
+          Campaign goal
+          <select name="goal" required defaultValue="" className={field}>
+            <option value="" disabled>
+              Select a campaign goal
+            </option>
+            {CAMPAIGN_GOALS.map(([value, text]) => (
+              <option key={value} value={value}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={label}>
+            Budget range (optional)
+            <select name="budget" defaultValue="" className={field}>
+              {BUDGET_RANGES.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {value ? `${text} per influencer` : "Select budget range"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Timing (optional)
+            <select name="timing" defaultValue="" className={field}>
+              {TIMINGS.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {value ? text : "Select timing"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button type="submit" className={`w-full text-xl ${AMBER} !py-4`}>
+          {ctaLabel}
+        </button>
+      </form>
+      <p className="text-center">
+        <Link href={`${landing.path}?step=return`} className="font-semibold text-white underline underline-offset-4">
+          Open a saved brief
+        </Link>
+      </p>
+    </>
+  );
+}

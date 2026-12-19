@@ -4035,6 +4035,11 @@ model MarketingLandingPage {
   audience    String    @default("")
   /// Editor fields the AI wrote and nobody has changed since, shown with an "AI" mark.
   aiFields    Json      @default("[]")
+  /// The page's own sections, in order (src/lib/marketing/sections.ts). A page with sections is drawn from
+  /// them alone; `type` then only names the sign-up form it carries. Empty: the older page built on its type.
+  sections    Json      @default("[]")
+  /// Colour theme key of a page with sections (src/lib/marketing/sections.ts THEMES).
+  theme       String    @default("")
   createdBy   String    @default("")
   updatedBy   String    @default("")
   publishedAt DateTime?

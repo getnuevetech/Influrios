@@ -5,7 +5,11 @@ import { GetYourCardView } from "@/app/get-your-card/view";
 import { CollabIdeasView } from "@/app/collab-ideas/view";
 import { CampaignBriefView } from "@/app/campaign-brief/view";
 import { GlobalCollabView } from "@/app/global-collab/view";
+import { LandingSections } from "@/components/marketing/landing-sections";
 import { TrafficBeacon } from "@/components/marketing/traffic-beacon";
+import { getIntakeSettings } from "@/lib/marketing/settings";
+import { themeFor, visibleSections, type LandingSection } from "@/lib/marketing/sections";
+import { FormFocus } from "./form-focus";
 import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import type { LandingPageKey } from "@/lib/marketing/content";
 import { landingPageBySlug, viewFor, type LandingPageRow } from "@/lib/marketing/landing-pages";
@@ -43,15 +47,38 @@ function one(params: Params, key: string) {
   return (Array.isArray(value) ? value[0] : value) ?? "";
 }
 
+/**
+ * A page with its own sections draws them for the landing itself, its form step (?step=form, a form error or
+ * values passed in); results, codes and sign-in steps (?r=, ?d=, ?member=, other steps) are the funnel's own
+ * screens, as on the built-in page.
+ */
+function showsSections(page: LandingPageRow, params: Params) {
+  if (!page.sections.length) return false;
+  if (one(params, "r") || one(params, "d") || one(params, "member")) return false;
+  const step = one(params, "step");
+  return !step || step === "form";
+}
+
+/** Whether the visitor came for the form, so the page opens at it. */
+function wantsForm(params: Params) {
+  return Boolean(one(params, "step") || one(params, "error"));
+}
+
+function heroOf(sections: LandingSection[]) {
+  return visibleSections(sections).find((section) => section.kind === "hero") ?? visibleSections(sections)[0];
+}
+
 export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Params> }): Promise<Metadata> {
   const loaded = await load((await params).slug);
   if (!loaded) return {};
   const { page, preview } = loaded;
   const query = await searchParams;
   const intro = page.content.intro;
+  const hero = page.sections.length ? heroOf(page.sections) : undefined;
+  const headline = hero ? [hero.title, hero.accent] : [intro.headline, intro.headlineAccent];
   const base = {
-    title: page.seoTitle || `${[intro.headline, intro.headlineAccent].filter(Boolean).join(" ")} · Influrios`,
-    description: page.seoDescription || intro.subheading,
+    title: page.seoTitle || `${headline.filter(Boolean).join(" ")} · Influrios`,
+    description: page.seoDescription || (hero ? hero.line.slice(0, 160) : intro.subheading),
   };
   // Previews, results and sign-in steps are private to the visitor.
   return preview || one(query, "r") || one(query, "step") ? { ...base, robots: { index: false, follow: false } } : base;
@@ -62,17 +89,35 @@ export default async function AdminLandingPage({ params, searchParams }: { param
   if (!loaded) notFound();
   const { page, preview } = loaded;
   const View = VIEWS[page.type];
+  const query = await searchParams;
   // The editor's preview frame (?admin_preview=1) is not a visit.
-  const framed = Boolean(one(await searchParams, "admin_preview"));
+  const framed = Boolean(one(query, "admin_preview"));
+  if (showsSections(page, query)) {
+    // The page's sign-up form belongs to its funnel, which has its own switch in Marketing settings.
+    const settings = await getIntakeSettings();
+    if (!settings[landingType(page.type)!.switchKey]) notFound();
+    return (
+      <>
+        {preview ? <PreviewNote status={page.status} /> : null}
+        <LandingSections sections={page.sections} theme={themeFor(page.theme)} landing={viewFor(page)} params={query} error={one(query, "error").slice(0, 300)} />
+        {wantsForm(query) ? <FormFocus /> : null}
+        {preview || framed ? null : <TrafficBeacon page={landingType(page.type)!.funnel} landing={page.id} />}
+      </>
+    );
+  }
   return (
     <>
-      {preview ? (
-        <p className="bg-[#FEF3C7] px-4 py-2 text-center text-sm font-semibold text-[#92400E]" role="status">
-          Preview: this page is {page.status === "draft" ? "a draft" : "turned off"}. Only admins can open it.
-        </p>
-      ) : null}
+      {preview ? <PreviewNote status={page.status} /> : null}
       <View searchParams={searchParams} landing={viewFor(page)} />
       {preview || framed ? null : <TrafficBeacon page={landingType(page.type)!.funnel} landing={page.id} />}
     </>
+  );
+}
+
+function PreviewNote({ status }: { status: LandingPageRow["status"] }) {
+  return (
+    <p className="bg-[#FEF3C7] px-4 py-2 text-center text-sm font-semibold text-[#92400E]" role="status">
+      Preview: this page is {status === "draft" ? "a draft" : "turned off"}. Only admins can open it.
+    </p>
   );
 }
