@@ -11,7 +11,7 @@ const field = "mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm tex
  * features, guest limits on Guest gates, application expiry on the Opportunity board. Shown to admins with
  * Collaboration finance access; each save is a numbered version in the audit log.
  */
-export async function CollabRulesForm({ part }: { part: "dual" | "mentorship" | "guest" | "expire" }) {
+export async function CollabRulesForm({ part, saved = false }: { part: "dual" | "mentorship" | "guest" | "expire"; saved?: boolean }) {
   const session = await getAdminSession();
   if (!session || !canAccessModule(session, "collab_finance")) return null;
   const canManage = hasPermission(session, "collab_finance.manage");
@@ -26,6 +26,7 @@ export async function CollabRulesForm({ part }: { part: "dual" | "mentorship" | 
   return (
     <section id="collab-rules" className="rounded-2xl border border-[#E4EBFF] bg-white p-5">
       <h2 className="font-display text-lg font-bold text-indigo">{titles[part]}</h2>
+      {saved ? <p className="mt-1 text-sm font-semibold text-emerald-700">Saved.</p> : null}
       <form action={actionSaveCollabRules} className="mt-3 grid gap-4 sm:grid-cols-2">
         <input type="hidden" name="part" value={part} />
         {part === "dual" ? (

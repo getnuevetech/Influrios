@@ -73,3 +73,13 @@ describe("Managed matching absorbs Intelligence", () => {
     assert.equal(read("src/app/admin/layout.tsx").includes('href: "/admin/intelligence"'), false);
   });
 });
+
+describe("Trust & Disputes tabs", () => {
+  it("Open, Resolved, Attribution claims, Settings with paging; no file clean-up on page load", () => {
+    const page = read("src/app/admin/trust/page.tsx");
+    for (const id of ["open", "resolved", "claims", "settings"]) assert.match(page, new RegExp(`id: "${id}"`));
+    assert.match(page, /PAGE_SIZE = 20/);
+    assert.equal(page.includes("purgeLegacyDemoJsonFiles"), false);
+    assert.match(read("src/lib/jobs.ts"), /purgeLegacyDemoJsonFiles\(\)/);
+  });
+});

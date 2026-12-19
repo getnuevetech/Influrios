@@ -39,7 +39,7 @@ export async function actionSaveCollabRules(formData: FormData) {
     // A change to the dual-approval money threshold is high-risk and needs the password.
     if (dualApprovalThresholdCents !== current.dualApprovalThresholdCents) {
       const stepUp = await requireCollabFinanceHighRisk(session, String(formData.get("stepUpPassword") ?? ""));
-      if (!stepUp.ok) redirect(`${back}?error=${encodeURIComponent(stepUp.error)}${anchor}`);
+      if (!stepUp.ok) redirect(`${back}?${part === "dual" ? "tab=settings&" : ""}error=${encodeURIComponent(stepUp.error)}${anchor}`);
     }
     await saveCollabControlPlane({ actor: session.email, dualApprovalThresholdCents });
   } else if (part === "mentorship") {

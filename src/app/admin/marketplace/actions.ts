@@ -272,11 +272,11 @@ export async function actionSaveDisputeReasons(formData: FormData) {
     await saveDisputeReasons(rows);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save dispute reasons.";
-    redirect(`/admin/trust?mktError=${encodeURIComponent(message)}`);
+    redirect(`/admin/trust?tab=settings&mktError=${encodeURIComponent(message)}`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/trust");
-  redirect("/admin/trust?mktSaved=reasons");
+  redirect("/admin/trust?tab=settings&mktSaved=reasons");
 }
 
 export async function actionSaveAttributionPolicy(formData: FormData) {
@@ -328,10 +328,10 @@ export async function actionFileAttributionClaim(formData: FormData) {
     filedBy: "admin",
   });
   if (!result.ok) {
-    redirect(`/admin/trust?mktError=${encodeURIComponent(result.error)}`);
+    redirect(`/admin/trust?tab=claims&mktError=${encodeURIComponent(result.error)}`);
   }
   revalidatePath("/admin/marketplace");
-  redirect("/admin/trust?mktSaved=attribution_claim");
+  redirect("/admin/trust?tab=claims&mktSaved=attribution_claim");
 }
 
 export async function actionResolveAttributionClaim(formData: FormData) {
@@ -344,11 +344,11 @@ export async function actionResolveAttributionClaim(formData: FormData) {
     actor: "admin",
   });
   if (!result.ok) {
-    redirect(`/admin/trust?mktError=${encodeURIComponent(result.error)}`);
+    redirect(`/admin/trust?tab=claims&mktError=${encodeURIComponent(result.error)}`);
   }
   revalidatePath("/admin/marketplace");
   revalidatePath("/payments");
-  redirect("/admin/trust?mktSaved=attribution_resolved");
+  redirect("/admin/trust?tab=claims&mktSaved=attribution_resolved");
 }
 
 export async function actionEnqueueAutoApproval() {

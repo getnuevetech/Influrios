@@ -198,7 +198,7 @@ export default async function AdminMarketplaceListingsPage({ searchParams }: Pro
         ))}
 
       </section>
-      <CollabRulesForm part="expire" />
+      <CollabRulesForm part="expire" saved={params.saved === "collab_rules"} />
     </div>
   );
 }

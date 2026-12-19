@@ -95,7 +95,7 @@ export default async function GuestPolicyPage({
         </button>
       </form>
       <div className="mt-6">
-        <CollabRulesForm part="guest" />
+        <CollabRulesForm part="guest" saved={params.saved === "collab_rules"} />
       </div>
     </div>
   );
