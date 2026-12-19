@@ -23,7 +23,7 @@ const TONES = [
 export default async function AdminStatsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string; restored?: string }>;
+  searchParams: Promise<{ saved?: string }>;
 }) {
   const session = await requireAdminPage("site_stats");
   const canEdit = hasPermission(session, "site_stats.edit");
@@ -38,13 +38,10 @@ export default async function AdminStatsPage({
       </Link>
       <h1 className="mt-2 font-display text-2xl font-bold text-indigo">Site stats</h1>
       <p className="mt-2 text-sm text-muted">
-        Public footer counters require a source and as-of date. Unverified or stale rows stay
-        hidden — placeholder 50K+/12K+ values are never shown as factual scale.
+        Public footer counters need a source and an as-of date. Unverified or stale rows stay hidden. The counters show
+        on the homepage only while the Statistics section is on in Homepage → Section order &amp; publish.
       </p>
       {params.saved ? <p className="mt-4 text-sm font-semibold text-emerald-700">Saved.</p> : null}
-      {params.restored ? (
-        <p className="mt-4 text-sm font-semibold text-emerald-700">Template stats restored (disabled until verified).</p>
-      ) : null}
       <form action={actionSaveFooterStats} className="mt-6 space-y-4">
         <label className="block text-sm font-semibold text-indigo">
           Script line

@@ -6,8 +6,6 @@ import { requireAdminSession } from "@/lib/admin-auth";
 import {
   DEFAULT_FOOTER_TAGLINE,
   DEFAULT_SITE_CONFIG,
-  footerStatCreateData,
-  DEFAULT_FOOTER_STATS,
   invalidateSiteConfigCache,
   isVerifiedFooterStat,
   statKeyFromLabel,
@@ -134,25 +132,6 @@ export async function actionSaveFooterStats(formData: FormData) {
   redirect("/admin/stats?saved=1");
 }
 
-export async function actionRestoreFooterStats() {
-  await requireAdminSession("site_stats.edit");
-  await prisma.$transaction(async (tx) => {
-    await tx.footerStat.deleteMany();
-    await tx.footerStat.createMany({
-      data: DEFAULT_FOOTER_STATS.map((stat) => footerStatCreateData(stat)),
-    });
-    await tx.siteConfig.upsert({
-      where: { id: "default" },
-      create: {
-        id: "default",
-        ...DEFAULT_SITE_CONFIG,
-      },
-      update: { footerTagline: DEFAULT_FOOTER_TAGLINE },
-    });
-  });
-  invalidateSiteConfigCache();
-  redirect("/admin/stats?restored=1");
-}
 
 /**
  * Fill the four footer counters with real numbers from the database (Admin review S1).

@@ -636,13 +636,15 @@ describe("saved tax rule identity", () => {
     assert.match(client, /actionSaveCountryTaxRules/);
     assert.match(client, /Delete country tax/);
     assert.match(client, /canEdit \? <button/);
-    const actionBody = sourceOf(action, "export async function actionDeleteTaxRule");
+    // Rules are removed only through the country row save, after the tax.edit check.
+    const actionBody = sourceOf(action, "export async function actionSaveCountryTaxRules");
     assert.match(actionBody, /hasPermission\(session, "tax\.edit"\)/);
     assert.ok(actionBody.indexOf("tax.edit") < actionBody.indexOf("deleteTaxRule"));
     assert.equal(actionBody.includes("entitlementPlan"), false);
     assert.equal(actionBody.includes("collaborationFeeRule"), false);
     assert.equal(actionBody.includes("milestoneSettlement"), false);
-    assert.match(actionBody, /deleteTaxRule\(policyId\)/);
+    assert.match(actionBody, /deleteTaxRule\(id\)/);
+    assert.equal(action.includes("export async function actionDeleteTaxRule"), false);
     const storeBody = sourceOf(store, "export async function deleteTaxRule");
     assert.match(storeBody, /taxPolicyVersion\.update/);
     assert.match(storeBody, /where: \{ id: policyId \}/);

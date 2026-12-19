@@ -279,10 +279,7 @@ export async function ReviewLimitsSection({ session, params }: SectionProps) {
       <h2 className="font-display text-lg font-bold text-indigo">Review and limits</h2>
       <p className="mt-1 text-sm text-indigo">
         Default review window: <strong>{config.reviewWindowHours} hours</strong>.{" "}
-        <Link href="/admin/payment-settings?section=routes" className="font-semibold text-violet hover:underline">
-          Change it on Payment settings → Process clocks
-        </Link>
-        . It is the same for every country.
+Change it under Process clocks below. It is the same for every country.
       </p>
       <details className="mt-1 text-xs text-muted">
         <summary className="cursor-pointer font-semibold text-indigo">How these limits work</summary>
@@ -856,7 +853,7 @@ export async function AttributionClaimsSection({ session, params }: SectionProps
 }
 
 /** One on/off product switch that now sits on the page it controls (monthly report, collaboration hubs). */
-export async function DealSwitchForm({ name, label, help, back, canManage }: { name: "financial_reports" | "collab_os_v1"; label: string; help: string; back: string; canManage: boolean }) {
+export async function DealSwitchForm({ name, label, help, back, canManage }: { name: "financial_reports" | "collab_os_v1" | "journey_funding"; label: string; help: string; back: string; canManage: boolean }) {
   const on = await productSwitch(name);
   return (
     <form action={actionSetDealSwitch} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4 text-sm">

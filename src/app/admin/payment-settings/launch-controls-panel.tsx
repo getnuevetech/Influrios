@@ -6,13 +6,12 @@ import { getLaunchGate } from "@/lib/launch-gate";
 import { loadProcessTimings } from "@/lib/process-timing";
 import { stripeBillingMode } from "@/lib/stripe-admin";
 
-/** Launch approvals, test deals, process clocks and funding paths: folded under the country routes. */
+/** Launch approvals and the test deal: folded under the country routes. */
 export async function LaunchControlsPanel() {
   const session = await requireAnyAdminModule(["gateways", "collab_finance", "marketplace"]);
   const canApprove = hasPermission(session, "marketplace.manage");
   const launchGate = await getLaunchGate().catch(() => null);
   const stripeMode = await stripeBillingMode().catch(() => "rejected" as const);
-  const timing = await loadProcessTimings().catch(() => null);
   const approvals = [
     launchGate?.feeSchedulesApproved,
     launchGate?.taxTreatmentApproved,
@@ -87,9 +86,21 @@ export async function LaunchControlsPanel() {
             </form>
           ) : null}
       </AdminCollapse>
+    </div>
+  );
+}
+
+/** Process clocks and the extra funding paths: part of the deal rules, the same in every country. */
+export async function DealClocksPanel() {
+  const session = await requireAnyAdminModule(["gateways", "collab_finance", "marketplace"]);
+  const canApprove = hasPermission(session, "marketplace.manage");
+  const launchGate = await getLaunchGate().catch(() => null);
+  const timing = await loadProcessTimings().catch(() => null);
+  return (
+    <div className="space-y-3">
       <AdminCollapse title="Process clocks" subtitle="Review windows, quote life, retries and reminders">
           <p className="mt-1 text-sm text-muted">
-            These clocks start at the previous fixed values. A review window is copied onto a milestone when it is funded, and a quote expiry is copied when the deal is signed. The other clocks are read each time the job runs. The review window here is the same for every country. Attribution days are on Deal rules. Login lockout, webhook signature age, and mail timeouts stay fixed.
+            These clocks start at the previous fixed values. A review window is copied onto a milestone when it is funded, and a quote expiry is copied when the deal is signed. The other clocks are read each time the job runs. The review window here is the same for every country. Attribution days are on Managed matching. Login lockout, webhook signature age, and mail timeouts stay fixed.
           </p>
           {canApprove && timing ? (
             <form action={actionSaveProcessTimings} className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -118,7 +129,7 @@ export async function LaunchControlsPanel() {
               <label className="flex gap-2"><input type="checkbox" name="teamFundingEnabled" defaultChecked={launchGate?.teamFundingEnabled} /> Team funding</label>
               <label className="flex gap-2"><input type="checkbox" name="allInBudgetEntryEnabled" defaultChecked={launchGate?.allInBudgetEntryEnabled} /> All-in budget entry</label>
               <p className="text-xs text-muted">
-                Automatic milestone approval is on Payment settings → Deal rules. Payout approval and the provider send live on Money operations → Releases. Saving this form leaves those switches as they are.
+                Automatic milestone approval is under Review and limits above. Payout approval and the provider send live on Money operations → Releases. Saving this form leaves those switches as they are.
               </p>
               <input name="reason" required minLength={8} placeholder="Reason for this change" className="rounded-lg border px-3 py-2" aria-label="Reason for this change" />
               <button className="w-fit rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">Save funding paths</button>

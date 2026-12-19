@@ -88,13 +88,6 @@ export async function actionSaveConnect(formData: FormData) {
   redirect("/admin/payment-settings?section=providers&saved=connect");
 }
 
-export async function actionAssignCountryGateway(formData: FormData) {
-  await requireAdminAction("gateways.edit");
-  void formData;
-  redirect(
-    `/admin/payment-settings?section=routes&error=${encodeURIComponent("The payout gateway for a country is edited on Country routes.")}`,
-  );
-}
 
 export async function actionSetDefaultBackupGateway(formData: FormData) {
   await requireAdminAction("gateways.edit");

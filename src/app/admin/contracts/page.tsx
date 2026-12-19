@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { actionSaveContractTemplate } from "@/app/admin/contracts/actions";
+import { actionSaveContractTemplate, actionSetContractAiSwitch } from "@/app/admin/contracts/actions";
+import { productSwitch } from "@/lib/product-switches";
 import { repairSignedAgreements } from "@/lib/signed-funding-apply";
 import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { requireAnyAdminModule } from "@/app/admin/guard";
@@ -65,9 +66,12 @@ async function TemplatesTab({
   await repairSignedAgreements().catch(() => 0);
   const canEdit = hasPermission(session, "contracts.templates");
   const template = await ensureContractTemplate().catch(() => null);
+  const aiOn = await productSwitch("contract_ai_tailor").catch(() => false);
   return (
     <>
-      {params.saved ? <p className="mt-3 text-sm font-semibold text-emerald-700">Template saved.</p> : null}
+      {params.saved ? (
+        <p className="mt-3 text-sm font-semibold text-emerald-700">{params.saved === "ai-switch" ? "AI suggestions switch saved." : "Template saved."}</p>
+      ) : null}
       {params.error ? <p className="mt-3 text-sm font-semibold text-amber-800">{params.error}</p> : null}
       <section className="mt-8">
         <h2 className="font-display text-xl font-bold text-indigo">Agreement template</h2>
@@ -96,6 +100,21 @@ async function TemplatesTab({
           )}
         </form>
       </section>
+      <form action={actionSetContractAiSwitch} className="mt-8 flex flex-wrap items-center gap-3 rounded-2xl border border-[#E4EBFF] bg-white p-4 text-sm">
+        <label className="flex items-center gap-2 font-semibold text-indigo">
+          <input type="checkbox" name="on" defaultChecked={aiOn} disabled={!canEdit} className="accent-violet" />
+          AI wording suggestions on contract drafts
+        </label>
+        <span className="text-xs text-muted">
+          Adds Tailor this draft and Save as workspace template. Suggestions never sign or send anything; the
+          member chooses whether to accept each one.
+        </span>
+        {canEdit ? (
+          <button type="submit" className="btn-secondary !py-1.5 text-xs">
+            Save
+          </button>
+        ) : null}
+      </form>
       {canAccessModule(session, "marketplace") ? (
         <div className="mt-8 space-y-4">
           <DealSettingsNotice params={dealParams} />

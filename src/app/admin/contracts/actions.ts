@@ -6,6 +6,20 @@ import { requireAdminAction } from "@/app/admin/guard";
 import { getAdminSession, hasPermission } from "@/lib/admin-auth";
 import { deleteContractDocumentAsSuperAdmin, saveContractTemplate } from "@/lib/contract-document";
 import { voidContractDocument } from "@/lib/signed-funding-apply";
+import { prisma } from "@/lib/db";
+import { setProductSwitch } from "@/lib/product-switches";
+
+/** AI wording suggestions on contract drafts (Tailor this draft). Off by default; nothing signs on its own. */
+export async function actionSetContractAiSwitch(formData: FormData) {
+  const session = await requireAdminAction("contracts.templates");
+  const on = formData.get("on") === "on";
+  await setProductSwitch("contract_ai_tailor", on);
+  await prisma.auditLog
+    .create({ data: { actor: session.email, action: "product_switch.set", objectType: "ProductSwitch", objectId: "contract_ai_tailor", after: { on } } })
+    .catch(() => undefined);
+  revalidatePath("/admin/contracts");
+  redirect("/admin/contracts?saved=ai-switch");
+}
 
 export async function actionSaveContractTemplate(formData: FormData) {
   await requireAdminAction("contracts.templates");
