@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { MAX_INTRO_LINES, MAX_INTRO_STEPS, MAX_SLIDES, INTRO_FIELDS, normalizeContent, type LandingContent, type LandingPageKey } from "@/lib/marketing/content";
 import type { LandingPageRow } from "@/lib/marketing/landing-pages";
 import { landingType, type LandingPresets } from "@/lib/marketing/landing-types";
+import { placeSectionPhoto, SECTION_TARGET } from "@/lib/marketing/sections-ai";
 import { SPECIALTY_TAXONOMY } from "@/lib/seed-data";
 
 export const LANDING_SECTIONS = ["intro", "form", "examples", "search"] as const;
@@ -449,6 +450,19 @@ export async function makeLandingImage(imageId: string, options?: Parameters<typ
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`landing-page:${image.pageId}`}))`;
     const row = await tx.marketingLandingPage.findUnique({ where: { id: image.pageId } });
     if (!row || !landingType(row.type)) return;
+    if (image.target.startsWith(SECTION_TARGET)) {
+      // A photo for a section: put it in the published sections and in any unpublished changes that hold the section.
+      const sectionId = image.target.slice(SECTION_TARGET.length);
+      const live = placeSectionPhoto(row.sections, sectionId, image.slot, path);
+      const draft = row.draftSections === null ? null : placeSectionPhoto(row.draftSections, sectionId, image.slot, path);
+      if (live || draft) {
+        await tx.marketingLandingPage.update({
+          where: { id: row.id },
+          data: { ...(live ? { sections: JSON.parse(JSON.stringify(live)) } : {}), ...(draft ? { draftSections: JSON.parse(JSON.stringify(draft)) } : {}) },
+        });
+      }
+      return;
+    }
     const content = normalizeContent(row.type as LandingPageKey, row.content);
     if (image.target === "slide" && content.slides[image.slot]) content.slides[image.slot].image = path;
     if (image.target === "example" && content.intro.examples[image.slot]) content.intro.examples[image.slot].image = path;

@@ -12,7 +12,7 @@ const label = "block text-sm font-semibold text-indigo";
  * The editor of a landing page that has its own sections: the section builder, publishing a live page's
  * changes, and the page's settings (name, address, search engine words, sign-up form and its starting choices).
  */
-export function SectionsArea({ page, canEdit }: { page: LandingPageRow; canEdit: boolean }) {
+export function SectionsArea({ page, canEdit, photosSince }: { page: LandingPageRow; canEdit: boolean; photosSince: string }) {
   const live = page.status === "live";
   const pending = live && page.draftSections !== null;
   return (
@@ -44,6 +44,8 @@ export function SectionsArea({ page, canEdit }: { page: LandingPageRow; canEdit:
         initialTheme={pending && page.draftTheme ? page.draftTheme : page.theme}
         hasDraft={pending}
         canEdit={canEdit}
+        audience={page.audience}
+        photosSince={photosSince}
       />
       <details className="card-surface p-5" open={false}>
         <summary className="cursor-pointer font-semibold text-indigo">Page settings: name, address, search engines, sign-up form</summary>

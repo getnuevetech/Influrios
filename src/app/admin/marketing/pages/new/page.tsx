@@ -21,7 +21,7 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
   const canEdit = hasPermission(session, "marketing.edit");
   const params = await searchParams;
   const picked = params.type && isLandingPageType(params.type) ? params.type : "collab";
-  const guide = params.guide === "blank" || (params.guide && isLandingPageType(params.guide)) ? params.guide : picked;
+  const guide = params.guide === "blank" || params.guide === "ai" || (params.guide && isLandingPageType(params.guide)) ? params.guide : picked;
   const thumbs = await Promise.all(LANDING_TYPES.map(async (type) => (await getLandingContent(type.key)).slides[0]?.image ?? ""));
   const host = appOrigin().replace(/^https?:\/\//, "");
   return (
@@ -64,6 +64,14 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
                 </span>
               </label>
             ))}
+            <label className={tile}>
+              <input type="radio" name="guide" value="ai" defaultChecked={guide === "ai"} className="sr-only" />
+              <span className="flex h-32 items-center justify-center bg-[linear-gradient(135deg,#6D28D9,#0E1440)] font-display text-2xl font-bold text-white">✦ AI</span>
+              <span className="block p-3">
+                <span className="block font-semibold text-indigo">Let the AI design it</span>
+                <span className="block text-xs text-muted">The AI picks the sections, designs, colours, words and photos for the people you describe below.</span>
+              </span>
+            </label>
           </div>
           <div className="card-surface grid gap-4 p-5 md:grid-cols-2">
             <label className={label}>
@@ -105,10 +113,10 @@ export default async function NewLandingPage({ searchParams }: { searchParams: P
             <label className="flex items-start gap-2 rounded-xl bg-[#F3E8FF] px-3 py-2 text-sm text-indigo md:col-span-2">
               <input type="checkbox" name="ai" defaultChecked className="mt-1" />
               <span>
-                <span className="font-semibold">Draft the words with AI</span>
+                <span className="font-semibold">Draft the words and photos with AI</span>
                 <span className="block text-xs text-muted">
-                  When the page starts like its own form&apos;s built-in page, the AI writes its words for the people above. Each section stays yours to
-                  change.
+                  For a page that starts like a built-in page, the AI rewrites every section for the people above and makes new photos in the background.
+                  Each section stays yours to change.
                 </span>
               </span>
             </label>

@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireAdminAction } from "@/app/admin/guard";
-import { getLandingContent, isLandingPageKey, type LandingPageKey } from "@/lib/marketing/content";
+import { getLandingContent, isLandingPageKey } from "@/lib/marketing/content";
 import { GUIDE_THEME, type Guide } from "@/lib/marketing/sections";
 import { sectionsFromGuide } from "@/lib/marketing/sections-guide";
-import { draftLandingPage, fieldValues, isLandingSection, keepAiMarks, keepNewPhotos, LANDING_SECTIONS, photoTargets, queueLandingPhotos, type LandingSection } from "@/lib/marketing/landing-ai";
+import { draftLandingPage, fieldValues, isLandingSection, keepAiMarks, keepNewPhotos, photoTargets, queueLandingPhotos, type LandingSection } from "@/lib/marketing/landing-ai";
 import { contentFromForm } from "@/lib/marketing/landing-form";
 import {
   createLandingPage,
@@ -15,9 +15,10 @@ import {
   landingPageById,
   setLandingPageStatus,
   slugTaken,
+  saveSectionWork,
   updateLandingPage,
-  startOwnSections,
 } from "@/lib/marketing/landing-pages";
+import { draftSectionsWithAi, queueSectionPhotos } from "@/lib/marketing/sections-ai";
 import { cleanSlug, isLandingStatus, normalizePresets, slugProblem } from "@/lib/marketing/landing-types";
 
 const LIST = "/admin/marketing/pages";
@@ -53,32 +54,35 @@ async function checkSlug(slug: string, exceptId = "") {
  */
 export async function actionCreateLandingPage(formData: FormData) {
   const session = await requireAdminAction("marketing.edit");
-  // "guide": the starting layout (blank or a built-in page); "type": the sign-up form the page carries.
+  // "guide": the starting layout (blank, a built-in page, or "ai" to let the AI design it); "type": the sign-up form.
   const guide = text(formData, "guide", 20);
   const type = text(formData, "type", 20);
   const name = text(formData, "name", 80);
   const slug = cleanSlug(formData.get("slug"));
   const keep = { guide, type, name, slug, audience: text(formData, "audience", 600) };
   if (!isLandingPageKey(type)) go(`${LIST}/new`, { ...keep, error: "Pick the sign-up form for the page." });
-  if (guide !== "blank" && !isLandingPageKey(guide)) go(`${LIST}/new`, { ...keep, error: "Pick where the page starts from." });
+  if (guide !== "blank" && guide !== "ai" && !isLandingPageKey(guide)) go(`${LIST}/new`, { ...keep, error: "Pick where the page starts from." });
   if (!name) go(`${LIST}/new`, { ...keep, error: "Give the page a name." });
   const problem = await checkSlug(slug);
   if (problem) go(`${LIST}/new`, { ...keep, error: problem });
-  const content = await getLandingContent(type);
-  const sections = sectionsFromGuide(guide as Guide, guide === "blank" ? undefined : await getLandingContent(guide as LandingPageKey));
+  const start: Guide = guide === "ai" ? "blank" : (guide as Guide);
+  const sections = sectionsFromGuide(start, start === "blank" ? undefined : await getLandingContent(start));
   const id = await createLandingPage(
-    { type, name, slug, content, presets: presetsFrom(formData), audience: keep.audience, sections, theme: GUIDE_THEME[guide as Guide] },
+    { type, name, slug, content: await getLandingContent(type), presets: presetsFrom(formData), audience: keep.audience, sections, theme: GUIDE_THEME[start] },
     session.email,
   );
   revalidatePath(LIST);
-  // "Draft the words with AI" (a page that starts like its own form's built-in page): the words are drafted
-  // and laid into the page's sections.
-  if (formData.get("ai") !== "on" || guide !== type) go(`${LIST}/${id}`, { created: "1" });
+  // "Let the AI design it" designs the whole page; "Draft the words with AI" rewrites the starting layout's words.
+  const useAi = guide === "ai" || (formData.get("ai") === "on" && guide !== "blank");
+  if (!useAi) go(`${LIST}/${id}`, { created: "1" });
   const page = await landingPageById(id);
-  const drafted = page ? await draftLandingPage(page, { sections: [...LANDING_SECTIONS], photos: false }, session.email) : null;
-  const after = drafted?.ok ? await landingPageById(id) : null;
-  if (after) await startOwnSections(id, sectionsFromGuide(type, after.content), GUIDE_THEME[type], session.email);
-  go(`${LIST}/${id}`, drafted?.ok ? { created: "1", ai: "1" } : { created: "1", error: drafted?.message ?? "Could not draft the page." });
+  if (!page) go(LIST, { error: "That page no longer exists." });
+  const drafted = await draftSectionsWithAi(page, { mode: guide === "ai" ? "design" : "rewrite", sections });
+  if (!drafted.ok) go(`${LIST}/${id}`, { created: "1", error: drafted.message });
+  await saveSectionWork(id, { sections: drafted.value.sections, theme: drafted.value.theme ?? GUIDE_THEME[start] }, session.email);
+  const photos = drafted.value.scenes.length ? await queueSectionPhotos(page, drafted.value.scenes, session.email) : 0;
+  if (photos) runPhotoJobs();
+  go(`${LIST}/${id}`, { created: "1", ai: "1" });
 }
 
 /** Makes queued AI photos right after the response, as Campaign Pages does; the sweep picks up any left. */

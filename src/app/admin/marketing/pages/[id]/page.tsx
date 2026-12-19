@@ -4,6 +4,7 @@ import { requireAdminPage } from "@/app/admin/guard";
 import { LandingContentFields } from "@/app/admin/marketing/pages/content-fields";
 import { actionUseOwnSections } from "@/app/admin/marketing/pages/section-actions";
 import { SectionsArea } from "./sections-area";
+import { sectionPhotosSince } from "@/lib/marketing/sections-ai";
 import {
   actionDeleteLandingPage,
   actionDraftLandingWithAi,
@@ -136,7 +137,7 @@ export default async function EditLandingPage({ params, searchParams }: { params
         </div>
       ) : null}
       {page.sections.length ? (
-        <SectionsArea page={page} canEdit={canEdit} />
+        <SectionsArea page={page} canEdit={canEdit} photosSince={await sectionPhotosSince(page.id)} />
       ) : (
         <>
           {canEdit ? (
