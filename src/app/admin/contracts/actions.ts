@@ -21,27 +21,28 @@ export async function actionDeleteContractDocument(formData: FormData) {
   const session = await getAdminSession();
   if (!session || !hasPermission(session, "contracts.delete")) {
     redirect(
-      "/admin/contracts?error=" +
+      "/admin/deals?status=awaiting&error=" +
         encodeURIComponent("Deleting a draft needs the “Delete unused drafts” feature on your access level."),
     );
   }
   if (formData.get("confirm") !== "on") {
-    redirect("/admin/contracts?error=" + encodeURIComponent("Confirm the deletion. Nothing was deleted."));
+    redirect("/admin/deals?status=awaiting&error=" + encodeURIComponent("Confirm the deletion. Nothing was deleted."));
   }
   const result = await deleteContractDocumentAsSuperAdmin(String(formData.get("id") ?? ""));
   if (!result.ok) {
-    redirect(`/admin/contracts?error=${encodeURIComponent(result.error)}`);
+    redirect(`/admin/deals?status=awaiting&error=${encodeURIComponent(result.error)}`);
   }
   revalidatePath("/admin/contracts");
   revalidatePath("/collaboration/contracts");
-  redirect("/admin/contracts?deleted=1");
+  revalidatePath("/admin/deals");
+  redirect("/admin/deals?status=awaiting&saved=draft_deleted");
 }
 
 export async function actionVoidContractDocument(formData: FormData) {
   const session = await getAdminSession();
   if (!session || !hasPermission(session, "contracts.void")) {
     redirect(
-      "/admin/contracts?error=" +
+      "/admin/deals?status=awaiting&error=" +
         encodeURIComponent("Voiding needs the “Void agreements” feature on your access level."),
     );
   }
@@ -51,8 +52,9 @@ export async function actionVoidContractDocument(formData: FormData) {
     actor: session.email,
     reason: String(formData.get("reason") ?? ""),
   });
-  if (!result.ok) redirect(`/admin/contracts?error=${encodeURIComponent(result.error)}`);
+  if (!result.ok) redirect(`/admin/deals?status=awaiting&error=${encodeURIComponent(result.error)}`);
   revalidatePath("/admin/contracts");
   revalidatePath(`/admin/deals/${id}`);
-  redirect("/admin/contracts?voided=1");
+  revalidatePath("/admin/deals");
+  redirect("/admin/deals?status=awaiting&saved=agreement_voided");
 }

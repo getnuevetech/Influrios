@@ -10,7 +10,7 @@ export async function DealRulesPanel({ session, params }: { session: AdminSessio
     <div className="mx-auto max-w-5xl space-y-6">
       <p className="max-w-3xl text-sm text-muted">
         Review window, revisions, limits, kill fee and automatic milestone approval, the same for every country. Saving
-        here never moves money a gateway is already holding. Releases and payouts are on Payouts &amp; releases.
+        here never moves money a gateway is already holding. Releases and payouts are on Money operations.
       </p>
       <DealSettingsNotice params={params} />
       <ReviewLimitsSection session={session} params={params} />

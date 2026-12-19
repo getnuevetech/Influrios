@@ -23,6 +23,7 @@ import { DealRulesPanel } from "@/app/admin/payment-settings/deal-rules-panel";
 import { DealSettingsNotice, DepositBandsSection, ExchangeRatesSection, ProviderSection, type DealSettingsParams } from "@/app/admin/marketplace/deal-settings";
 import { DealTypesPanel } from "@/app/admin/payment-settings/deal-types-panel";
 import { TaxCollectedPanel } from "@/app/admin/payment-settings/tax-collected-panel";
+import { StripeBillingPanel } from "@/app/admin/payment-settings/stripe-billing-panel";
 import { canAccessModule, getAdminSession, hasPermission } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
@@ -101,6 +102,7 @@ export default async function PaymentSettingsPage({
       {section === "providers" ? (
         <>
           <AdminGatewaysPanel searchParams={panelParams} />
+          <StripeBillingPanel session={session} params={params} />
           <FlowReadinessPanel />
           {canMarketplace ? (
             <div className="mx-auto max-w-5xl space-y-3">

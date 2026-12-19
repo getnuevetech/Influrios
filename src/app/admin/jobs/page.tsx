@@ -1,3 +1,4 @@
+import { CloseApplicationsNow } from "@/app/admin/collaboration-ops/collab-rules";
 import { RunDealChecksNow } from "@/app/admin/marketplace/deal-settings";
 import Link from "next/link";
 import { actionRetryJob } from "@/app/admin/jobs/actions";
@@ -61,6 +62,9 @@ export default async function AdminJobsPage({ searchParams }: Props) {
           <RunDealChecksNow />
         </div>
       ) : null}
+      <div className="mt-3">
+        <CloseApplicationsNow />
+      </div>
       {!jobs ? <p className="mt-4 text-sm text-amber-800">The job list is unavailable.</p> : null}
       {jobs && jobs.length === 0 ? <p className="mt-4 text-sm text-muted">No jobs yet.</p> : null}
       <h2 className="mt-8 font-display text-lg font-bold text-indigo">Recent jobs</h2>

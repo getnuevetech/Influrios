@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { actionCheckStripeSandbox, actionConfirmPlanCharge, actionPauseAnnualCode, actionSyncPlanPrices, actionSaveBillingSwitches } from "@/app/admin/billing/actions";
+import { actionConfirmPlanCharge } from "@/app/admin/billing/actions";
 import { SubscriptionsDialog } from "@/app/admin/subscriptions/dialog";
-import { IconCalendar, IconCheck, IconCopy, IconSearch, IconSettings, IconX } from "@/components/icons";
+import { IconCalendar, IconCheck, IconCopy, IconSearch, IconX } from "@/components/icons";
 import {
   CHECKOUT_STATUS_LABEL,
   filterCheckoutActivity,
@@ -12,14 +12,6 @@ import {
   type CheckoutDisplayStatus,
 } from "@/lib/admin-subscription-view";
 
-
-type CatalogRow = {
-  sku: string;
-  name: string;
-  audience: string;
-  priceLabel: string;
-  mapsTo: string;
-};
 
 type OverrideRow = {
   creatorSlug: string;
@@ -29,50 +21,23 @@ type OverrideRow = {
 };
 
 export function BillingActivity({
-  canEdit,
   canConfirmCharges = false,
-  canPauseCodes = false,
-  canSyncPrices = false,
-  stripeMode,
   gateways = [],
   portalOn,
-  paidMentoringOn,
-  prices,
-  annual = {},
-  unpricedAnnualCodes = [],
-  catalog,
   sessions,
   overrides,
-  webhookSecretSet,
-  stripeSecretSet,
-  lastWebhookAt,
 }: {
-  canEdit: boolean;
   /** Confirming a plan payment turns the plan on: billing.confirm_charges. */
   canConfirmCharges?: boolean;
-  /** Pausing an annual code is a discount code change: discounts.manage. */
-  canPauseCodes?: boolean;
-  /** Creating gateway prices follows Plans & features: plans.edit. */
-  canSyncPrices?: boolean;
-  stripeMode: "sandbox" | "live" | "demo" | "rejected";
   gateways?: { name: string; mode: string }[];
   portalOn: boolean;
-  paidMentoringOn: boolean;
-  prices: Record<string, string>;
-  annual?: Record<string, { amount: string; priceId: string }>;
-  unpricedAnnualCodes?: { id: string; code: string; planName: string }[];
-  catalog: CatalogRow[];
   sessions: CheckoutActivityRow[];
   overrides: OverrideRow[];
-  webhookSecretSet: boolean;
-  stripeSecretSet: boolean;
-  lastWebhookAt?: string;
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | CheckoutDisplayStatus>("all");
   const [range, setRange] = useState<"all" | "7" | "30" | "90">("all");
   const [openId, setOpenId] = useState<string | null>(null);
-  const [settings, setSettings] = useState(false);
   const [showOverrides, setShowOverrides] = useState(false);
   const [copied, setCopied] = useState(false);
   const rows = filterCheckoutActivity(sessions, { query, status, range, now: Date.now() });
@@ -110,10 +75,9 @@ export function BillingActivity({
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">
-          <button type="button" className="btn-primary !py-2 text-sm" onClick={() => setSettings(true)}>
-            <IconSettings size={16} />
-            Billing settings
-          </button>
+          <Link href="/admin/payment-settings?section=providers#stripe-billing" className="text-sm font-semibold text-violet hover:underline">
+            Stripe portal and prices →
+          </Link>
           <button type="button" className="text-sm font-semibold text-violet hover:underline" onClick={() => setShowOverrides(true)}>
             Manage account overrides
           </button>
@@ -271,101 +235,6 @@ export function BillingActivity({
               Close
             </button>
           </div>
-        </SubscriptionsDialog>
-      ) : null}
-
-      {settings ? (
-        <SubscriptionsDialog title="Billing settings" onClose={() => setSettings(false)} wide>
-          <p className="text-sm text-muted">
-            Stripe status: {stripeMode === "sandbox" ? "sandbox key ready" : stripeMode === "live" ? "live key ready" : stripeMode === "rejected" ? "saved key invalid or unreadable" : "no Stripe key"}.
-            {" "}
-            {stripeSecretSet ? "A Stripe secret is set in the environment." : "Save a Stripe secret on Payment gateways."}
-            {" "}
-            Webhook secret: {webhookSecretSet ? "set" : "missing"}. Endpoint: /api/billing/webhook.
-            {lastWebhookAt ? ` Last webhook: ${new Date(lastWebhookAt).toLocaleString()}.` : ""}
-          </p>
-          {canEdit ? (
-            <>
-              <form action={actionSaveBillingSwitches} className="mt-4 space-y-3">
-                <label className="flex items-center gap-2 text-sm text-indigo">
-                  <input type="checkbox" name="customer_portal" defaultChecked={portalOn} className="accent-violet" />
-                  Allow the Stripe billing portal (Stripe subscribers only)
-                </label>
-                <label className="flex items-center gap-2 text-sm text-indigo">
-                  <input type="checkbox" name="paid_mentoring" defaultChecked={paidMentoringOn} className="accent-violet" />
-                  Allow paid mentorship sessions
-                </label>
-                <p className="text-xs text-muted">
-                  Paid mentorship stays off until this is checked. Checkout uses the Stripe gateway, then Airwallex when Stripe is not saved. The session stays unpaid until the payment webhook.
-                </p>
-                <button type="submit" className="btn-primary !py-2 text-sm">
-                  Save switches
-                </button>
-              </form>
-              <form action={actionCheckStripeSandbox} className="mt-4">
-                <button type="submit" className="btn-secondary !py-2 text-sm">
-                  Check Stripe sandbox
-                </button>
-              </form>
-            </>
-          ) : (
-            <p className="mt-3 text-sm text-muted">Saving these needs the “Edit billing settings” feature.</p>
-          )}
-          <div className="mt-6 space-y-3 rounded-xl border border-border bg-white p-4 text-sm">
-            <p className="font-semibold text-indigo">Plan prices</p>
-            <p className="text-muted">
-              Monthly and yearly prices are the Influrios prices set on{" "}
-              <a href="/admin/plans" className="font-semibold text-violet hover:underline">Plans &amp; features</a>. Stripe prices are created from
-              them automatically: when a plan is saved, when the site starts, and before a checkout that needs one. Nothing is pasted
-              from Stripe, and no button needs pressing. Existing subscribers keep their current price until they change plan.
-            </p>
-            {unpricedAnnualCodes.length > 0 ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
-                <p className="font-semibold">Annual discount codes for plans without a yearly price</p>
-                <ul className="mt-2 space-y-2">
-                  {unpricedAnnualCodes.map((code) => (
-                    <li key={code.id} className="flex flex-wrap items-center justify-between gap-2">
-                      <span>{code.code} applies to {code.planName} yearly, which has no yearly price yet.</span>
-                      {canPauseCodes ? (
-                        <form action={actionPauseAnnualCode}>
-                          <button type="submit" name="offerId" value={code.id} className="rounded-full border border-amber-400 px-3 py-1 text-xs font-semibold">
-                            Pause code
-                          </button>
-                        </form>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            <ul className="space-y-1 text-xs text-muted">
-              {catalog.map((product) => (
-                <li key={product.sku}>
-                  {product.name}: monthly {prices[product.sku] ? "set up in Stripe" : "not set up yet"}
-                  {annual[product.sku]?.amount
-                    ? ` · yearly ${annual[product.sku]?.amount} USD ${annual[product.sku]?.priceId ? "set up in Stripe" : "not set up yet"}`
-                    : " · no yearly price"}
-                </li>
-              ))}
-            </ul>
-            {canSyncPrices ? (
-              <form action={actionSyncPlanPrices}>
-                <button type="submit" className="btn-secondary w-fit !py-2 text-sm">
-                  Check Stripe prices now
-                </button>
-              </form>
-            ) : null}
-          </div>
-          <ul className="mt-4 space-y-1 text-sm text-muted">
-            {catalog.map((product) => (
-              <li key={product.sku}>
-                {product.name} · {product.audience} · {product.priceLabel} · {product.mapsTo}
-              </li>
-            ))}
-          </ul>
-          <Link href="/billing" className="mt-4 inline-flex text-sm font-semibold text-violet hover:underline">
-            Open the public billing page
-          </Link>
         </SubscriptionsDialog>
       ) : null}
 

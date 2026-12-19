@@ -63,7 +63,7 @@ describe("signing lifecycle", () => {
     const providers = readFileSync("src/lib/providers.ts", "utf8");
     const route = readFileSync("src/app/api/signing/webhook/route.ts", "utf8");
     const contract = readFileSync("src/lib/contract-document.ts", "utf8");
-    const admin = readFileSync("src/app/admin/signing/page.tsx", "utf8");
+    const admin = readFileSync("src/app/admin/signing/signing-panel.tsx", "utf8");
     assert.equal(signing.includes("demosign_"), false);
     assert.equal(signing.includes("ensureDemoSigningProvider"), false);
     assert.equal(providers.includes("demosign_"), false);

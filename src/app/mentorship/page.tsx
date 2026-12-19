@@ -396,8 +396,8 @@ export default async function MentorshipPage({ searchParams }: Props) {
           <ul className="mt-3 space-y-2 text-sm text-muted">
             {[
               "Community mentoring never creates Collaboration account ledger entries.",
-              "Paid mentoring requires the paid_mentoring product switch and still stays outside collab holding in this module.",
-              "Eligibility thresholds are admin-configurable under Collaboration operations.",
+              "Paid mentoring is off until an admin allows it, and it stays outside collab holding in this module.",
+              "Mentor eligibility is set by admins with the other mentorship rules.",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
                 <IconCheck size={14} className="mt-0.5 shrink-0 text-violet" />

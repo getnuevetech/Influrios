@@ -243,7 +243,7 @@ describe("admin plan dollar prices", () => {
     const page = readFileSync("src/app/admin/plans/page.tsx", "utf8");
     const actions = readFileSync("src/app/admin/plans/actions.ts", "utf8");
     const billing = readFileSync("src/lib/billing.ts", "utf8");
-    const activity = readFileSync("src/app/admin/billing/page.tsx", "utf8");
+    const activity = readFileSync("src/app/admin/payment-settings/stripe-billing-panel.tsx", "utf8");
     assert.equal((form.match(/Monthly price \(USD\)/g) ?? []).length, 1);
     assert.equal((form.match(/Annual price \(USD\)/g) ?? []).length, 1);
     assert.equal(form.includes("Monthly price (cents)"), false);
@@ -267,7 +267,7 @@ describe("admin plan dollar prices", () => {
     assert.match(billing, /const ANNUAL_KEY = "billing\.annualOffers"/);
     assert.match(billing, /writeSharedAnnualOffer/);
     assert.match(billing, /writeBillingAnnualOffers/);
-    assert.match(activity, /dollarInputFromCents\(offer\.amountCents\)/);
+    assert.match(activity, /dollarInputFromCents\(yearly\.amountCents\)/);
     const pricing = readFileSync("src/app/pricing/page.tsx", "utf8");
     const businessPlans = readFileSync("src/app/business/plans/page.tsx", "utf8");
     const memberBilling = readFileSync("src/app/billing/page.tsx", "utf8");

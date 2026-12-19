@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { jobLabel, jobWhen, JOB_STATUS_LABEL } from "@/lib/job-labels";
 import { requireAnyAdminModule } from "@/app/admin/guard";
-import { hasPermission } from "@/lib/admin-auth";
+import { canAccessModule, hasPermission } from "@/lib/admin-auth";
 import { actionApproveReleasePush, actionPushProviderRelease, actionRetryProviderRelease, actionSaveReleaseAutomation, actionScheduleMilestoneRelease } from "@/app/admin/marketplace/actions";
 import { prisma } from "@/lib/db";
 import { getLaunchGate } from "@/lib/launch-gate";
@@ -9,12 +9,20 @@ import { formatMoney } from "@/lib/money";
 import { AdminCollapse } from "@/components/admin-collapse";
 import { listFundingSweepResults } from "@/lib/jobs";
 import { releaseQueueStep } from "@/lib/collab-ops-jobs";
+import { MoneyExceptions, MoneyRefunds } from "@/app/admin/finance/money-exceptions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Admin · Payouts & releases" };
+export const metadata = { title: "Admin · Money operations" };
+
+const TABS = [
+  { id: "releases", label: "Releases" },
+  { id: "exceptions", label: "Exceptions" },
+  { id: "refunds", label: "Refunds" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
 
 type Props = {
-  searchParams: Promise<{ saved?: string; error?: string; code?: string; wiseRate?: string; wiseCurrency?: string; q?: string; status?: string; page?: string }>;
+  searchParams: Promise<{ saved?: string; error?: string; code?: string; wiseRate?: string; wiseCurrency?: string; q?: string; status?: string; page?: string; tab?: string; settlement?: string; queued?: string }>;
 };
 
 const RELEASE_LOG_LABEL: Record<string, string> = {
@@ -49,9 +57,54 @@ function releaseLogDetail(after: unknown) {
 }
 
 export default async function AdminMarketplacePage({ searchParams }: Props) {
-  const session = await requireAnyAdminModule(["marketplace", "payouts"]);
+  const session = await requireAnyAdminModule(["marketplace", "payouts", "collab_finance"]);
   const canRelease = hasPermission(session, "payouts.release");
   const params = await searchParams;
+  const allowed: Tab[] = TABS.map((t) => t.id).filter((id) =>
+    id === "releases"
+      ? canAccessModule(session, "marketplace") || canAccessModule(session, "payouts")
+      : canAccessModule(session, "collab_finance") || canAccessModule(session, "marketplace"),
+  );
+  const tab: Tab = allowed.includes(params.tab as Tab) ? (params.tab as Tab) : allowed[0] ?? "releases";
+  const header = (
+    <div>
+      <Link href="/admin" className="text-sm font-semibold text-violet hover:underline">
+        ← Admin
+      </Link>
+      <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Money operations</h1>
+      <nav className="mt-4 flex flex-wrap gap-2" aria-label="Money operations tabs">
+        {TABS.filter((t) => allowed.includes(t.id)).map((t) => (
+          <Link
+            key={t.id}
+            href={`/admin/marketplace?tab=${t.id}`}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-indigo text-white" : "border border-[#E4EBFF] bg-white text-indigo"}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      {params.saved ? (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Saved {params.saved.replaceAll("_", " ")}.
+        </div>
+      ) : null}
+      {params.queued ? (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">Refund submitted. Awaiting provider confirmation.</div>
+      ) : null}
+      {params.error ? (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {params.error}
+        </div>
+      ) : null}
+    </div>
+  );
+  if (tab === "exceptions") {
+    return <div className="space-y-6">{header}<MoneyExceptions session={session} /></div>;
+  }
+  if (tab === "refunds") {
+    return <div className="space-y-6">{header}<MoneyRefunds session={session} settlementId={params.settlement} /></div>;
+  }
   const launchGate = await getLaunchGate().catch(() => null);
   const approvalOn = launchGate?.automaticReleaseApprovalEnabled === true;
   const providerOn = launchGate?.automaticProviderReleaseEnabled === true;
@@ -128,21 +181,13 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
   const STUCK_MS = 48 * 60 * 60 * 1000;
   return (
     <div className="space-y-6">
+      {header}
       <div>
-        <Link href="/admin" className="text-sm font-semibold text-violet hover:underline">
-          ← Admin
-        </Link>
-        <h1 className="mt-2 font-display text-3xl font-bold text-indigo">Payouts &amp; releases</h1>
-        <p className="mt-2">
-          <Link href="/admin/payment-settings?section=deal-rules" className="text-sm font-semibold text-violet hover:underline">
-            Deal rules: review window, limits, automatic approval, country deal rules →
-          </Link>
-        </p>
-        <p className="mt-1 max-w-2xl text-sm text-muted">
-          Release approved milestones and track every funded deal. Ledger totals and the monthly report are on{" "}
-          <Link href="/admin/contract-ledger" className="font-semibold text-violet hover:underline">Contract ledger</Link>; chargebacks and
-          held cancellations are on{" "}
-          <Link href="/admin/finance" className="font-semibold text-violet hover:underline">Finance</Link>.
+        <p className="max-w-2xl text-sm text-muted">
+          Release approved milestones. Ledger totals and the monthly report are on{" "}
+          <Link href="/admin/contract-ledger" className="font-semibold text-violet hover:underline">Contract ledger</Link>; review window and
+          limits are on{" "}
+          <Link href="/admin/payment-settings?section=deal-rules" className="font-semibold text-violet hover:underline">Deal rules</Link>.
         </p>
         <div className="mt-4 rounded-2xl border border-[#E4EBFF] bg-white p-4">
           <h2 className="font-display text-lg font-bold text-indigo">Sweep results</h2>
@@ -166,22 +211,10 @@ export default async function AdminMarketplacePage({ searchParams }: Props) {
           move the money the provider is holding.
           Attribution is copied onto the prefund and is not rewritten when the source list changes. Gross is entered in USD. A new prefund
           uses the currency saved on that country corridor when one is saved, and otherwise the jurisdiction currency.
-          A blank currency is not saved as USD. Revenue-share lines are written when the provider releases a
-          milestone. They are not cash.
+          A blank currency is not saved as USD.
           </p>
         </details>
       </div>
-
-      {params.saved ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Saved {params.saved}.
-        </div>
-      ) : null}
-      {params.error ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {params.error}
-        </div>
-      ) : null}
 
       <AdminCollapse
         title="Payout release"

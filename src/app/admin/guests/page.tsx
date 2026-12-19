@@ -1,3 +1,4 @@
+import { CollabRulesForm } from "@/app/admin/collaboration-ops/collab-rules";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { DEFAULT_GUEST_POLICY } from "@/lib/account-policy";
@@ -93,6 +94,9 @@ export default async function GuestPolicyPage({
           Save gates
         </button>
       </form>
+      <div className="mt-6">
+        <CollabRulesForm part="guest" />
+      </div>
     </div>
   );
 }

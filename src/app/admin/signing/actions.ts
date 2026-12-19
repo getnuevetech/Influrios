@@ -1,10 +1,8 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminAction } from "@/app/admin/guard";
 import { saveProvider } from "@/lib/providers";
-import { advanceSignatureRequest, type SignatureStatus, SIGNATURE_STATUSES } from "@/lib/signing";
 
 function clean(value: FormDataEntryValue | null) {
   return String(value ?? "");
@@ -12,6 +10,8 @@ function clean(value: FormDataEntryValue | null) {
 
 export async function actionSaveSigningProvider(formData: FormData) {
   await requireAdminAction("signing.edit");
+  // Only the two channels that exist (in-app and DocuSign) can be edited; there is no generic signing API to add.
+  if (!clean(formData.get("id"))) redirect(`/admin/contracts?tab=signing&error=${encodeURIComponent("Edit the in-app or DocuSign channel below.")}`);
   try {
     await saveProvider({
       id: clean(formData.get("id")) || undefined,
@@ -32,21 +32,7 @@ export async function actionSaveSigningProvider(formData: FormData) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the signing provider.";
-    redirect(`/admin/signing?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/contracts?tab=signing&error=${encodeURIComponent(message)}`);
   }
-  redirect("/admin/signing?saved=provider");
+  redirect("/admin/contracts?tab=signing&saved=provider");
 }
-
-export async function actionAdvanceSignatureRequest(formData: FormData) {
-  await requireAdminAction("signing.edit");
-  const id = clean(formData.get("id")).slice(0, 60);
-  const to = clean(formData.get("to")).slice(0, 20) as SignatureStatus;
-  if (!SIGNATURE_STATUSES.includes(to)) {
-    redirect(`/admin/signing?error=${encodeURIComponent("Unknown signature status.")}`);
-  }
-  const result = await advanceSignatureRequest({ id, to });
-  revalidatePath("/admin/signing");
-  if (!result.ok) redirect(`/admin/signing?error=${encodeURIComponent(result.error)}`);
-  redirect(`/admin/signing?saved=advanced&status=${encodeURIComponent(result.status)}`);
-}
-

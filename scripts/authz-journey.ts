@@ -30,7 +30,7 @@ if (!process.env.ADMIN_SUPER_PASSWORD?.trim()) {
 }
 
 async function collaborationActionIds(cookieHeader: string) {
-  const page = await fetch(`${base}/admin/collaborations`, {
+  const page = await fetch(`${base}/admin/deals?view=proposals`, {
     redirect: "manual",
     headers: { cookie: cookieHeader },
   });
@@ -52,7 +52,7 @@ async function postCollaborationAction(
   body.set("id", id);
   body.set("status", status);
   body.set("reason", reason);
-  const response = await fetch(`${base}/admin/collaborations`, {
+  const response = await fetch(`${base}/admin/deals?view=proposals`, {
     method: "POST",
     redirect: "manual",
     headers: {
@@ -237,7 +237,7 @@ try {
     if (!login.ok) throw new Error(`admin login failed: ${login.error}`);
     return cookie(ADMIN_SESSION_COOKIE, login.token);
   };
-  const restrictedAdminGet = await statusOf("/admin/collaborations", restrictedCookie);
+  const restrictedAdminGet = await statusOf("/admin/deals?view=proposals", restrictedCookie);
   expect(
     "restricted admin read",
     restrictedAdminGet.status >= 300 &&
@@ -247,7 +247,7 @@ try {
   );
   expect("restricted admin hides scope", !restrictedAdminGet.body.includes(secretScope), "body leaked scope");
 
-  const superAdminGet = await statusOf("/admin/collaborations", superCookie);
+  const superAdminGet = await statusOf("/admin/deals?view=proposals", superCookie);
   expect(
     "super admin read",
     superAdminGet.status === 200 && superAdminGet.body.includes(`Journey ${stamp}`),

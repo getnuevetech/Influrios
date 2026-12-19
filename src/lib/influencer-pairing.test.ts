@@ -80,7 +80,7 @@ describe("AI provider endpoint", () => {
     assert.equal(chatEndpointFor("not a url"), null);
   });
 
-  it("collaboration ops asks for the password only when the threshold changes", () => {
+  it("collab rules ask for the password only when the threshold changes", () => {
     const src = readFileSync("src/app/admin/collaboration-ops/actions.ts", "utf8");
     assert.match(src, /dualApprovalThresholdCents !== current\.dualApprovalThresholdCents/);
   });

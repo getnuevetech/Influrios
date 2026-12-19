@@ -16,15 +16,15 @@ export async function actionSaveCollaborationSettings(formData: FormData) {
   const windowDays = clampWindowDays(Number(formData.get("windowDays")));
   const commercialOptions = normalizeCommercialOptions(String(formData.get("commercialOptions") ?? ""));
   if (!commercialOptions) {
-    redirect("/admin/collaborations?error=Add at least one commercial option, each under 80 characters.");
+    redirect("/admin/plans?error=Add at least one commercial option, each under 80 characters.#proposal-rules");
   }
   const existing = await getCollaborationSettings().catch(() => null);
-  if (!existing) redirect("/admin/collaborations?error=The database is unavailable.");
+  if (!existing) redirect("/admin/plans?error=The database is unavailable.#proposal-rules");
   await prisma.collaborationSettings.update({
     where: { id: "default" },
     data: { windowDays, commercialOptions },
   });
-  redirect("/admin/collaborations?saved=settings");
+  redirect("/admin/plans?saved=proposal_rules#proposal-rules");
 }
 
 export async function actionSetCollaborationStatus(formData: FormData) {
@@ -32,15 +32,15 @@ export async function actionSetCollaborationStatus(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "");
   if (!isCollaborationStatus(status)) {
-    redirect("/admin/collaborations?error=Unknown status.");
+    redirect("/admin/deals?view=proposals&error=Unknown status.");
   }
   const reason = String(formData.get("reason") ?? "").trim();
   if (reason.length < 8) {
-    redirect("/admin/collaborations?error=Add a reason of at least 8 characters for this status change.");
+    redirect("/admin/deals?view=proposals&error=Add a reason of at least 8 characters for this status change.");
   }
   const current = await prisma.collaboration.findUnique({ where: { id }, select: { status: true } });
-  if (!current) redirect("/admin/collaborations?error=That proposal was not found.");
-  if (current.status === status) redirect("/admin/collaborations?saved=status");
+  if (!current) redirect("/admin/deals?view=proposals&error=That proposal was not found.");
+  if (current.status === status) redirect("/admin/deals?view=proposals&saved=status");
   const result = await advanceCollaboration({
     id,
     to: status,
@@ -48,7 +48,7 @@ export async function actionSetCollaborationStatus(formData: FormData) {
     adminOverride: { email: session.email, reason },
     enforceLimit: false,
   });
-  if (!result.ok) redirect(`/admin/collaborations?error=${encodeURIComponent(result.error)}`);
+  if (!result.ok) redirect(`/admin/deals?view=proposals&error=${encodeURIComponent(result.error)}`);
   await prisma.auditLog
     .create({
       data: {
@@ -60,5 +60,5 @@ export async function actionSetCollaborationStatus(formData: FormData) {
       },
     })
     .catch(() => undefined);
-  redirect("/admin/collaborations?saved=status");
+  redirect("/admin/deals?view=proposals&saved=status");
 }
